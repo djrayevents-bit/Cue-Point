@@ -9,8 +9,8 @@
 const { createClient } = require("@supabase/supabase-js");
 const { applyCors } = require("./cors");
 const { isPrivateOs } = require("./privateOs");
+const { isRateLimited, clientIp: rateLimitClientIp } = require("./rateLimit");
 
-const rateLimitMap = new Map();
 const WINDOW_MS = 60 * 1000;
 const MAX_SENDS = 5;
 
@@ -44,22 +44,7 @@ function authClient() {
 }
 
 function clientIp(req) {
-  const xf = req.headers["x-forwarded-for"];
-  if (typeof xf === "string" && xf.length) return xf.split(",")[0].trim();
-  return req.headers["x-real-ip"] || req.socket?.remoteAddress || "unknown";
-}
-
-function isRateLimited(key) {
-  const now = Date.now();
-  const entry = rateLimitMap.get(key) || { count: 0, start: now };
-  if (now - entry.start > WINDOW_MS) {
-    rateLimitMap.set(key, { count: 1, start: now });
-    return false;
-  }
-  if (entry.count >= MAX_SENDS) return true;
-  entry.count += 1;
-  rateLimitMap.set(key, entry);
-  return false;
+  return rateLimitClientIp(req);
 }
 
 function digitsOnly(raw) {
@@ -254,7 +239,7 @@ module.exports = async function handler(req, res) {
     const supabase = admin();
 
     if (action === "send") {
-      if (isRateLimited(`send:${ip}`)) {
+      if (await isRateLimited(`auth-otp-send:${ip}`, { limit: MAX_SENDS, windowMs: WINDOW_MS })) {
         return res.status(429).json({ error: "Too many codes requested. Wait a minute and try again." });
       }
 
@@ -403,13 +388,13 @@ module.exports = async function handler(req, res) {
       if (!isValidEmail(email)) return res.status(400).json({ error: "Enter a valid email address." });
       const user = await findUserByEmail(supabase, email);
       if (!user) {
-        return res.status(404).json({ error: "No account found for that email. Start free to create one." });
+        return res.status(404).json({ error: "No account found for that email. Contact the owner if you need access." });
       }
       return res.status(200).json({ ok: true, email });
     }
 
     if (action === "verify") {
-      if (isRateLimited(`verify:${ip}`)) {
+      if (await isRateLimited(`auth-otp-verify:${ip}`, { limit: MAX_SENDS, windowMs: WINDOW_MS })) {
         return res.status(429).json({ error: "Too many attempts. Wait a minute and try again." });
       }
       const token = String(body.token || "").replace(/\s/g, "");

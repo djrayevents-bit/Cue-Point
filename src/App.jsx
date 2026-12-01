@@ -1572,19 +1572,25 @@ const makeInvoiceId = () => {
 
 /**
  * Soft-launch access: prefer app_metadata (service-role only) over client-writable user_metadata.
- * In private OS, never trust user_metadata.role for privilege.
+ * Never use JWT user.role ("authenticated") for app RBAC. In private OS, ignore user_metadata
+ * privilege claims entirely.
  */
 const getUserBillingState = (user) => {
   if (!user) return { plan: null, status: null, role: null };
   const app = user.app_metadata || {};
   const meta = user.user_metadata || {};
-  const role = CUEPOINT_PRIVATE_OS
-    ? (user.role || app.role || "dj")
-    : (user.role || app.role || meta.role || "dj");
+  // Prefer explicit app-level fields already mirrored onto currentUser (plan/role/subscriptionStatus).
+  if (CUEPOINT_PRIVATE_OS) {
+    return {
+      plan: user.plan || app.plan || "trial",
+      status: user.subscriptionStatus || app.subscription_status || null,
+      role: app.role || (user.role === "superadmin" || user.role === "dj" ? user.role : null) || "dj",
+    };
+  }
   return {
     plan: user.plan || app.plan || meta.plan || "trial",
     status: user.subscriptionStatus || app.subscription_status || meta.subscription_status || null,
-    role,
+    role: app.role || meta.role || (user.role === "superadmin" || user.role === "dj" ? user.role : null) || "dj",
   };
 };
 
@@ -33142,8 +33148,13 @@ const AppInner = () => {
         const next = {
           ...prev,
           plan: app.plan || meta.plan || prev.plan,
-          role: CUEPOINT_PRIVATE_OS ? (app.role || prev.role || "dj") : (app.role || meta.role || prev.role),
-          subscriptionStatus: app.subscription_status || meta.subscription_status || null,
+          role: CUEPOINT_PRIVATE_OS
+            ? (app.role || (prev.role === "superadmin" || prev.role === "dj" ? prev.role : "dj"))
+            : (app.role || meta.role || prev.role || "dj"),
+          subscriptionStatus: CUEPOINT_PRIVATE_OS
+            ? (app.subscription_status || null)
+            : (app.subscription_status || meta.subscription_status || null),
+          plan: CUEPOINT_PRIVATE_OS ? (app.plan || prev.plan) : (app.plan || meta.plan || prev.plan),
           user_metadata: meta,
           app_metadata: app,
         };

@@ -31,9 +31,16 @@ Follow-up to `CUEPOINT_SECURITY_AUDIT.md`. Several findings marked FIXED in the 
 4. Enable owner MFA; review Auth user list.
 5. `npm audit` / Dependabot review on a schedule.
 
+## Follow-ups from branch security review
+
+- Private OS client billing state now prefers `app_metadata` only (plan/status/role).
+- OTP rate limits use shared Upstash-capable helper.
+- Launch-notify subject strips CR/LF.
+
 ## Residual risk (accepted)
 
 - XSS → localStorage CRM theft (CSP reduces blast radius).
 - Stolen portal / join / iCal links until revoked.
 - Owner OTP phishing (no MFA until enabled in dashboard).
 - Staff auth not built (do not share owner login).
+- Vite/esbuild advisory is build/dev-server scoped (major Vite upgrade deferred).

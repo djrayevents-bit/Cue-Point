@@ -69,8 +69,11 @@ module.exports = async (req, res) => {
     return res.status(400).json({ error: "Please enter a valid email address." });
   }
 
-  const cleanEmail = email.trim().toLowerCase();
-  const cleanName = typeof name === "string" ? name.trim().slice(0, 100) : null;
+  const cleanEmail = email.trim().toLowerCase().replace(/[\r\n]+/g, "");
+  const cleanName =
+    typeof name === "string"
+      ? name.trim().replace(/[\r\n]+/g, " ").slice(0, 100)
+      : null;
   const userAgent = (req.headers["user-agent"] || "").slice(0, 500);
 
   const supabase = createClient(
