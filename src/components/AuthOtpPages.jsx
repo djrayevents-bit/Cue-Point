@@ -181,10 +181,14 @@ export function LoginPage({ AuthShell, goToSignup }) {
 
   return (
     <AuthShell
-      topRight={(
+      topRight={goToSignup ? (
         <div style={{ fontSize: 14, color: 'rgba(255,255,255,0.75)' }}>
           New here?{' '}
           <span onClick={goToSignup} style={{ color: '#fff', fontWeight: 800, cursor: 'pointer' }}>Start free →</span>
+        </div>
+      ) : (
+        <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.55)' }}>
+          Invite-only private OS
         </div>
       )}
       footerItems={['Password-free', 'Cloud synced', 'Works everywhere']}
@@ -324,10 +328,9 @@ export function SignupPage({ AuthShell, goToLogin }) {
     }
     setLoading(true);
     try {
+      // Privileged claims (role/plan) are set server-side in app_metadata only.
       const meta = {
         name: name.trim(),
-        plan: 'trial',
-        role: 'dj',
         preferred_auth: channel,
         billing_email: email.trim(),
       };
@@ -361,13 +364,11 @@ export function SignupPage({ AuthShell, goToLogin }) {
         token,
       });
 
-      // Attach billing email / metadata
+      // Attach display/billing metadata only — never client-writable role/plan.
       await supabase.auth.updateUser({
         ...(channel === 'sms' && email.trim() ? { email: email.trim() } : {}),
         data: {
           name: name.trim(),
-          plan: 'trial',
-          role: 'dj',
           preferred_auth: channel,
           billing_email: email.trim(),
         },

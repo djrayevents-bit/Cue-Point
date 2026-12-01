@@ -24,7 +24,9 @@ const {
   createZoomMeeting,
 } = require("./_lib/zoom");
 const { runMeetingReminders } = require("./_lib/meetingReminders");
-const ALLOWED_ORIGINS = require("./_lib/allowedOrigins");
+const { applyCors, allowedOrigins } = require("./_lib/cors");
+const { isCronAuthorized, isAllowedMeetLink } = require("./_lib/meetingSecurity");
+const { resolveUserIdByHandle } = require("./_lib/djHandles");
 
 /** URL-safe token with ≥128 bits of entropy. */
 function makeSecretToken(byteLength = 18) {
@@ -275,7 +277,7 @@ async function sendResend({ to, subject, html, replyTo, attachments }) {
 
 function appBaseUrl(req) {
   const origin = req.headers.origin;
-  if (origin && ALLOWED_ORIGINS.has(origin)) return origin;
+  if (origin && allowedOrigins().has(origin)) return origin;
   const proto = req.headers["x-forwarded-proto"] || "https";
   const host = req.headers["x-forwarded-host"] || req.headers.host || "cuepointplanning.com";
   return `${proto}://${host}`;
@@ -426,26 +428,26 @@ async function findDjByHandle(handle) {
   const target = normalizeHandle(handle);
   if (!target) return null;
 
+  // Exact handle match only — never fall back to "the only user" (wrong-book phishing).
+  const userId = await resolveUserIdByHandle(supabase, handle);
+  if (!userId) return null;
+
   const { data: rows, error } = await supabase
     .from("user_data")
-    .select("user_id, key, value")
+    .select("key, value")
+    .eq("user_id", userId)
     .in("key", ["djProfile", "meetingSettings", "meetings", "blockedDates", "events"]);
 
   if (error) throw error;
 
-  const byUser = {};
+  const data = { userId };
   for (const row of rows || []) {
-    if (!byUser[row.user_id]) byUser[row.user_id] = { userId: row.user_id };
-    byUser[row.user_id][row.key] = row.value;
+    data[row.key] = row.value;
   }
 
-  for (const data of Object.values(byUser)) {
-    const slug = slugFromProfile(data.djProfile || {});
-    if (slug === target || normalizeHandle(data.userId) === target) return data;
-  }
-
-  const users = Object.values(byUser);
-  return users.length === 1 ? users[0] : null;
+  const slug = slugFromProfile(data.djProfile || {});
+  if (slug === target || normalizeHandle(userId) === target) return data;
+  return null;
 }
 
 function slotTaken(meetings, date, startTime, endTime, excludeId) {
@@ -534,27 +536,24 @@ async function loadMeetingSettings(userId) {
 }
 
 module.exports = async function handler(req, res) {
-  const origin = req.headers.origin;
-  if (ALLOWED_ORIGINS.has(origin)) {
-    res.setHeader("Access-Control-Allow-Origin", origin);
-  } else {
-    res.setHeader("Access-Control-Allow-Origin", "*");
-  }
-  res.setHeader("Vary", "Origin");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  applyCors(req, res, {
+    methods: "GET, POST, PATCH, DELETE, OPTIONS",
+    headers: "Content-Type, Authorization",
+  });
   if (req.method === "OPTIONS") return res.status(200).end();
 
   try {
     // --- Cron: daily meeting reminders (Hobby-safe path on /api/meetings) ---
+    // Never trust spoofable x-vercel-cron / ?reminders= alone — require CRON_SECRET.
     if (req.method === "GET" || req.method === "POST") {
-      const secret = process.env.CRON_SECRET || process.env.MEETING_REMINDER_SECRET;
-      const authHeader = req.headers.authorization || "";
-      const isCron =
-        req.query.reminders === "1" ||
-        req.headers["x-vercel-cron"] === "1" ||
-        (secret && authHeader === `Bearer ${secret}`);
-      if (isCron && !req.query.handle && !req.query.meetingId && !req.query.google && !req.query.zoom && !req.query.code) {
+      if (
+        isCronAuthorized(req) &&
+        !req.query.handle &&
+        !req.query.meetingId &&
+        !req.query.google &&
+        !req.query.zoom &&
+        !req.query.code
+      ) {
         return runMeetingReminders(req, res);
       }
     }
@@ -1244,6 +1243,11 @@ module.exports = async function handler(req, res) {
           if (userErr || !userData?.user?.id || userData.user.id !== row.user_id) {
             return res.status(403).json({ error: "Only the meeting owner can update the Meet link." });
           }
+        }
+        if (wantsMeetLink && !isAllowedMeetLink(meetLink)) {
+          return res.status(400).json({
+            error: "Meet link must be https Meet, Zoom, or Teams (or empty to clear).",
+          });
         }
 
         next = {

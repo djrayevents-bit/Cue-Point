@@ -5,6 +5,7 @@ import CueAssistant from './components/CueAssistant';
 import TimelineImportModal from './components/TimelineImportModal';
 import CueIntentModal from './components/CueIntentModal';
 import { LoginPage as OtpLoginPage, SignupPage as OtpSignupPage, PhoneLoginSetup } from './components/AuthOtpPages';
+import { PUBLIC_SIGNUP_ENABLED, CUEPOINT_PRIVATE_OS } from './privateOs';
 import MeetingSchedulePanel, {
   StandaloneMeetingSchedulePage,
   StandaloneMeetingJoinPage,
@@ -1570,16 +1571,26 @@ const makeInvoiceId = () => {
 };
 
 /**
- * Soft-launch access: superadmin always; solo + active|trialing allowed;
- * past_due / canceled / unpaid blocked from CRM.
+ * Soft-launch access: prefer app_metadata (service-role only) over client-writable user_metadata.
+ * Never use JWT user.role ("authenticated") for app RBAC. In private OS, ignore user_metadata
+ * privilege claims entirely.
  */
 const getUserBillingState = (user) => {
   if (!user) return { plan: null, status: null, role: null };
+  const app = user.app_metadata || {};
   const meta = user.user_metadata || {};
+  // Prefer explicit app-level fields already mirrored onto currentUser (plan/role/subscriptionStatus).
+  if (CUEPOINT_PRIVATE_OS) {
+    return {
+      plan: user.plan || app.plan || "trial",
+      status: user.subscriptionStatus || app.subscription_status || null,
+      role: app.role || (user.role === "superadmin" || user.role === "dj" ? user.role : null) || "dj",
+    };
+  }
   return {
-    plan: user.plan || meta.plan || "trial",
-    status: user.subscriptionStatus || meta.subscription_status || null,
-    role: user.role || meta.role || "dj",
+    plan: user.plan || app.plan || meta.plan || "trial",
+    status: user.subscriptionStatus || app.subscription_status || meta.subscription_status || null,
+    role: app.role || meta.role || (user.role === "superadmin" || user.role === "dj" ? user.role : null) || "dj",
   };
 };
 
@@ -27292,18 +27303,23 @@ const PortalSpotifySearch = ({ placeholder, onAdd, brandColor, iStyle, eventId, 
     if (!q.trim()) { setResults([]); return; }
     setLoading(true);
     try {
-      const params = new URLSearchParams({ q });
+      let res;
       if (eventId && token) {
-        params.set("eventId", String(eventId));
-        params.set("token", String(token));
+        // Portal token in POST body only — never query string / Referer leakage.
+        res = await fetch("/api/spotify-search", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ q, eventId: String(eventId), token: String(token) }),
+        });
+      } else {
+        const headers = await getAuthHeaders();
+        if (!headers.Authorization) {
+          setResults([]);
+          setLoading(false);
+          return;
+        }
+        res = await fetch(`/api/spotify-search?q=${encodeURIComponent(q)}`, { headers });
       }
-      const headers = (eventId && token) ? { "Content-Type": "application/json" } : await getAuthHeaders();
-      if (!(eventId && token) && !headers.Authorization) {
-        setResults([]);
-        setLoading(false);
-        return;
-      }
-      const res = await fetch(`/api/spotify-search?${params.toString()}`, { headers });
       const data = await res.json();
       setResults(data.tracks || []);
     } catch {}
@@ -32826,11 +32842,9 @@ const AppInner = () => {
     if (isDevAuthBypass()) return "app";
     if (window.location.hash === "#signup") {
       window.history.replaceState({}, "", window.location.pathname);
-      return "signup";
+      return PUBLIC_SIGNUP_ENABLED ? "signup" : "login";
     }
-    const hasProfile = !!localStorage.getItem("cuepoint_djProfile");
-    const hasEvents = !!localStorage.getItem("cuepoint_events");
-    if (hasProfile && hasEvents) return "app";
+    // Always start loading until Supabase session resolves — never trust localStorage alone.
     return "loading";
   });
   const [currentUser, setCurrentUser] = useState(() => {
@@ -32992,15 +33006,19 @@ const AppInner = () => {
           if (session?.user) {
             await supabase.auth.refreshSession();
             const { data: refreshed } = await supabase.auth.getSession();
-            const meta = refreshed?.session?.user?.user_metadata || {};
-            const plan = meta.plan || refreshed?.session?.user?.app_metadata?.plan;
+            const sessionUser = refreshed?.session?.user;
+            const meta = sessionUser?.user_metadata || {};
+            const app = sessionUser?.app_metadata || {};
+            const plan = app.plan || meta.plan;
             if (plan === "solo" || attempts >= 10) {
               setCurrentUser(u => {
                 const next = {
                   ...u,
                   plan: plan || u.plan,
-                  subscriptionStatus: meta.subscription_status || u.subscriptionStatus || null,
+                  role: CUEPOINT_PRIVATE_OS ? (app.role || u.role || "dj") : (app.role || meta.role || u.role),
+                  subscriptionStatus: app.subscription_status || meta.subscription_status || u.subscriptionStatus || null,
                   user_metadata: meta,
+                  app_metadata: app,
                 };
                 window.__currentUser = next;
                 return next;
@@ -33047,6 +33065,8 @@ const AppInner = () => {
 
   const applyAuthUser = React.useCallback(async (authUser, doBootstrap = false) => {
     const meta = authUser.user_metadata || {};
+    const app = authUser.app_metadata || {};
+    const billing = getUserBillingState({ ...authUser, app_metadata: app, user_metadata: meta });
     const fallbackName = meta.name
       || (authUser.email ? authUser.email.split("@")[0] : null)
       || authUser.phone
@@ -33057,11 +33077,12 @@ const AppInner = () => {
       email: billingEmail || authUser.email || null,
       phone: authUser.phone || meta.phone || null,
       name: fallbackName,
-      role: meta.role || "dj",
-      plan: meta.plan || "trial",
-      subscriptionStatus: meta.subscription_status || null,
+      role: billing.role || "dj",
+      plan: billing.plan || "trial",
+      subscriptionStatus: billing.status || null,
       preferredAuth: meta.preferred_auth || null,
       user_metadata: meta,
+      app_metadata: app,
     };
     setCurrentUser(user);
     window.__currentUser = user;
@@ -33121,14 +33142,21 @@ const AppInner = () => {
       const { data: { user }, error } = await supabase.auth.getUser();
       if (error || !user) return;
       const meta = user.user_metadata || {};
+      const app = user.app_metadata || {};
       setCurrentUser(prev => {
         if (!prev || prev.id !== user.id) return prev;
         const next = {
           ...prev,
-          plan: meta.plan || prev.plan,
-          role: meta.role || prev.role,
-          subscriptionStatus: meta.subscription_status || null,
+          plan: app.plan || meta.plan || prev.plan,
+          role: CUEPOINT_PRIVATE_OS
+            ? (app.role || (prev.role === "superadmin" || prev.role === "dj" ? prev.role : "dj"))
+            : (app.role || meta.role || prev.role || "dj"),
+          subscriptionStatus: CUEPOINT_PRIVATE_OS
+            ? (app.subscription_status || null)
+            : (app.subscription_status || meta.subscription_status || null),
+          plan: CUEPOINT_PRIVATE_OS ? (app.plan || prev.plan) : (app.plan || meta.plan || prev.plan),
           user_metadata: meta,
+          app_metadata: app,
         };
         window.__currentUser = next;
         return next;
@@ -33356,8 +33384,17 @@ const AppInner = () => {
                   </div>
                 </div>
               )}
-              {screen === "login" && <LoginPage goToSignup={() => setScreen("signup")} />}
-              {screen === "signup" && <SignupPage goToLogin={() => setScreen("login")} />}
+              {screen === "login" && (
+                <LoginPage
+                  goToSignup={PUBLIC_SIGNUP_ENABLED ? () => setScreen("signup") : undefined}
+                />
+              )}
+              {screen === "signup" && PUBLIC_SIGNUP_ENABLED && (
+                <SignupPage goToLogin={() => setScreen("login")} />
+              )}
+              {screen === "signup" && !PUBLIC_SIGNUP_ENABLED && (
+                <LoginPage goToSignup={undefined} />
+              )}
               {screen === "admin" && <SuperAdmin onLogout={handleLogout} />}
               {screen === "app" && currentUser && userHasCrmAccess(currentUser) && (
                 <div style={{ display: "flex", height: "100vh", overflow: "hidden", flexDirection: "column" }}>

@@ -5,10 +5,13 @@
  * which allowed spend abuse and unconstrained prompts/tools.
  * Use the controlled /api/cue/chat endpoint instead.
  */
+const { applyCors } = require("../../_lib/cors");
+
 module.exports = async (req, res) => {
-  res.setHeader("Access-Control-Allow-Origin", "https://cuepointplanning.com");
-  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  applyCors(req, res, {
+    methods: "POST, OPTIONS",
+    headers: "Content-Type, Authorization",
+  });
   if (req.method === "OPTIONS") return res.status(200).end();
 
   return res.status(410).json({

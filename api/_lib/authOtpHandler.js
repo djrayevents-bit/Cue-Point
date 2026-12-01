@@ -7,11 +7,25 @@
  * after resolving the account by auth phone or djProfile.phone.
  */
 const { createClient } = require("@supabase/supabase-js");
-const ALLOWED_ORIGINS = require("./allowedOrigins");
+const { applyCors } = require("./cors");
+const { isPrivateOs } = require("./privateOs");
+const { isRateLimited, clientIp: rateLimitClientIp } = require("./rateLimit");
 
-const rateLimitMap = new Map();
 const WINDOW_MS = 60 * 1000;
 const MAX_SENDS = 5;
+
+/** Only non-privileged display fields may be set from client signup meta. */
+function safeSignupMeta(meta) {
+  const src = meta && typeof meta === "object" ? meta : {};
+  const out = {};
+  if (typeof src.name === "string") out.name = src.name.trim().slice(0, 120);
+  if (typeof src.preferred_auth === "string") out.preferred_auth = src.preferred_auth.slice(0, 20);
+  if (typeof src.billing_email === "string" && isValidEmail(src.billing_email)) {
+    out.billing_email = src.billing_email.trim().toLowerCase();
+  }
+  // Never accept client-supplied role / plan / subscription claims.
+  return out;
+}
 
 function admin() {
   return createClient(
@@ -30,22 +44,7 @@ function authClient() {
 }
 
 function clientIp(req) {
-  const xf = req.headers["x-forwarded-for"];
-  if (typeof xf === "string" && xf.length) return xf.split(",")[0].trim();
-  return req.headers["x-real-ip"] || req.socket?.remoteAddress || "unknown";
-}
-
-function isRateLimited(key) {
-  const now = Date.now();
-  const entry = rateLimitMap.get(key) || { count: 0, start: now };
-  if (now - entry.start > WINDOW_MS) {
-    rateLimitMap.set(key, { count: 1, start: now });
-    return false;
-  }
-  if (entry.count >= MAX_SENDS) return true;
-  entry.count += 1;
-  rateLimitMap.set(key, entry);
-  return false;
+  return rateLimitClientIp(req);
 }
 
 function digitsOnly(raw) {
@@ -215,13 +214,7 @@ async function issueEmailOtp(supabase, email) {
 }
 
 module.exports = async function handler(req, res) {
-  const origin = req.headers.origin;
-  if (origin && ALLOWED_ORIGINS.has(origin)) {
-    res.setHeader("Access-Control-Allow-Origin", origin);
-  }
-  res.setHeader("Vary", "Origin");
-  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  applyCors(req, res, { methods: "POST, OPTIONS", headers: "Content-Type" });
   if (req.method === "OPTIONS") return res.status(200).end();
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
@@ -233,12 +226,20 @@ module.exports = async function handler(req, res) {
   const action = String(body.action || "send");
   const channel = body.channel === "sms" ? "sms" : "email";
   const ip = clientIp(req);
+  const wantsCreate = body.create === true;
+
+  if (wantsCreate && isPrivateOs()) {
+    return res.status(403).json({
+      error: "Public signup is closed. CuePoint is a private business OS — ask the owner for access.",
+      code: "PRIVATE_OS_SIGNUP_DISABLED",
+    });
+  }
 
   try {
     const supabase = admin();
 
     if (action === "send") {
-      if (isRateLimited(`send:${ip}`)) {
+      if (await isRateLimited(`auth-otp-send:${ip}`, { limit: MAX_SENDS, windowMs: WINDOW_MS })) {
         return res.status(429).json({ error: "Too many codes requested. Wait a minute and try again." });
       }
 
@@ -247,12 +248,14 @@ module.exports = async function handler(req, res) {
         if (!isValidEmail(email)) return res.status(400).json({ error: "Enter a valid email address." });
 
         let user = await findUserByEmail(supabase, email);
-        if (!user && body.create) {
-          const meta = body.meta && typeof body.meta === "object" ? body.meta : {};
+        if (!user && wantsCreate) {
+          const meta = safeSignupMeta(body.meta);
           const { data: created, error: createErr } = await supabase.auth.admin.createUser({
             email,
-            email_confirm: true,
+            // Confirm via OTP verify — never force-confirm before ownership proof.
+            email_confirm: false,
             user_metadata: meta,
+            app_metadata: { plan: "trial", role: "dj" },
           });
           if (createErr) {
             const msg = String(createErr.message || "");
@@ -265,9 +268,9 @@ module.exports = async function handler(req, res) {
         }
         if (!user) {
           return res.status(404).json({
-            error: body.create
+            error: wantsCreate
               ? "Couldn’t create that account. Try again."
-              : "No account found for that email. Start free to create one.",
+              : "No account found for that email. Contact the owner if you need access.",
           });
         }
 
@@ -290,7 +293,7 @@ module.exports = async function handler(req, res) {
       if (!e164) return res.status(400).json({ error: "Enter a valid mobile number, like (555) 123-4567." });
 
       let user = await findUserByPhone(supabase, e164);
-      if (!user && body.create) {
+      if (!user && wantsCreate) {
         const email = String(body.email || "").trim().toLowerCase();
         if (!isValidEmail(email)) {
           return res.status(400).json({ error: "Enter a valid email (needed for billing & receipts)." });
@@ -301,12 +304,14 @@ module.exports = async function handler(req, res) {
             error: "An account with that email already exists. Sign in with email, then add this phone under Account & Brand.",
           });
         }
-        const meta = body.meta && typeof body.meta === "object" ? body.meta : {};
+        const meta = safeSignupMeta(body.meta);
         const { data: created, error: createErr } = await supabase.auth.admin.createUser({
           email,
           phone: e164,
-          email_confirm: true,
+          // Billing email is not OTP-proven on SMS signup — do not force-confirm.
+          email_confirm: false,
           user_metadata: meta,
+          app_metadata: { plan: "trial", role: "dj" },
         });
         if (createErr) {
           const msg = String(createErr.message || "");
@@ -319,7 +324,7 @@ module.exports = async function handler(req, res) {
       }
       if (!user) {
         return res.status(404).json({
-          error: body.create
+          error: wantsCreate
             ? "Couldn’t create that account. Try again."
             : "No account found for that number. Sign in with email once, then add this phone under Account & Brand → Text message login.",
         });
@@ -383,13 +388,13 @@ module.exports = async function handler(req, res) {
       if (!isValidEmail(email)) return res.status(400).json({ error: "Enter a valid email address." });
       const user = await findUserByEmail(supabase, email);
       if (!user) {
-        return res.status(404).json({ error: "No account found for that email. Start free to create one." });
+        return res.status(404).json({ error: "No account found for that email. Contact the owner if you need access." });
       }
       return res.status(200).json({ ok: true, email });
     }
 
     if (action === "verify") {
-      if (isRateLimited(`verify:${ip}`)) {
+      if (await isRateLimited(`auth-otp-verify:${ip}`, { limit: MAX_SENDS, windowMs: WINDOW_MS })) {
         return res.status(429).json({ error: "Too many attempts. Wait a minute and try again." });
       }
       const token = String(body.token || "").replace(/\s/g, "");
