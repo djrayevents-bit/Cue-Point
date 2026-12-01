@@ -25,7 +25,7 @@ Statuses: `PASS` · `FAIL` · `PARTIAL` · `NOT APPLICABLE` · `MANUAL VERIFICAT
 |---------|--------|-------|
 | Server-side session checks on sensitive APIs | PARTIAL | Most `/api` yes; CRM relies on RLS |
 | Invite-only staff registration | ACCEPTED RISK | Owner-login-only confirmed; no staff auth for now |
-| Public signup disabled (private OS intent) | FIXED | Signup UI closed; shouldCreateUser false on login |
+| Public signup disabled (private OS intent) | FIXED | UI invite-only + OTP API rejects `create` when private OS |
 | Login rate limiting | MANUAL VERIFICATION | Supabase dashboard |
 | Account enumeration resistance | PARTIAL | Login hints “no account”; notify-launch OK |
 | MFA for owner | MANUAL VERIFICATION | |

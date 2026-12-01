@@ -5,7 +5,8 @@
 
 const { createClient } = require("@supabase/supabase-js");
 const Stripe = require("stripe");
-const ALLOWED_ORIGINS = require("./_lib/allowedOrigins");
+const { applyCors } = require("./_lib/cors");
+const { isPrivateOs } = require("./_lib/privateOs");
 
 function emailsMatch(a, b) {
   return String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
@@ -44,13 +45,10 @@ async function resolveOwnedCustomer(stripe, user) {
 }
 
 module.exports = async (req, res) => {
-  const origin = req.headers.origin;
-  if (ALLOWED_ORIGINS.has(origin)) {
-    res.setHeader("Access-Control-Allow-Origin", origin);
-  }
-  res.setHeader("Vary", "Origin");
-  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  applyCors(req, res, {
+    methods: "POST, OPTIONS",
+    headers: "Content-Type, Authorization",
+  });
   if (req.method === "OPTIONS") return res.status(200).end();
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
@@ -67,6 +65,15 @@ module.exports = async (req, res) => {
   if (authError || !user) return res.status(401).json({ error: "Invalid session" });
 
   const action = String(req.body?.action || "checkout").toLowerCase();
+
+  // Private OS: no public SaaS checkout. Portal/summary still work for an existing owner subscription.
+  if (isPrivateOs() && action === "checkout") {
+    return res.status(410).json({
+      error: "Stripe checkout is disabled — CuePoint runs as a private business OS.",
+      code: "PRIVATE_OS_STRIPE_DISABLED",
+    });
+  }
+
   const stripe = new Stripe(process.env.STRIPE_SECRET_KEY, { apiVersion: "2023-10-16" });
 
   // Identity always from the verified session — never from spoofable body.userId
@@ -74,13 +81,11 @@ module.exports = async (req, res) => {
   let authEmail = user.email || user.user_metadata?.billing_email || null;
   const bodyEmail = req.body?.email ? String(req.body.email).trim() : "";
 
-  // Phone-OTP signup: attach billing email once (service role) so Stripe can check out
+  // Phone-OTP: store billing email in metadata only — never force-confirm ownership of that inbox.
   if (!user.email && bodyEmail && user.phone) {
     const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(bodyEmail);
     if (!emailOk) return res.status(400).json({ error: "Valid billing email required" });
     const { data: updated, error: linkErr } = await supabase.auth.admin.updateUserById(user.id, {
-      email: bodyEmail,
-      email_confirm: true,
       user_metadata: {
         ...(user.user_metadata || {}),
         billing_email: bodyEmail,
@@ -90,7 +95,7 @@ module.exports = async (req, res) => {
       console.error("stripe link email:", linkErr.message);
       return res.status(400).json({ error: linkErr.message || "Could not attach email" });
     }
-    authEmail = updated?.user?.email || bodyEmail;
+    authEmail = updated?.user?.user_metadata?.billing_email || bodyEmail;
   }
 
   if (!authEmail) {

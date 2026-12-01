@@ -1,26 +1,14 @@
 const { createClient } = require("@supabase/supabase-js");
 const crypto = require("crypto");
 const authOtpHandler = require("./_lib/authOtpHandler");
-const ALLOWED_ORIGINS = require("./_lib/allowedOrigins");
+const { applyCors } = require("./_lib/cors");
+const { adminNotifyEmail } = require("./_lib/adminEmail");
+const { escHtml } = require("./_lib/emailHtml");
+const { isRateLimited, clientIp } = require("./_lib/rateLimit");
 const { handleOperator, handleTags, handleTap } = require("./_lib/equipmentTags");
 
-// IP-based rate limit: 5 requests per IP per 10 minutes
-const rateLimitMap = new Map();
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_REQUESTS = 5;
-
-function isRateLimited(ipHash) {
-  const now = Date.now();
-  const entry = rateLimitMap.get(ipHash) || { count: 0, start: now };
-  if (now - entry.start > WINDOW_MS) {
-    rateLimitMap.set(ipHash, { count: 1, start: now });
-    return false;
-  }
-  if (entry.count >= MAX_REQUESTS) return true;
-  entry.count++;
-  rateLimitMap.set(ipHash, entry);
-  return false;
-}
 
 function hashIP(ip) {
   const salt = process.env.IP_HASH_SALT || "";
@@ -32,18 +20,6 @@ function isValidEmail(email) {
   if (email.length > 254) return false;
   // Pragmatic email regex - rejects obvious garbage, accepts real addresses
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-}
-
-function setCors(req, res) {
-  const origin = req.headers.origin;
-  if (origin && ALLOWED_ORIGINS.has(origin)) {
-    res.setHeader("Access-Control-Allow-Origin", origin);
-  } else {
-    res.setHeader("Access-Control-Allow-Origin", "https://cuepointplanning.com");
-  }
-  res.setHeader("Vary", "Origin");
-  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
 }
 
 function equipmentRoute(req) {
@@ -69,7 +45,7 @@ module.exports = async (req, res) => {
   if (equipment === "tap") return handleTap(req, res);
 
   // Preflight has no body.action — must CORS here or Capacitor login fails with "Load failed".
-  setCors(req, res);
+  applyCors(req, res, { methods: "POST, OPTIONS", headers: "Content-Type, Authorization" });
   if (req.method === "OPTIONS") return res.status(200).end();
 
   // Hobby plan: fold login OTP into this public POST endpoint (also via /api/auth-otp rewrite).
@@ -81,11 +57,10 @@ module.exports = async (req, res) => {
 
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
-  // Get client IP (Vercel sets x-forwarded-for)
-  const rawIP = (req.headers["x-forwarded-for"] || "").split(",")[0].trim() || "unknown";
+  const rawIP = clientIp(req);
   const ipHash = hashIP(rawIP);
 
-  if (isRateLimited(ipHash)) {
+  if (await isRateLimited(`notify-launch:${ipHash}`, { limit: MAX_REQUESTS, windowMs: WINDOW_MS })) {
     return res.status(429).json({ error: "Too many requests. Please try again in a few minutes." });
   }
 
@@ -120,8 +95,9 @@ module.exports = async (req, res) => {
     return res.status(500).json({ error: "Could not save your signup. Try again?" });
   }
 
-  // Send notification email to Ray (only on new signups, not duplicates)
-  if (!dbError) {
+  // Send notification email to admin (only on new signups, not duplicates)
+  const adminTo = adminNotifyEmail();
+  if (!dbError && adminTo && process.env.RESEND_API_KEY) {
     try {
       await fetch("https://api.resend.com/emails", {
         method: "POST",
@@ -131,14 +107,14 @@ module.exports = async (req, res) => {
         },
         body: JSON.stringify({
           from: "CuePoint Launch List <hello@cuepointplanning.com>",
-          to: ["ivstudiogroup@gmail.com"],
+          to: [adminTo],
           subject: `[CuePoint Launch List] ${cleanName || "(no name)"} (${cleanEmail})`,
           html: `
             <h2 style="font-family:system-ui,sans-serif;margin:0 0 12px">New launch list signup</h2>
             <table style="font-family:system-ui,sans-serif;border-collapse:collapse">
-              <tr><td style="padding:4px 12px 4px 0;color:#666">Name</td><td style="padding:4px 0;font-weight:600">${cleanName || "(not provided)"}</td></tr>
-              <tr><td style="padding:4px 12px 4px 0;color:#666">Email</td><td style="padding:4px 0;font-weight:600">${cleanEmail}</td></tr>
-              <tr><td style="padding:4px 12px 4px 0;color:#666">Time</td><td style="padding:4px 0">${new Date().toISOString()}</td></tr>
+              <tr><td style="padding:4px 12px 4px 0;color:#666">Name</td><td style="padding:4px 0;font-weight:600">${escHtml(cleanName || "(not provided)")}</td></tr>
+              <tr><td style="padding:4px 12px 4px 0;color:#666">Email</td><td style="padding:4px 0;font-weight:600">${escHtml(cleanEmail)}</td></tr>
+              <tr><td style="padding:4px 12px 4px 0;color:#666">Time</td><td style="padding:4px 0">${escHtml(new Date().toISOString())}</td></tr>
             </table>
           `,
         }),

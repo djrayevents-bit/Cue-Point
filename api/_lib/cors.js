@@ -3,14 +3,9 @@
  * Reflect known origins only — never fall back to *.
  */
 
-const DEFAULT_ORIGINS = [
-  "https://cuepointplanning.com",
-  "https://www.cuepointplanning.com",
-  "http://localhost:5173",
-  "http://localhost:5174",
-  "http://localhost:5175",
-  "http://localhost:5176",
-];
+const STATIC_ORIGINS = require("./allowedOrigins");
+
+const DEFAULT_ORIGINS = [...STATIC_ORIGINS];
 
 function allowedOrigins() {
   const extra = String(process.env.CORS_ALLOWED_ORIGINS || "")

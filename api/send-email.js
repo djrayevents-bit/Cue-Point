@@ -1,17 +1,17 @@
 const { createClient } = require("@supabase/supabase-js");
-const ALLOWED_ORIGINS = require("./_lib/allowedOrigins");
+const { applyCors } = require("./_lib/cors");
+const { adminNotifyEmail } = require("./_lib/adminEmail");
+const { resolveEmailHtml } = require("./_lib/emailHtml");
+const { isRateLimited } = require("./_lib/rateLimit");
 
 /**
  * Soft-start admin inbox for product/support notifyAdmin sends (server-only).
  * Client email to leads/clients/events is gated by contact lookup below.
  */
-function adminNotifyEmail() {
-  const fromEnv = String(process.env.ADMIN_NOTIFY_EMAIL || "").trim().toLowerCase();
-  if (fromEnv.includes("@")) return fromEnv;
-  return "ivstudiogroup@gmail.com";
+function resolveAdminInbox() {
+  return adminNotifyEmail();
 }
 
-const rateLimitMap = new Map();
 const WINDOW_MS = 60 * 1000;
 const MAX_REQUESTS = 10;
 
@@ -19,19 +19,6 @@ const CONTACT_KEYS = ["leads", "clients", "events", "djProfile"];
 
 function normEmail(s) {
   return String(s || "").trim().toLowerCase();
-}
-
-function isRateLimited(userId) {
-  const now = Date.now();
-  const entry = rateLimitMap.get(userId) || { count: 0, start: now };
-  if (now - entry.start > WINDOW_MS) {
-    rateLimitMap.set(userId, { count: 1, start: now });
-    return false;
-  }
-  if (entry.count >= MAX_REQUESTS) return true;
-  entry.count++;
-  rateLimitMap.set(userId, entry);
-  return false;
 }
 
 function addEmail(set, raw) {
@@ -74,7 +61,8 @@ function collectContactEmails(rows) {
 async function isAllowedRecipient(supabase, user, toRaw, { allowAdmin = false } = {}) {
   const to = normEmail(toRaw);
   if (!to || !to.includes("@")) return false;
-  if (allowAdmin && to === adminNotifyEmail()) return true;
+  const admin = resolveAdminInbox();
+  if (allowAdmin && admin && to === admin) return true;
   if (normEmail(user.email) === to) return true;
 
   try {
@@ -118,30 +106,11 @@ function sanitizeFromName(name) {
   return cleaned || "CuePoint";
 }
 
-function escHtml(s) {
-  return String(s ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-function resolveHtml({ html, text }) {
-  if (html != null && String(html).trim()) return String(html);
-  if (text != null && String(text).trim()) {
-    return `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.65;color:#1A1A2E;white-space:pre-wrap">${escHtml(text).replace(/\n/g, "<br/>")}</div>`;
-  }
-  return null;
-}
-
 module.exports = async (req, res) => {
-  const origin = req.headers.origin;
-  if (ALLOWED_ORIGINS.has(origin)) {
-    res.setHeader("Access-Control-Allow-Origin", origin);
-  }
-  res.setHeader("Vary", "Origin");
-  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  applyCors(req, res, {
+    methods: "POST, OPTIONS",
+    headers: "Content-Type, Authorization",
+  });
   if (req.method === "OPTIONS") return res.status(200).end();
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
@@ -157,15 +126,19 @@ module.exports = async (req, res) => {
   const { data: { user }, error: authError } = await supabase.auth.getUser(token);
   if (authError || !user) return res.status(401).json({ error: "Invalid session" });
 
-  if (isRateLimited(user.id)) {
+  if (await isRateLimited(`send-email:${user.id}`, { limit: MAX_REQUESTS, windowMs: WINDOW_MS })) {
     return res.status(429).json({ error: "Too many requests. Please wait a moment." });
   }
 
   const body = req.body || {};
   const notifyAdmin = body.notifyAdmin === true;
-  const to = notifyAdmin ? adminNotifyEmail() : body.to;
+  const adminInbox = resolveAdminInbox();
+  if (notifyAdmin && !adminInbox) {
+    return res.status(503).json({ error: "Admin notify email is not configured (ADMIN_NOTIFY_EMAIL)." });
+  }
+  const to = notifyAdmin ? adminInbox : body.to;
   const subject = body.subject;
-  const htmlBody = resolveHtml({ html: body.html, text: body.text });
+  const htmlBody = resolveEmailHtml({ html: body.html, text: body.text });
 
   if (!to || !subject || !htmlBody) {
     return res.status(400).json({ error: "Missing fields (to, subject, and html or text required)" });
@@ -215,6 +188,6 @@ module.exports = async (req, res) => {
     return res.status(200).json({ success: true });
   } catch (err) {
     console.error("send-email error:", err.message);
-    return res.status(500).json({ error: err.message || "Send failed" });
+    return res.status(500).json({ error: "Send failed" });
   }
 };
