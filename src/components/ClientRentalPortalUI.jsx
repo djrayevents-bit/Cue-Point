@@ -1,0 +1,593 @@
+import React, { useMemo, useState } from "react";
+import { BRAND_FONT, BRAND_RADIUS, TYPE } from "../brand";
+import { CueMark } from "./CuePointLogo";
+import { formatDisplayTime } from "../timeFormat";
+
+const FONT = BRAND_FONT;
+const PILL = BRAND_RADIUS.pill;
+
+function hexRgb(hex) {
+  const h = String(hex || "#6C4DF6").replace("#", "");
+  const n = h.length === 3 ? h.split("").map((c) => c + c).join("") : h.padEnd(6, "0").slice(0, 6);
+  return {
+    r: parseInt(n.slice(0, 2), 16) || 108,
+    g: parseInt(n.slice(2, 4), 16) || 77,
+    b: parseInt(n.slice(4, 6), 16) || 246,
+  };
+}
+function tint(hex, a) {
+  const { r, g, b } = hexRgb(hex);
+  return `rgba(${r},${g},${b},${a})`;
+}
+function dollars(n) {
+  return `$${Math.max(0, Math.round(Number(n) || 0)).toLocaleString()}`;
+}
+function initials(name) {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return ((parts[0][0] || "") + (parts[1][0] || "")).toUpperCase();
+  return (parts[0] || "YO").slice(0, 2).toUpperCase();
+}
+function fmtDate(ds, opts = { weekday: "long", month: "long", day: "numeric", year: "numeric" }) {
+  if (!ds) return "";
+  const d = new Date(String(ds).slice(0, 10) + "T00:00:00");
+  if (Number.isNaN(d.getTime())) return ds;
+  return d.toLocaleDateString("en-US", opts);
+}
+function daysUntil(ds) {
+  if (!ds) return null;
+  const target = new Date(String(ds).slice(0, 10) + "T00:00:00");
+  if (Number.isNaN(target.getTime())) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Math.round((target - today) / 86400000);
+}
+
+const ICONS = {
+  home: "M2.5 7.5 8 2.5l5.5 5V13.5H9.5v-3h-3v3H2.5V7.5z",
+  gear: "M3 4.5h10v2H3v-2zm0 4h10v2H3v-2zm0 4h7v2H3v-2z",
+  questionnaire: "M4 2.5h6l2 2V13.5H4V2.5zM6 7h4M6 9.5h3",
+  documents: "M4 2.5h6l2 2V13.5H4V2.5zM10 2.5V4.5h2",
+  payments: "M2.5 5.5h11v6H2.5v-6zm0 2h11",
+  check: "M3.5 8.2 6.6 11.3 12.5 4.8",
+};
+
+function Icon({ d, size = 18, color = "currentColor" }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d={d} stroke={color} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function Card({ children, style }) {
+  return (
+    <div style={{
+      background: "#fff", border: "1px solid #EEEEF2", borderRadius: BRAND_RADIUS.card,
+      padding: "18px 18px", boxShadow: "0 2px 10px rgba(22,22,26,0.04)", ...style,
+    }}>{children}</div>
+  );
+}
+
+function TaskRow({ title, sub, ctaLabel, onClick, color, brand }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      style={{
+        width: "100%", display: "flex", alignItems: "center", gap: 12, textAlign: "left",
+        background: "#fff", border: "1px solid #EEEEF2", borderRadius: 14, padding: "14px 16px",
+        cursor: "pointer", fontFamily: FONT, marginBottom: 10,
+      }}
+    >
+      <div style={{
+        width: 40, height: 40, borderRadius: 12, background: tint(color || brand, 0.12), color: color || brand,
+        display: "grid", placeItems: "center", flexShrink: 0,
+      }}>
+        <Icon d={ICONS.questionnaire} size={16} color={color || brand} />
+      </div>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontWeight: 800, fontSize: 14 }}>{title}</div>
+        {sub && <div style={{ fontSize: 12, color: "#6B6B76", marginTop: 2 }}>{sub}</div>}
+      </div>
+      <span style={{ fontSize: 12, fontWeight: 800, color: brand }}>{ctaLabel || "Open"} ›</span>
+    </button>
+  );
+}
+
+/**
+ * Rental client portal — parallel to event portal, without music/timeline.
+ * Sections: home · gear · questionnaire · documents · payment
+ */
+export default function ClientRentalPortalUI({
+  section, setSection,
+  profile = {},
+  rental = null,
+  contracts = [],
+  invoices = [],
+  questionnaire = null,
+  onChangeAnswer,
+  onSubmitQuestionnaire,
+  submittingQ = false,
+  submittedQ = false,
+  QuestionAnswerInput,
+  normalizeQTypeForFill,
+  parsePhotoAnswer,
+  onSignContract,
+  focusedPage = null,
+}) {
+  const brand = profile.brandColor || "#6C4DF6";
+  const djName = profile.businessName || profile.djName || "Your DJ";
+  const logoPhoto = profile.logoPhoto;
+  const rentalName = rental?.eventName || rental?.name || "Gear rental";
+  const clientName = rental?.client || "Renter";
+  const days = daysUntil(rental?.startDate);
+  const [navOpen, setNavOpen] = useState(false);
+  const [signName, setSignName] = useState(clientName || "");
+  const [signDrawn, setSignDrawn] = useState(false);
+  const [signing, setSigning] = useState(false);
+  const [signErr, setSignErr] = useState("");
+
+  const qTotal = questionnaire?.total || 0;
+  const qAnswered = questionnaire?.answeredCount || 0;
+  const qLeft = Math.max(0, qTotal - qAnswered);
+  const contract = contracts[0] || null;
+  const invoice = invoices[0] || null;
+  const invoiceTotal = Number(invoice?.amount) || 0;
+  const paid = (Number(invoice?.depositPaid) || 0) + (Number(invoice?.balancePaid) || 0) + (Number(invoice?.paid) || 0);
+  const due = Math.max(0, invoiceTotal - paid);
+  const gearItems = rental?.items || [];
+
+  const isAnswered = (q) => {
+    const a = questionnaire?.answers?.[q.id]?.answer;
+    if (a == null || a === "") return false;
+    const type = normalizeQTypeForFill ? normalizeQTypeForFill(q?.type) : String(q?.type || "").toLowerCase();
+    if (type === "photo") {
+      if (parsePhotoAnswer) return parsePhotoAnswer(a).length > 0;
+      return Array.isArray(a) ? a.length > 0 : String(a).trim().length > 2;
+    }
+    return String(a).trim() !== "";
+  };
+
+  const qBlocks = useMemo(() => {
+    const questions = questionnaire?.questions || [];
+    const sections = questionnaire?.sections || [];
+    const matchSection = (q, sec) => {
+      const raw = String(q?.section || "General").trim().toLowerCase();
+      const id = String(sec?.id ?? "").trim().toLowerCase();
+      const label = String(sec?.label ?? "").trim().toLowerCase();
+      return !!raw && (raw === id || (!!label && raw === label));
+    };
+    const grouped = new Set();
+    sections.forEach((sec) => questions.filter((q) => matchSection(q, sec)).forEach((q) => grouped.add(q.id)));
+    const orphan = questions.filter((q) => !grouped.has(q.id));
+    return [
+      ...sections.map((sec) => ({ sec, qs: questions.filter((q) => matchSection(q, sec)) })),
+      ...(orphan.length ? [{ sec: { id: "General", label: "General" }, qs: orphan }] : []),
+    ].filter((b) => b.qs.length);
+  }, [questionnaire]);
+
+  const nav = [
+    { id: "home", label: "Overview", icon: ICONS.home },
+    { id: "gear", label: "Gear", icon: ICONS.gear, badge: gearItems.length || null },
+    qTotal > 0 && { id: "questionnaire", label: "Form", icon: ICONS.questionnaire, badge: qLeft || null },
+    { id: "documents", label: "Documents", icon: ICONS.documents, badge: contract && contract.status !== "Signed" ? 1 : null },
+    invoices.length > 0 && { id: "payment", label: "Payments", icon: ICONS.payments, badge: due > 0 ? 1 : null },
+  ].filter(Boolean).filter((item) => !focusedPage || item.id === focusedPage);
+
+  const active = focusedPage || section || "home";
+  const go = (id) => { setSection(id); setNavOpen(false); };
+
+  const dateLine = [fmtDate(rental?.startDate, { month: "short", day: "numeric", year: "numeric" }), fmtDate(rental?.endDate, { month: "short", day: "numeric", year: "numeric" })].filter(Boolean).join(" → ");
+
+  const handleSign = async () => {
+    if (!contract || !signDrawn || !String(signName).trim()) return;
+    setSigning(true);
+    setSignErr("");
+    try {
+      await onSignContract?.({
+        contractId: contract.id,
+        signerName: String(signName).trim(),
+        signedAt: new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }),
+      });
+    } catch (e) {
+      setSignErr(e?.message || "Could not save signature.");
+    } finally {
+      setSigning(false);
+    }
+  };
+
+  const sidebar = (
+    <aside style={{
+      width: 248, flexShrink: 0, background: "#fff", borderRight: "1px solid #EEEFF3",
+      display: "flex", flexDirection: "column", padding: "22px 16px 16px", height: "100%",
+    }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 8px 22px" }}>
+        {logoPhoto
+          ? <img src={logoPhoto} alt="" style={{ width: 36, height: 36, borderRadius: 10, objectFit: "contain" }} />
+          : <CueMark size={36} tileFill={brand} barFill="#fff" />}
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontWeight: 800, fontSize: 15, color: "#16161A", lineHeight: 1.2 }}>{djName}</div>
+          <div style={{ fontSize: 11, color: "#8E8E93", marginTop: 2 }}>Rental portal</div>
+        </div>
+      </div>
+      <nav style={{ flex: 1, display: "flex", flexDirection: "column", gap: 4 }}>
+        {nav.map((item) => {
+          const on = active === item.id;
+          return (
+            <button key={item.id} type="button" onClick={() => go(item.id)} style={{
+              display: "flex", alignItems: "center", gap: 10, width: "100%",
+              background: on ? tint(brand, 0.12) : "transparent",
+              color: on ? brand : "#3F3F46",
+              border: "none", borderRadius: 12, padding: "10px 12px",
+              fontWeight: on ? 800 : 600, fontSize: 14, fontFamily: FONT, cursor: "pointer", textAlign: "left",
+            }}>
+              <Icon d={item.icon} size={17} color={on ? brand : "#8E8E93"} />
+              <span style={{ flex: 1 }}>{item.label}</span>
+              {item.badge ? (
+                <span style={{
+                  minWidth: 20, height: 20, borderRadius: PILL, background: brand, color: "#fff",
+                  fontSize: 11, fontWeight: 800, display: "inline-flex", alignItems: "center", justifyContent: "center", padding: "0 6px",
+                }}>{item.badge}</span>
+              ) : null}
+            </button>
+          );
+        })}
+      </nav>
+      <div style={{ background: "#F6F6FA", borderRadius: 16, padding: "14px 16px", marginTop: 16 }}>
+        <div style={{ ...TYPE.label, color: "#8E8E93", marginBottom: 4 }}>
+          {rental?.fulfillmentType === "dropoff" ? "Drop-off" : "Pickup"}
+        </div>
+        <div style={{ fontSize: 22, fontWeight: 900, letterSpacing: "-0.03em" }}>
+          {days == null ? "—" : days === 0 ? "Today" : days > 0 ? `${days} day${days === 1 ? "" : "s"}` : "Done"}
+        </div>
+        <div style={{ fontSize: 12, color: "#8E8E93", marginTop: 4 }}>
+          {fmtDate(rental?.startDate, { weekday: "long", month: "long", day: "numeric" })}
+          {rental?.pickupTime ? ` · ${formatDisplayTime(rental.pickupTime)}` : ""}
+        </div>
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "16px 6px 4px" }}>
+        <div style={{
+          width: 36, height: 36, borderRadius: "50%", background: "#16161A", color: "#fff",
+          display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 12,
+        }}>{initials(clientName)}</div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontWeight: 800, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{clientName}</div>
+          <div style={{ fontSize: 11, color: "#8E8E93" }}>Rental client</div>
+        </div>
+      </div>
+    </aside>
+  );
+
+  const home = (
+    <div>
+      <div style={{
+        background: `linear-gradient(135deg, ${brand}, ${tint(brand, 0.75)})`,
+        borderRadius: 18, padding: "28px 24px", color: "#fff", marginBottom: 18,
+      }}>
+        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", opacity: 0.85, marginBottom: 8 }}>
+          Gear rental portal
+        </div>
+        <h1 style={{ margin: 0, fontSize: 28, fontWeight: 900, letterSpacing: "-0.03em", lineHeight: 1.15 }}>{rentalName}</h1>
+        <div style={{ marginTop: 10, fontSize: 14, opacity: 0.92 }}>
+          {[dateLine, rental?.venue].filter(Boolean).join(" · ")}
+        </div>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12, marginBottom: 18 }}>
+        <Card>
+          <div style={{ fontSize: 11, fontWeight: 700, color: "#8E8E93", textTransform: "uppercase", letterSpacing: "0.06em" }}>Status</div>
+          <div style={{ fontWeight: 800, fontSize: 16, marginTop: 6 }}>
+            {contract?.status === "Signed" ? "Agreement signed" : contract ? "Agreement pending" : "In progress"}
+          </div>
+        </Card>
+        <Card>
+          <div style={{ fontSize: 11, fontWeight: 700, color: "#8E8E93", textTransform: "uppercase", letterSpacing: "0.06em" }}>Gear</div>
+          <div style={{ fontWeight: 800, fontSize: 16, marginTop: 6 }}>{gearItems.length} item{gearItems.length === 1 ? "" : "s"}</div>
+        </Card>
+        <Card>
+          <div style={{ fontSize: 11, fontWeight: 700, color: "#8E8E93", textTransform: "uppercase", letterSpacing: "0.06em" }}>Balance</div>
+          <div style={{ fontWeight: 800, fontSize: 16, marginTop: 6 }}>{invoice ? dollars(due) : "—"}</div>
+        </Card>
+      </div>
+
+      <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 10 }}>Next up</div>
+      {qLeft > 0 && (
+        <TaskRow title="Complete your rental form" sub={`${qAnswered} of ${qTotal} answered`} ctaLabel="Continue" onClick={() => go("questionnaire")} brand={brand} />
+      )}
+      {contract && contract.status !== "Signed" && (
+        <TaskRow title="Sign your rental agreement" sub={contract.name || "Contract ready"} ctaLabel="Sign" onClick={() => go("documents")} brand={brand} color="#16A34A" />
+      )}
+      {due > 0 && (
+        <TaskRow title="Review payment" sub={`${dollars(due)} remaining`} ctaLabel="View" onClick={() => go("payment")} brand={brand} color="#EA580C" />
+      )}
+      {qLeft === 0 && (!contract || contract.status === "Signed") && due <= 0 && (
+        <Card>
+          <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 6 }}>You're all set</div>
+          <div style={{ fontSize: 13, color: "#6B6B76", lineHeight: 1.5 }}>
+            {djName} has everything they need for this rental. Review gear or documents anytime.
+          </div>
+        </Card>
+      )}
+
+      {(rental?.venue || rental?.venueAddress) && (
+        <Card style={{ marginTop: 16 }}>
+          <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 8 }}>Venue</div>
+          <div style={{ fontWeight: 700, fontSize: 14 }}>{rental.venue || "Venue"}</div>
+          {rental.venueAddress && <div style={{ fontSize: 13, color: "#6B6B76", marginTop: 4, lineHeight: 1.45 }}>{rental.venueAddress}</div>}
+          {rental.venueRoom && <div style={{ fontSize: 12, color: "#8E8E93", marginTop: 6 }}>Room · {rental.venueRoom}</div>}
+        </Card>
+      )}
+    </div>
+  );
+
+  const gear = (
+    <div>
+      <h2 style={{ margin: "0 0 6px", fontSize: 22, fontWeight: 900 }}>Gear on this rental</h2>
+      <p style={{ margin: "0 0 16px", fontSize: 13, color: "#6B6B76" }}>What you’re renting — quantities included.</p>
+      <Card>
+        {gearItems.length === 0 ? (
+          <div style={{ color: "#6B6B76", fontSize: 13 }}>Gear list will appear here once your DJ adds items.</div>
+        ) : gearItems.map((it, i) => (
+          <div key={`${it.name}-${i}`} style={{
+            display: "flex", justifyContent: "space-between", gap: 12, padding: "12px 0",
+            borderBottom: i < gearItems.length - 1 ? "1px solid #EEEEF2" : "none",
+          }}>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 14 }}>{it.name}</div>
+              {it.category && <div style={{ fontSize: 12, color: "#8E8E93", marginTop: 2 }}>{it.category}</div>}
+            </div>
+            <div style={{ fontWeight: 800, fontSize: 14 }}>×{it.qty || 1}</div>
+          </div>
+        ))}
+      </Card>
+    </div>
+  );
+
+  const questionnairePage = (
+    <div>
+      <h2 style={{ margin: "0 0 6px", fontSize: 22, fontWeight: 900 }}>Rental form</h2>
+      <p style={{ margin: "0 0 16px", fontSize: 13, color: "#6B6B76" }}>
+        Artwork, logos, and details for this rental (including LED Poster content when needed).
+      </p>
+      {submittedQ || questionnaire?.status === "Completed" ? (
+        <Card style={{ textAlign: "center", padding: 36 }}>
+          <div style={{
+            width: 52, height: 52, borderRadius: "50%", background: tint(brand, 0.12), color: brand,
+            display: "grid", placeItems: "center", margin: "0 auto 14px",
+          }}>
+            <Icon d={ICONS.check} size={20} color={brand} />
+          </div>
+          <div style={{ fontWeight: 800, fontSize: 18, marginBottom: 6 }}>Form submitted</div>
+          <div style={{ fontSize: 13, color: "#6B6B76" }}>Thanks — {djName} has your answers.</div>
+        </Card>
+      ) : (
+        <>
+          <div style={{ marginBottom: 14, fontSize: 12, fontWeight: 700, color: "#6B6B76" }}>
+            {qAnswered}/{qTotal} answered
+          </div>
+          {qBlocks.map(({ sec, qs }) => (
+            <Card key={sec.id || sec.label} style={{ marginBottom: 14, padding: 0, overflow: "hidden" }}>
+              <div style={{ padding: "14px 18px", background: tint(brand, 0.06), borderBottom: "1px solid #EEEEF2" }}>
+                <div style={{ fontWeight: 800, fontSize: 14, color: brand }}>{sec.label || sec.id}</div>
+                {sec.desc && <div style={{ fontSize: 12, color: "#6B6B76", marginTop: 4 }}>{sec.desc}</div>}
+              </div>
+              <div style={{ padding: "16px 18px", display: "flex", flexDirection: "column", gap: 16 }}>
+                {qs.map((q) => (
+                  <div key={q.id}>
+                    <label style={{
+                      display: "block", fontSize: 12, fontWeight: 700, color: "#6B6B76",
+                      textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 8,
+                    }}>
+                      {q.q}
+                      {isAnswered(q) && <span style={{ color: "#16A34A", marginLeft: 6 }}>✓</span>}
+                    </label>
+                    {QuestionAnswerInput ? (
+                      <QuestionAnswerInput
+                        q={q}
+                        value={questionnaire?.answers?.[q.id]?.answer || ""}
+                        onChange={(val) => onChangeAnswer?.(q.id, val)}
+                        inputStyle={{
+                          width: "100%", boxSizing: "border-box", padding: "11px 12px",
+                          border: "1px solid #E4E4EA", borderRadius: BRAND_RADIUS.field,
+                          background: "#FAFAFB", fontSize: 14, fontFamily: FONT, outline: "none",
+                        }}
+                      />
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </Card>
+          ))}
+          {qTotal > 0 && (
+            <button
+              type="button"
+              disabled={submittingQ}
+              onClick={() => onSubmitQuestionnaire?.()}
+              style={{
+                width: "100%", padding: "14px 18px", border: "none", borderRadius: 12,
+                background: brand, color: "#fff", fontWeight: 800, fontSize: 15, fontFamily: FONT,
+                cursor: submittingQ ? "wait" : "pointer", opacity: submittingQ ? 0.7 : 1,
+              }}
+            >
+              {submittingQ ? "Sending…" : "Submit form"}
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+
+  const documents = (
+    <div>
+      <h2 style={{ margin: "0 0 6px", fontSize: 22, fontWeight: 900 }}>Documents</h2>
+      <p style={{ margin: "0 0 16px", fontSize: 13, color: "#6B6B76" }}>Rental agreement and related paperwork.</p>
+      {!contract ? (
+        <Card>
+          <div style={{ fontSize: 13, color: "#6B6B76" }}>No agreement attached yet. Your DJ will send one when ready.</div>
+        </Card>
+      ) : contract.status === "Signed" ? (
+        <Card>
+          <div style={{ fontWeight: 800, fontSize: 16, color: "#16A34A", marginBottom: 6 }}>Signed</div>
+          <div style={{ fontSize: 13, color: "#6B6B76", marginBottom: 12 }}>
+            Signed by <strong style={{ color: "#16161A" }}>{contract.signedBy}</strong>
+            {contract.signedAt ? ` on ${contract.signedAt}` : ""}
+          </div>
+          {contract.filledBody && (
+            <div style={{
+              fontSize: 14, lineHeight: 1.7, color: "#18181B", fontFamily: "Georgia, serif",
+              maxHeight: 420, overflow: "auto", borderTop: "1px solid #EEEEF2", paddingTop: 14,
+            }}
+              dangerouslySetInnerHTML={{ __html: String(contract.filledBody).replace(/\n/g, "<br/>") }}
+            />
+          )}
+        </Card>
+      ) : (
+        <Card>
+          <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 4 }}>{contract.name || "Rental agreement"}</div>
+          <div style={{ fontSize: 13, color: "#6B6B76", marginBottom: 14 }}>
+            Status: {contract.status || "Awaiting Signature"}
+            {contract.value != null ? ` · ${dollars(contract.value)}` : ""}
+          </div>
+          {contract.filledBody && (
+            <div style={{
+              fontSize: 14, lineHeight: 1.7, color: "#18181B", fontFamily: "Georgia, serif",
+              maxHeight: 320, overflow: "auto", border: "1px solid #EEEEF2", borderRadius: 12,
+              padding: 14, marginBottom: 16, background: "#FAFAFB",
+            }}
+              dangerouslySetInnerHTML={{ __html: String(contract.filledBody).replace(/\n/g, "<br/>") }}
+            />
+          )}
+          <div style={{ fontSize: 11, fontWeight: 700, color: "#8E8E93", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>Full legal name</div>
+          <input
+            value={signName}
+            onChange={(e) => setSignName(e.target.value)}
+            style={{
+              width: "100%", boxSizing: "border-box", padding: "11px 12px", marginBottom: 12,
+              border: "1px solid #E4E4EA", borderRadius: BRAND_RADIUS.field, fontFamily: FONT, fontSize: 14,
+            }}
+          />
+          <div style={{ fontSize: 11, fontWeight: 700, color: "#8E8E93", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>Signature</div>
+          <div
+            onClick={() => setSignDrawn(true)}
+            style={{
+              height: 88, borderRadius: 12, border: `2px dashed ${signDrawn ? brand : "#E4E4EA"}`,
+              display: "grid", placeItems: "center", cursor: "pointer", marginBottom: 14,
+              background: signDrawn ? tint(brand, 0.06) : "#FAFAFB",
+            }}
+          >
+            {signDrawn && signName
+              ? <span style={{ fontFamily: "cursive", fontSize: 30, color: brand }}>{signName}</span>
+              : <span style={{ color: "#8E8E93", fontSize: 13 }}>Tap to sign</span>}
+          </div>
+          {signErr && <div style={{ color: "#B91C1C", fontSize: 13, marginBottom: 10 }}>{signErr}</div>}
+          <button
+            type="button"
+            disabled={signing || !signDrawn || !String(signName).trim()}
+            onClick={handleSign}
+            style={{
+              width: "100%", padding: "13px 16px", border: "none", borderRadius: 12,
+              background: brand, color: "#fff", fontWeight: 800, fontSize: 14, fontFamily: FONT,
+              cursor: signing ? "wait" : "pointer", opacity: (signing || !signDrawn || !String(signName).trim()) ? 0.6 : 1,
+            }}
+          >
+            {signing ? "Saving…" : "Sign agreement"}
+          </button>
+        </Card>
+      )}
+    </div>
+  );
+
+  const payment = (
+    <div>
+      <h2 style={{ margin: "0 0 6px", fontSize: 22, fontWeight: 900 }}>Payments</h2>
+      <p style={{ margin: "0 0 16px", fontSize: 13, color: "#6B6B76" }}>Invoice summary for this rental. Online pay may be arranged by your DJ separately.</p>
+      {!invoice ? (
+        <Card><div style={{ fontSize: 13, color: "#6B6B76" }}>No invoice yet.</div></Card>
+      ) : (
+        <Card>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 12, marginBottom: 14 }}>
+            <div>
+              <div style={{ fontWeight: 800, fontSize: 16 }}>Invoice {invoice.id}</div>
+              <div style={{ fontSize: 12, color: "#8E8E93", marginTop: 4 }}>{invoice.status}</div>
+            </div>
+            <div style={{ textAlign: "right" }}>
+              <div style={{ fontWeight: 900, fontSize: 20 }}>{dollars(invoiceTotal)}</div>
+              <div style={{ fontSize: 12, color: due > 0 ? "#EA580C" : "#16A34A", fontWeight: 700 }}>{due > 0 ? `${dollars(due)} due` : "Paid"}</div>
+            </div>
+          </div>
+          {(invoice.lineItems || []).map((li, i) => (
+            <div key={i} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderTop: "1px solid #EEEEF2", fontSize: 13 }}>
+              <span>{li.description} × {li.qty}</span>
+              <span style={{ fontWeight: 700 }}>{dollars(li.amount)}</span>
+            </div>
+          ))}
+        </Card>
+      )}
+    </div>
+  );
+
+  const body = active === "gear" ? gear
+    : active === "questionnaire" ? questionnairePage
+    : active === "documents" ? documents
+    : active === "payment" ? payment
+    : home;
+
+  return (
+    <div style={{ minHeight: "100vh", background: "#F4F4F8", fontFamily: FONT, color: "#16161A" }}>
+      {/* Mobile top bar */}
+      <div style={{
+        display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12,
+        padding: "12px 16px", background: "#fff", borderBottom: "1px solid #EEEEF2",
+      }} className="rental-portal-mobile-bar">
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          {logoPhoto
+            ? <img src={logoPhoto} alt="" style={{ width: 32, height: 32, borderRadius: 8, objectFit: "contain" }} />
+            : <CueMark size={32} tileFill={brand} barFill="#fff" />}
+          <div>
+            <div style={{ fontWeight: 800, fontSize: 14 }}>{djName}</div>
+            <div style={{ fontSize: 11, color: "#8E8E93" }}>Rental portal</div>
+          </div>
+        </div>
+        <button type="button" onClick={() => setNavOpen((v) => !v)} style={{
+          border: `1px solid #E4E4EA`, background: "#FAFAFB", borderRadius: 10, padding: "8px 12px",
+          fontWeight: 700, fontSize: 12, fontFamily: FONT, cursor: "pointer",
+        }}>{navOpen ? "Close" : "Menu"}</button>
+      </div>
+      {navOpen && (
+        <div style={{ background: "#fff", borderBottom: "1px solid #EEEEF2", padding: 12, display: "grid", gap: 6 }}>
+          {nav.map((item) => (
+            <button key={item.id} type="button" onClick={() => go(item.id)} style={{
+              textAlign: "left", padding: "12px 14px", borderRadius: 12, border: "none",
+              background: active === item.id ? tint(brand, 0.12) : "transparent",
+              color: active === item.id ? brand : "#16161A", fontWeight: 700, fontFamily: FONT, cursor: "pointer",
+            }}>{item.label}</button>
+          ))}
+        </div>
+      )}
+
+      <div style={{ display: "flex", maxWidth: 1100, margin: "0 auto", minHeight: "calc(100vh - 60px)" }}>
+        <div className="rental-portal-sidebar-wrap">{sidebar}</div>
+        <main style={{ flex: 1, padding: "20px 16px 48px", maxWidth: 720, width: "100%" }}>
+          {body}
+          <div style={{ textAlign: "center", marginTop: 28, fontSize: 11, color: "#9A9AA3" }}>
+            Powered by CuePoint Planning · Rental client portal
+          </div>
+        </main>
+      </div>
+
+      <style>{`
+        .rental-portal-sidebar-wrap { display: none; }
+        @media (min-width: 900px) {
+          .rental-portal-mobile-bar { display: none !important; }
+          .rental-portal-sidebar-wrap {
+            display: block !important;
+            position: sticky;
+            top: 0;
+            height: 100vh;
+            flex-shrink: 0;
+          }
+        }
+      `}</style>
+    </div>
+  );
+}

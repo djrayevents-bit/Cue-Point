@@ -13,6 +13,7 @@ import { DEFAULT_MEETING_SETTINGS } from './meetingTypes';
 import TimeInput from './components/TimeInput';
 import ClientEventPortalUI from './components/ClientEventPortalUI';
 import ClientRentalQuestionnaire from './components/ClientRentalQuestionnaire';
+import ClientRentalPortalUI from './components/ClientRentalPortalUI';
 import CuePointLogo from './components/CuePointLogo';
 import { LIGHT_THEME, BRAND_GRADIENT, BRAND_ACCENT, BRAND_ACCENT_SOFT, BRAND_INK, BRAND_FONT, BRAND_RADIUS, BRAND_SHADOW, TYPE, CATEGORY_TINTS } from './brand';
 import {
@@ -277,7 +278,7 @@ const ALL_SYNC_STORAGE_KEYS = [
   "venueContactRoles", "equipmentCategories", "equipmentLocations", "staffRoles",
   "wardrobeCategories", "quickTextCategories", "leadSources", "paymentMethods", "timeFormat",
   "taskAlertColors", "portalTokens", "rentalQuestionnaireTokens", "dashboardTodos", "dashboardTaskCompletions",
-  "dashboardShowChargeOnCalendar", "portalEnabled", "portalInviteLog", "portalSettings",
+  "dashboardShowChargeOnCalendar", "portalEnabled", "portalInviteLog", "portalSettings", "rentalPortalEnabled", "rentalPortalInviteLog", "rentalPortalSettings",
   "customTexts", "quickTextEdits", "quickTextDeleted", "quickTextFavorites",
   "showHolidays", "calendarToken", "calendarLastSynced", "calendarSyncActive",
   "meetings", "meetingSettings", "timelineTemplates", "musicTemplates", "eventPacks",
@@ -2019,11 +2020,53 @@ const getEventPortalShareUrl = (profile, eventId, portalTokens, setPortalTokens,
 
 const RENTAL_Q_TOKEN_INDEX_PREFIX = "rentalQToken:";
 
-const buildRentalQuestionnaireLink = (handle, rentalId, token) => {
+const RENTAL_PORTAL_PAGE_SLUGS = new Set(["questionnaire", "gear", "documents", "payment", "home"]);
+
+const buildRentalPortalLink = (handle, rentalId, token, page) => {
   const h = encodeURIComponent(String(handle || "dj"));
   const id = encodeURIComponent(String(rentalId));
   const tok = encodeURIComponent(String(token));
-  return `${window.location.origin}/app/rental-q/${h}/${id}/${tok}`;
+  let path = `/app/rental-portal/${h}/${id}/${tok}`;
+  const slug = String(page || "").trim().toLowerCase();
+  if (slug && RENTAL_PORTAL_PAGE_SLUGS.has(slug) && slug !== "home") path += `/${encodeURIComponent(slug)}`;
+  return `${window.location.origin}${path}`;
+};
+
+/** @deprecated Prefer buildRentalPortalLink — kept for LED-form deep links into portal questionnaire. */
+const buildRentalQuestionnaireLink = (handle, rentalId, token) =>
+  buildRentalPortalLink(handle, rentalId, token, "questionnaire");
+
+const parseRentalPortalLocation = (pathname = window.location.pathname, hash = window.location.hash) => {
+  const path = String(pathname || "").split("?")[0].split("#")[0];
+  const fromPath = path.match(/\/(?:app\/)?rental-portal\/([^/]+)\/([^/]+)\/([^/]+)(?:\/([^/]+))?\/?$/i);
+  if (fromPath) {
+    try {
+      return {
+        handle: decodeURIComponent(fromPath[1]),
+        rentalId: decodeURIComponent(fromPath[2]),
+        token: decodeURIComponent(fromPath[3]),
+        page: fromPath[4] ? decodeURIComponent(fromPath[4]) : null,
+        source: "path",
+      };
+    } catch {
+      return { handle: fromPath[1], rentalId: fromPath[2], token: fromPath[3], page: fromPath[4] || null, source: "path" };
+    }
+  }
+  const fromHash = String(hash || "").match(/^#\/rental-portal\/([^/]+)\/([^/]+)\/([^/]+)(?:\/([^/?#]+))?/i);
+  if (fromHash) {
+    try {
+      return {
+        handle: decodeURIComponent(fromHash[1]),
+        rentalId: decodeURIComponent(fromHash[2]),
+        token: decodeURIComponent(fromHash[3]),
+        page: fromHash[4] ? decodeURIComponent(fromHash[4]) : null,
+        source: "hash",
+      };
+    } catch {
+      return { handle: fromHash[1], rentalId: fromHash[2], token: fromHash[3], page: fromHash[4] || null, source: "hash" };
+    }
+  }
+  return null;
 };
 
 const parseRentalQLocation = (pathname = window.location.pathname, hash = window.location.hash) => {
@@ -2149,20 +2192,27 @@ const getOrCreateRentalQToken = (rentalQTokens, setRentalQTokens, rentalId) => {
   return entry.token;
 };
 
-const peekRentalQuestionnaireShareUrl = (profile, rentalId, rentalQTokens) => {
+const peekRentalPortalShareUrl = (profile, rentalId, rentalQTokens, page) => {
   if (rentalId == null || rentalId === "") return "";
   const entry = rentalQTokens?.[rentalId] || rentalQTokens?.[String(rentalId)];
   const token = portalTokenString(entry);
   if (!token) return "";
-  return buildRentalQuestionnaireLink(djPortalHandle(profile), rentalId, token);
+  return buildRentalPortalLink(djPortalHandle(profile), rentalId, token, page);
 };
 
-const getRentalQuestionnaireShareUrl = (profile, rentalId, rentalQTokens, setRentalQTokens) => {
+const getRentalPortalShareUrl = (profile, rentalId, rentalQTokens, setRentalQTokens, page) => {
   if (rentalId == null || rentalId === "") return "";
   const token = getOrCreateRentalQToken(rentalQTokens, setRentalQTokens, rentalId);
   if (!token) return "";
-  return buildRentalQuestionnaireLink(djPortalHandle(profile), rentalId, token);
+  return buildRentalPortalLink(djPortalHandle(profile), rentalId, token, page);
 };
+
+/** Aliases — LED form deep link = portal /questionnaire */
+const peekRentalQuestionnaireShareUrl = (profile, rentalId, rentalQTokens) =>
+  peekRentalPortalShareUrl(profile, rentalId, rentalQTokens, "questionnaire");
+const getRentalQuestionnaireShareUrl = (profile, rentalId, rentalQTokens, setRentalQTokens) =>
+  getRentalPortalShareUrl(profile, rentalId, rentalQTokens, setRentalQTokens, "questionnaire");
+
 
 /** Mirror invoice payment fields onto the linked event (by eventId). */
 const syncEventFromInvoice = (ev, inv) => {
@@ -2397,6 +2447,7 @@ const NavIcon = ({ name, size = 15 }) => {
     clients:        <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><circle cx="8" cy="5" r="3" stroke="currentColor" strokeWidth="1.5"/><path d="M2 14c0-3.31 2.69-6 6-6s6 2.69 6 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>,
     leads:          <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="7" stroke="currentColor" strokeWidth="1.5"/><circle cx="8" cy="8" r="3.5" stroke="currentColor" strokeWidth="1.5"/><circle cx="8" cy="8" r="1.5" fill="currentColor"/></svg>,
     clientportal:   <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="7" stroke="currentColor" strokeWidth="1.5"/><path d="M8 1c0 0-3 2.5-3 7s3 7 3 7" stroke="currentColor" strokeWidth="1.5"/><path d="M8 1c0 0 3 2.5 3 7s-3 7-3 7" stroke="currentColor" strokeWidth="1.5"/><path d="M1 8h14" stroke="currentColor" strokeWidth="1.5"/></svg>,
+    rentalportal:   <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="7" stroke="currentColor" strokeWidth="1.5"/><path d="M8 1c0 0-3 2.5-3 7s3 7 3 7" stroke="currentColor" strokeWidth="1.5"/><path d="M8 1c0 0 3 2.5 3 7s-3 7-3 7" stroke="currentColor" strokeWidth="1.5"/><path d="M1 8h14" stroke="currentColor" strokeWidth="1.5"/></svg>,
     quicktexts:     <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><path d="M2 2h12a1 1 0 011 1v8a1 1 0 01-1 1H5l-3 2V3a1 1 0 011-1z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/><path d="M5 6h6M5 9h4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>,
     venues:         <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><path d="M8 1C5.24 1 3 3.24 3 6c0 3.5 5 9 5 9s5-5.5 5-9c0-2.76-2.24-5-5-5z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/><circle cx="8" cy="6" r="2" stroke="currentColor" strokeWidth="1.5"/></svg>,
     djplanning:     <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><circle cx="4" cy="13" r="2" stroke="currentColor" strokeWidth="1.5"/><circle cx="12" cy="11" r="2" stroke="currentColor" strokeWidth="1.5"/><path d="M6 13V5l8-2v6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>,
@@ -2443,6 +2494,7 @@ const NAV_GROUPS = [
   ]},
   { label: "Rentals", key: "rentals", color: BRAND_ACCENT, items: [
       { label: "Rentals", section: "rentals" },
+      { label: "Client Portal Rentals", section: "rentalportal" },
   ]},
   { label: "Calendar", key: "calendar", color: BRAND_ACCENT, items: [
       { label: "Calendar", section: "availability" },
@@ -15064,6 +15116,29 @@ const EDQuickAction = ({ icon, label, onClick, color = C.accent }) => (
   </button>
 );
 
+const EDHubCard = ({ icon, iconBg, iconColor, title, desc, badge, badgeBg, badgeColor, onClick }) => (
+  <button type="button" onClick={onClick} style={{
+    background: C.surface, border: `1px solid ${C.border}`, borderRadius: BRAND_RADIUS.card, padding: "22px 20px",
+    cursor: "pointer", textAlign: "left", fontFamily: "inherit", color: "inherit",
+    boxShadow: "0 8px 24px rgba(22,22,26,0.04)", position: "relative", display: "flex", flexDirection: "column", gap: 10,
+    transition: "border-color 0.15s, box-shadow 0.15s",
+  }}>
+    <span style={{ position: "absolute", top: 18, right: 16, color: C.muted, fontSize: 18, lineHeight: 1 }}>›</span>
+    <div style={{ width: 40, height: 40, borderRadius: 12, background: iconBg, color: iconColor, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 4 }}>{icon}</div>
+    <div style={{ fontWeight: 800, fontSize: 16 }}>{title}</div>
+    <div style={{ fontSize: 13, color: C.muted, lineHeight: 1.4 }}>{desc}</div>
+    {badge && (
+      <span style={{ alignSelf: "flex-start", marginTop: 6, fontSize: 11, fontWeight: 700, color: badgeColor, background: badgeBg, padding: "5px 10px", borderRadius: 20 }}>{badge}</span>
+    )}
+  </button>
+);
+
+const EDBackLink = ({ label, onClick }) => (
+  <button type="button" onClick={onClick} style={{ background: "none", border: "none", color: C.muted, cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 600, padding: 0, marginBottom: 16, display: "inline-flex", alignItems: "center", gap: 4 }}>
+    ← {label}
+  </button>
+);
+
 const EventPackageEditorModal = ({ ev, onClose, onSave }) => {
   const { pricingPackages, addOns } = useApp();
   const allPkgs = (pricingPackages && pricingPackages.length) ? pricingPackages : DEFAULT_PACKAGES_LIST;
@@ -22571,7 +22646,9 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
   const { profile } = useProfile();
   const [tab, setTab] = useState("Overview");
   const [packLeg, setPackLeg] = useState(null);
+  const [businessPanel, setBusinessPanel] = useState(null); // null | "contract" | "invoices" | "financial"
   const [rentalQLinkCopied, setRentalQLinkCopied] = useState(false);
+  const [rentalPortalLinkCopied, setRentalPortalLinkCopied] = useState(false);
   const allRentalQTemplates = ensureLedPosterQuestionnaireTemplate(
     (customQuestionnaires && customQuestionnaires.length > 0) ? customQuestionnaires : DEFAULT_Q_TEMPLATES
   );
@@ -22583,6 +22660,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
     || allRentalQTemplates.find((t) => String(t.id) === LED_POSTER_Q_TEMPLATE_ID)
     || allRentalQTemplates[0];
   const rentalQBlueprint = collectQuestionnaireBlueprint(rentalQTpl, rentalQInstance);
+  const rentalPortalShareUrl = peekRentalPortalShareUrl(profile, rental.id, rentalQuestionnaireTokens) || "";
   const rentalQShareUrl = peekRentalQuestionnaireShareUrl(profile, rental.id, rentalQuestionnaireTokens) || "";
 
   const ensureRentalQuestionnaireInstance = (templateId = rentalQTemplateId) => {
@@ -22646,6 +22724,27 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
     }
   };
 
+  const copyRentalPortalLink = () => {
+    ensureRentalQuestionnaireInstance();
+    const url = getRentalPortalShareUrl(profile, rental.id, rentalQuestionnaireTokens, setRentalQuestionnaireTokens);
+    if (!url) return;
+    navigator.clipboard?.writeText(url).then(() => {
+      setRentalPortalLinkCopied(true);
+      setTimeout(() => setRentalPortalLinkCopied(false), 2000);
+    }).catch(() => {});
+  };
+
+  const emailRentalPortalLink = () => {
+    ensureRentalQuestionnaireInstance();
+    const url = getRentalPortalShareUrl(profile, rental.id, rentalQuestionnaireTokens, setRentalQuestionnaireTokens);
+    if (!url) return;
+    const to = encodeURIComponent(rental.email || "");
+    const subject = encodeURIComponent(`Rental portal — ${rental.eventName || rental.name || "your rental"}`);
+    const body = encodeURIComponent(
+      `Hi${rental.client ? ` ${rental.client}` : ""},\n\nHere's your rental client portal — gear list, form, agreement, and invoices:\n\n${url}\n\nThanks!`
+    );
+    window.location.href = `mailto:${to}?subject=${subject}&body=${body}`;
+  };
   const copyRentalQLink = () => {
     ensureRentalQuestionnaireInstance();
     const url = getRentalQuestionnaireShareUrl(profile, rental.id, rentalQuestionnaireTokens, setRentalQuestionnaireTokens);
@@ -22684,7 +22783,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
     ? rental.status
     : isActive ? "Active" : rental.status || "Draft";
   const statusColor = RENTAL_STATUS_COLOR[displayStatus] || C.muted;
-  const TABS = ["Overview", "People", "Gear", "Money", "Notes"];
+  const TABS = ["Overview", "People", "Gear", "Business", "Notes"];
   const contacts = (rental.contacts || []).length
     ? rental.contacts
     : (rental.client || rental.email || rental.phone
@@ -22790,7 +22889,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
 
         <div style={{ display: "flex", gap: 4, overflowX: "auto", marginTop: 20, borderBottom: `1px solid ${C.border}` }}>
           {TABS.map((t) => (
-            <button key={t} type="button" onClick={() => setTab(t)} style={{
+            <button key={t} type="button" onClick={() => { setTab(t); if (t !== "Business") setBusinessPanel(null); else if (tab === "Business") setBusinessPanel(null); }} style={{
               padding: "10px 16px", background: "none", border: "none", cursor: "pointer",
               fontSize: 13, fontWeight: tab === t ? 800 : 600,
               color: tab === t ? C.accent : C.muted,
@@ -22858,16 +22957,20 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
                 <EDDetailRow label="Contract" value={contract ? contract.status : "Not sent"} color={contract ? C.purple : C.muted} />
               </EDCard>
               <EDCard title="Quick actions">
-                <EDQuickAction icon="📄" label={rental.invoiceId ? "Resend invoice" : "Send invoice"} onClick={() => onSendInvoice(rental)} color={C.accent} />
-                <EDQuickAction icon="📝" label={rental.contractId ? "Resend contract" : "Send contract"} onClick={() => onSendContract(rental)} color={C.purple} />
+                <EDQuickAction icon="📄" label={rental.invoiceId ? "Resend invoice" : "Send invoice"} onClick={() => { setTab("Business"); setBusinessPanel("invoices"); }} color={C.accent} />
+                <EDQuickAction icon="📝" label={rental.contractId ? "Resend contract" : "Send contract"} onClick={() => { setTab("Business"); setBusinessPanel("contract"); }} color={C.purple} />
+                <EDQuickAction icon="$" label="Financial" onClick={() => { setTab("Business"); setBusinessPanel("financial"); }} color={C.green} />
                 {setSection && <EDQuickAction icon="📅" label="Open calendar" onClick={() => setSection("availability")} color={RENTAL_CAL_COLOR} />}
                 <EDQuickAction icon="✏️" label="Edit rental info" onClick={() => onEdit(rental)} color={C.muted} />
               </EDCard>
-              <EDCard title="LED Poster form">
+              <EDCard title="Client portal">
                 <div style={{ fontSize: 12, color: C.muted, marginBottom: 12, lineHeight: 1.45 }}>
-                  Rental questionnaire link — artwork & content intake only (not the event client portal).
+                  Sendable rental portal (gear, form, agreement, invoices) — separate from the event client portal.
+                  {setSection && (
+                    <>{" "}<button type="button" onClick={() => setSection("rentalportal")} style={{ background: "none", border: "none", color: C.accent, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", fontSize: 12, padding: 0 }}>Portal settings →</button></>
+                  )}
                 </div>
-                <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 6 }}>Template</div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 6 }}>Form template</div>
                 <select
                   value={rentalQTemplateId || ""}
                   onChange={(e) => assignRentalQTemplate(e.target.value)}
@@ -22877,8 +22980,20 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
                     <option key={t.id} value={t.id}>{t.name || "Untitled"}</option>
                   ))}
                 </select>
-                <EDDetailRow label="Status" value={rentalQInstance?.status || "Not attached"} color={rentalQInstance?.status === "Completed" ? C.green : C.muted} />
-                <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.05em", margin: "12px 0 6px" }}>Rental questionnaire link</div>
+                <EDDetailRow label="Form status" value={rentalQInstance?.status || "Not attached"} color={rentalQInstance?.status === "Completed" ? C.green : C.muted} />
+                <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.05em", margin: "12px 0 6px" }}>Rental portal link</div>
+                <input
+                  readOnly
+                  value={rentalPortalShareUrl || "Copy link to generate"}
+                  onClick={(e) => e.target.select?.()}
+                  style={{ width: "100%", boxSizing: "border-box", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 8, padding: "9px 12px", fontSize: 11, color: C.text, fontFamily: "inherit", outline: "none", marginBottom: 10 }}
+                />
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+                  <Btn size="sm" onClick={copyRentalPortalLink}>{rentalPortalLinkCopied ? "Copied!" : "Copy portal link"}</Btn>
+                  <Btn size="sm" variant="ghost" onClick={emailRentalPortalLink}>Email link</Btn>
+                  <Btn size="sm" variant="ghost" onClick={() => { ensureRentalQuestionnaireInstance(); const url = getRentalPortalShareUrl(profile, rental.id, rentalQuestionnaireTokens, setRentalQuestionnaireTokens); if (url) window.open(url, "_blank", "noopener,noreferrer"); }}>Open portal</Btn>
+                </div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.05em", margin: "4px 0 6px" }}>Form-only link</div>
                 <input
                   readOnly
                   value={rentalQShareUrl || "Copy link to generate"}
@@ -22886,9 +23001,8 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
                   style={{ width: "100%", boxSizing: "border-box", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 8, padding: "9px 12px", fontSize: 11, color: C.text, fontFamily: "inherit", outline: "none", marginBottom: 10 }}
                 />
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
-                  <Btn size="sm" onClick={copyRentalQLink}>{rentalQLinkCopied ? "Copied!" : "Copy client link"}</Btn>
-                  <Btn size="sm" variant="ghost" onClick={emailRentalQLink}>Email link</Btn>
-                  <Btn size="sm" variant="ghost" onClick={() => { ensureRentalQuestionnaireInstance(); const url = getRentalQuestionnaireShareUrl(profile, rental.id, rentalQuestionnaireTokens, setRentalQuestionnaireTokens); if (url) window.open(url, "_blank", "noopener,noreferrer"); }}>Open form</Btn>
+                  <Btn size="sm" variant="ghost" onClick={copyRentalQLink}>{rentalQLinkCopied ? "Copied!" : "Copy form link"}</Btn>
+                  <Btn size="sm" variant="ghost" onClick={emailRentalQLink}>Email form</Btn>
                 </div>
                 {rentalQInstance && (rentalQBlueprint.questions || []).length > 0 && (
                   <div style={{ marginTop: 14, borderTop: `1px solid ${C.border}`, paddingTop: 12 }}>
@@ -23045,42 +23159,221 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
           </div>
         )}
 
-        {tab === "Money" && (
-          <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: 20, alignItems: "start" }}>
-            <EDCard title="Charges">
-              {lines.map((li, i) => (
-                <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "9px 0", borderBottom: `1px solid ${C.border}`, fontSize: 13 }}>
-                  <span style={{ color: C.text }}>{li.description} × {li.qty}</span>
-                  <span style={{ fontWeight: 700 }}>${Number(li.amount || 0).toLocaleString()}</span>
-                </div>
-              ))}
-              <div style={{ display: "flex", justifyContent: "space-between", paddingTop: 14, fontWeight: 800, fontSize: 16 }}>
-                <span>Total</span>
-                <span>${total.toLocaleString()}</span>
+        {tab === "Business" && (() => {
+          const rentalContracts = (contracts || []).filter((c) =>
+            String(c.rentalId) === String(rental.id)
+            || (rental.contractId != null && String(c.id) === String(rental.contractId))
+          );
+          const rentalInvoices = (invoices || []).filter((inv) =>
+            String(inv.rentalId) === String(rental.id)
+            || (rental.invoiceId != null && String(inv.id) === String(rental.invoiceId))
+          );
+          const depPaid = Number(invoice?.depositPaid) || 0;
+          const balPaid = Number(invoice?.balancePaid) || 0;
+          const totalPaid = depPaid + balPaid + (Number(invoice?.paid) || 0);
+          const remaining = Math.max(0, total - totalPaid);
+          const payPct = total > 0 ? Math.min(100, Math.round(totalPaid / total * 100)) : 0;
+          const contractBadge = (() => {
+            if (!rentalContracts.length) return { label: "No contract yet", color: C.muted, bg: C.surfaceAlt };
+            const c = rentalContracts[0];
+            const color = { Signed: C.green, "Awaiting Signature": C.yellow, Draft: C.muted, Expired: C.red }[c.status] || C.muted;
+            return { label: c.status || "Draft", color, bg: color + "18" };
+          })();
+          const invoiceBadge = rentalInvoices.length
+            ? { label: `${rentalInvoices.length} invoice${rentalInvoices.length === 1 ? "" : "s"}`, color: C.accent, bg: C.accent + "18" }
+            : { label: "Not created", color: C.muted, bg: C.surfaceAlt };
+          const financialBadge = remaining === 0 && total > 0
+            ? { label: "Paid in full", color: C.green, bg: C.green + "18" }
+            : totalPaid > 0
+              ? { label: `$${totalPaid.toLocaleString()} paid · $${remaining.toLocaleString()} due`, color: C.yellow, bg: C.yellow + "18" }
+              : { label: total > 0 ? `$${total.toLocaleString()} due` : "Add rates to price", color: C.orange, bg: C.orange + "18" };
+
+          if (!businessPanel) {
+            return (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 16 }}>
+                <EDHubCard
+                  icon={<svg width="18" height="18" viewBox="0 0 16 16" fill="none"><path d="M4 2.5h6l2 2V13.5H4V2.5z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/><path d="M10 2.5V4.5h2M6 7.5h4M6 10h4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg>}
+                  iconBg={C.green + "18"} iconColor={C.green}
+                  title="Contract" desc="Rental agreement & signatures"
+                  badge={contractBadge.label} badgeBg={contractBadge.bg} badgeColor={contractBadge.color}
+                  onClick={() => setBusinessPanel("contract")}
+                />
+                <EDHubCard
+                  icon={<svg width="18" height="18" viewBox="0 0 16 16" fill="none"><path d="M4 2.5h6l2 2V13.5H4V2.5z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/><path d="M10 2.5V4.5h2M6 7.5h4M6 10h3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg>}
+                  iconBg={C.purple + "18"} iconColor={C.purple}
+                  title="Invoices" desc="Create & resend rental invoices"
+                  badge={invoiceBadge.label} badgeBg={invoiceBadge.bg} badgeColor={invoiceBadge.color}
+                  onClick={() => setBusinessPanel("invoices")}
+                />
+                <EDHubCard
+                  icon={<svg width="18" height="18" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.25" stroke="currentColor" strokeWidth="1.5"/><path d="M8 4.5v7M10.5 6.2H7.2a1.7 1.7 0 0 0 0 3.4h1.6a1.7 1.7 0 0 1 0 3.4H5.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg>}
+                  iconBg={C.accent + "15"} iconColor={C.accent}
+                  title="Financial" desc="Charges, deposit & balance"
+                  badge={financialBadge.label} badgeBg={financialBadge.bg} badgeColor={financialBadge.color}
+                  onClick={() => setBusinessPanel("financial")}
+                />
               </div>
-              {deposit > 0 && (
-                <div style={{ display: "flex", justifyContent: "space-between", paddingTop: 8, fontSize: 13, color: C.muted }}>
-                  <span>Deposit on invoice ({template?.depositPercent || 0}%)</span>
-                  <span style={{ fontWeight: 700, color: C.text }}>${deposit.toLocaleString()}</span>
-                </div>
-              )}
-            </EDCard>
+            );
+          }
+
+          if (businessPanel === "contract") {
+            return (
+              <div>
+                <EDBackLink label="Business" onClick={() => setBusinessPanel(null)} />
+                <EDCard title="Contract">
+                  {rentalContracts.length === 0 ? (
+                    <div style={{ fontSize: 13, color: C.muted, marginBottom: 14, lineHeight: 1.5 }}>
+                      No contract for this rental yet. Create one from your template, then email it to the renter.
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 14 }}>
+                      {rentalContracts.map((c) => {
+                        const sc = { Signed: C.green, "Awaiting Signature": C.yellow, Draft: C.muted, Expired: C.red }[c.status] || C.muted;
+                        return (
+                          <div key={c.id} style={{ border: `1px solid ${C.border}`, borderRadius: 12, padding: "14px 16px", background: C.surfaceAlt }}>
+                            <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>{c.name || "Rental contract"}</div>
+                            <div style={{ fontSize: 13, color: sc, fontWeight: 600, marginBottom: 8 }}>
+                              {c.status || "Draft"}
+                              {c.signed || c.signedDate ? ` · ${c.signed || c.signedDate}` : ""}
+                            </div>
+                            {(c.total != null || c.value != null) && (
+                              <div style={{ fontSize: 13, color: C.muted, marginBottom: 10 }}>
+                                Contract total: <strong style={{ color: C.text }}>${Number(c.total || c.value || 0).toLocaleString()}</strong>
+                              </div>
+                            )}
+                            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                              <Btn size="sm" onClick={() => onSendContract(rental)}>
+                                {rental.contractId ? "Resend contract" : "Send contract"}
+                              </Btn>
+                              {setSection && (
+                                <Btn size="sm" variant="ghost" onClick={() => setSection("financials")}>Open in Financials</Btn>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <Btn size="sm" onClick={() => onSendContract(rental)}>
+                      {rental.contractId ? "Resend contract" : "+ Create & send contract"}
+                    </Btn>
+                    {setSection && (
+                      <Btn size="sm" variant="ghost" onClick={() => { setSection("templates"); onClose?.(); }}>
+                        Edit blueprints →
+                      </Btn>
+                    )}
+                  </div>
+                </EDCard>
+              </div>
+            );
+          }
+
+          if (businessPanel === "invoices") {
+            return (
+              <div>
+                <EDBackLink label="Business" onClick={() => setBusinessPanel(null)} />
+                <EDCard title="Invoices">
+                  <div style={{ fontSize: 12, color: C.muted, marginBottom: 14, lineHeight: 1.45 }}>
+                    Create or resend the rental invoice. Deposit amount follows your invoice template ({template?.depositPercent || 0}%).
+                  </div>
+                  {rentalInvoices.length === 0 ? (
+                    <div style={{ fontSize: 13, color: C.muted, marginBottom: 14 }}>No invoice yet for this rental.</div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 14 }}>
+                      {rentalInvoices.map((inv) => (
+                        <div key={inv.id} style={{ border: `1px solid ${C.border}`, borderRadius: 12, padding: "14px 16px", background: C.surfaceAlt }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                            <div>
+                              <div style={{ fontWeight: 700, fontSize: 15 }}>Invoice {inv.id}</div>
+                              <div style={{ fontSize: 12, color: C.muted, marginTop: 4 }}>
+                                {inv.status || "Unpaid"} · ${Number(inv.amount || 0).toLocaleString()}
+                                {Number(inv.depositAmount) > 0 ? ` · deposit $${Number(inv.depositAmount).toLocaleString()}` : ""}
+                              </div>
+                            </div>
+                            <span style={{
+                              alignSelf: "flex-start", fontSize: 11, fontWeight: 700,
+                              color: inv.status === "Paid" ? C.green : C.orange,
+                              background: (inv.status === "Paid" ? C.green : C.orange) + "18",
+                              padding: "4px 10px", borderRadius: 20,
+                            }}>{inv.status || "Unpaid"}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <EDDetailRow label="Invoice template" value={template?.name || "—"} />
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 14 }}>
+                    <Btn size="sm" onClick={() => onSendInvoice(rental)}>
+                      {rental.invoiceId ? "Resend invoice" : "+ Create & send invoice"}
+                    </Btn>
+                    {setSection && (
+                      <Btn size="sm" variant="ghost" onClick={() => setSection("financials")}>Open Financials</Btn>
+                    )}
+                  </div>
+                </EDCard>
+              </div>
+            );
+          }
+
+          // financial
+          return (
             <div>
-              <EDCard title="Invoice & contract">
-                <EDDetailRow label="Invoice template" value={template?.name || "—"} />
-                <EDDetailRow label="Invoice id" value={invoice?.id || "Not created"} />
-                <EDDetailRow label="Invoice status" value={invoice?.status || "—"} />
-                <EDDetailRow label="Contract" value={contract?.name || "Not created"} />
-                <EDDetailRow label="Contract status" value={contract?.status || "—"} />
-                <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 16 }}>
-                  <Btn onClick={() => onSendInvoice(rental)}>{rental.invoiceId ? "Resend invoice" : "Send invoice"}</Btn>
-                  <Btn variant="ghost" onClick={() => onSendContract(rental)}>{rental.contractId ? "Resend contract" : "Send contract"}</Btn>
-                  {setSection && invoice && <Btn variant="ghost" onClick={() => setSection("financials")}>Open Financials</Btn>}
+              <EDBackLink label="Business" onClick={() => setBusinessPanel(null)} />
+              <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: 20, alignItems: "start" }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                  <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 14, padding: "20px 22px", boxShadow: "0 1px 4px rgba(0,0,0,0.04)" }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Rental total</div>
+                    <div style={{ fontSize: 28, fontWeight: 900, letterSpacing: "-0.02em", marginBottom: 14 }}>${total.toLocaleString()}</div>
+                    <div style={{ background: C.border, borderRadius: 99, height: 8, overflow: "hidden", marginBottom: 12 }}>
+                      <div style={{ height: "100%", width: payPct + "%", background: payPct === 100 ? C.green : C.accent, borderRadius: 99, transition: "width 0.3s" }} />
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
+                      <span style={{ color: C.green, fontWeight: 700 }}>Received <strong>${totalPaid.toLocaleString()}</strong></span>
+                      <span style={{ color: C.orange, fontWeight: 700 }}>Balance <strong>${remaining.toLocaleString()}</strong></span>
+                    </div>
+                  </div>
+                  <EDCard title="Charges">
+                    {lines.map((li, i) => (
+                      <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "9px 0", borderBottom: `1px solid ${C.border}`, fontSize: 13 }}>
+                        <span style={{ color: C.text }}>{li.description} × {li.qty}</span>
+                        <span style={{ fontWeight: 700 }}>${Number(li.amount || 0).toLocaleString()}</span>
+                      </div>
+                    ))}
+                    <div style={{ display: "flex", justifyContent: "space-between", paddingTop: 14, fontWeight: 800, fontSize: 16 }}>
+                      <span>Total</span>
+                      <span>${total.toLocaleString()}</span>
+                    </div>
+                    {deposit > 0 && (
+                      <div style={{ display: "flex", justifyContent: "space-between", paddingTop: 8, fontSize: 13, color: C.muted }}>
+                        <span>Deposit on invoice ({template?.depositPercent || 0}%)</span>
+                        <span style={{ fontWeight: 700, color: C.text }}>${deposit.toLocaleString()}</span>
+                      </div>
+                    )}
+                  </EDCard>
                 </div>
-              </EDCard>
+                <div>
+                  <EDCard title="Money at a glance">
+                    <EDDetailRow label="Full price" value={`$${(money.fullPrice != null ? money.fullPrice : total).toLocaleString()}`} />
+                    {money.discountTotal > 0 && (
+                      <EDDetailRow label="Discounts" value={`−$${Number(money.discountTotal).toLocaleString()}`} color={C.green} />
+                    )}
+                    <EDDetailRow label="Total due" value={`$${total.toLocaleString()}`} />
+                    <EDDetailRow label="Invoice deposit" value={deposit ? `$${deposit.toLocaleString()}` : "—"} />
+                    <EDDetailRow label="Deposit held" value={rental.depositHeld != null && rental.depositHeld !== "" ? `$${Number(rental.depositHeld).toLocaleString()}` : "—"} />
+                    <EDDetailRow label="Invoice" value={invoice ? `${invoice.id} · ${invoice.status}` : "Not sent"} color={invoice ? C.accent : C.muted} />
+                    <EDDetailRow label="Contract" value={contract ? contract.status : "Not sent"} color={contract ? C.purple : C.muted} />
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 16 }}>
+                      <Btn onClick={() => onSendInvoice(rental)}>{rental.invoiceId ? "Resend invoice" : "Send invoice"}</Btn>
+                      <Btn variant="ghost" onClick={() => onSendContract(rental)}>{rental.contractId ? "Resend contract" : "Send contract"}</Btn>
+                      {setSection && <Btn variant="ghost" onClick={() => setSection("financials")}>Open Financials</Btn>}
+                    </div>
+                  </EDCard>
+                </div>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {tab === "Notes" && (
           <div style={{ maxWidth: 720, display: "grid", gap: 16 }}>
@@ -29234,15 +29527,464 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
 };
 
 /** Public rental LED questionnaire — separate from event client portal. */
-const StandaloneRentalQuestionnaire = ({ rentalId, token, djHandle }) => {
+/** DJ hub for rental client portals — mirrors ClientPortal for events. */
+const RentalClientPortal = ({ setSection }) => {
+  const { profile } = useProfile();
+  const {
+    rentals, invoices, contracts, questionnaireInstances,
+    rentalQuestionnaireTokens, setRentalQuestionnaireTokens,
+  } = useApp();
+  const [tab, setTab] = useState("Dashboard");
+  const [selectedRentalId, setSelectedRentalId] = useState(null);
+  const [rentalPortalEnabled, setRentalPortalEnabled] = useLocalStorage("rentalPortalEnabled", true);
+  const [toast, setToast] = useState(null);
+  const [expandedCard, setExpandedCard] = useState(null);
+  const [inviteLog, setInviteLog] = useLocalStorage("rentalPortalInviteLog", {});
+  const [showInviteModal, setShowInviteModal] = useState(null);
+  const [settings, setSettings] = useLocalStorage("rentalPortalSettings", {
+    allowContract: true,
+    allowQuestionnaire: true,
+    allowGear: true,
+    allowPayments: false,
+    welcomeMsg: "Welcome to your rental portal! Review gear, complete your form, sign your agreement, and check invoices.",
+  });
+  const set = (k, v) => setSettings((s) => ({ ...s, [k]: v }));
+
+  const subdomain = profile?.subdomain || "";
+  const djSlug = profile?.businessName?.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
+    || profile?.djName?.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
+    || "yourdjname";
+  const handle = subdomain || djSlug;
+  const baseUrl = `${window.location.origin}/app/rental-portal/${handle}`;
+
+  const getTokenEntry = (rentalId) =>
+    rentalQuestionnaireTokens?.[rentalId] || rentalQuestionnaireTokens?.[String(rentalId)] || null;
+  const isPortalActive = (rentalId) => {
+    const entry = getTokenEntry(rentalId);
+    if (!entry) return true;
+    return isPortalEntryActive(entry);
+  };
+  const ensureToken = (rentalId) =>
+    getOrCreateRentalQToken(rentalQuestionnaireTokens, setRentalQuestionnaireTokens, rentalId);
+  const getPortalLink = (rentalId) =>
+    getRentalPortalShareUrl(profile, rentalId, rentalQuestionnaireTokens, setRentalQuestionnaireTokens);
+
+  const deactivatePortal = (rentalId) => {
+    const entry = toPortalTokenEntry(getTokenEntry(rentalId), { revokedAt: new Date().toISOString() });
+    const updated = { ...(rentalQuestionnaireTokens || {}), [rentalId]: entry };
+    setRentalQuestionnaireTokens(updated);
+    persistRentalQuestionnaireTokens(updated, rentalQuestionnaireTokens || {});
+    setToast("Rental portal deactivated. Client can’t use this link until you reactivate it.");
+  };
+  const reactivatePortal = (rentalId) => {
+    const entry = activatePortalTokenEntry(getTokenEntry(rentalId), { rotate: false });
+    const updated = { ...(rentalQuestionnaireTokens || {}), [rentalId]: entry };
+    setRentalQuestionnaireTokens(updated);
+    persistRentalQuestionnaireTokens(updated, rentalQuestionnaireTokens || {});
+    setToast("Rental portal reactivated. The same link works again.");
+  };
+  const rotatePortalLink = (rentalId) => {
+    const entry = activatePortalTokenEntry(null, { rotate: true });
+    const updated = { ...(rentalQuestionnaireTokens || {}), [rentalId]: entry };
+    setRentalQuestionnaireTokens(updated);
+    persistRentalQuestionnaireTokens(updated, rentalQuestionnaireTokens || {});
+    setToast("New rental portal link generated. Old link no longer works — resend the new one.");
+  };
+  const markInviteSent = (rentalId) => {
+    setInviteLog((prev) => ({
+      ...prev,
+      [rentalId]: { sent: new Date().toISOString(), viewed: (prev[rentalId] || {}).viewed || null },
+    }));
+  };
+
+  const getRentalData = (rental) => {
+    const rInvs = (invoices || []).filter((i) =>
+      String(i.rentalId) === String(rental.id)
+      || (rental.invoiceId != null && String(i.id) === String(rental.invoiceId))
+    );
+    const rCtrs = (contracts || []).filter((c) =>
+      String(c.rentalId) === String(rental.id)
+      || (rental.contractId != null && String(c.id) === String(rental.contractId))
+    );
+    const qInst = findRentalQuestionnaireInstance(questionnaireInstances, rental.id);
+    const paid = rInvs.length > 0 && rInvs.every((i) => i.status === "Paid");
+    const signed = rCtrs.some((c) => c.status === "Signed");
+    const qDone = qInst?.status === "Completed" || !!qInst?.submittedAt;
+    const log = inviteLog[rental.id] || inviteLog[String(rental.id)] || {};
+    const features = [
+      settings.allowContract && { key: "sign", done: signed, label: "Signed" },
+      settings.allowQuestionnaire && { key: "q", done: qDone, label: "Form" },
+      settings.allowGear && { key: "gear", done: (rental.items || []).length > 0, label: "Gear" },
+      settings.allowPayments && { key: "pay", done: paid, label: "Payment" },
+    ].filter(Boolean);
+    const doneCount = features.filter((f) => f.done).length;
+    const pct = features.length > 0 ? Math.round((doneCount / features.length) * 100) : 0;
+    return { rInvs, rCtrs, qInst, paid, signed, qDone, log, features, doneCount, pct };
+  };
+
+  React.useEffect(() => {
+    if (!selectedRentalId && (rentals || []).length > 0) {
+      const first = rentals[0];
+      setSelectedRentalId(first.id);
+      ensureToken(first.id);
+    }
+  }, [(rentals || []).length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const previewRental = (rentals || []).find((r) => String(r.id) === String(selectedRentalId)) || (rentals || [])[0] || null;
+
+  const actionItems = (rentals || []).flatMap((rental) => {
+    const d = getRentalData(rental);
+    const items = [];
+    if (settings.allowContract && !d.signed && d.rCtrs.length > 0) {
+      items.push({ rental, msg: "Awaiting signature", color: C.yellow });
+    }
+    if (settings.allowQuestionnaire && !d.qDone && d.qInst) {
+      items.push({ rental, msg: "Form incomplete", color: C.orange });
+    }
+    if (!d.log.sent) items.push({ rental, msg: "Portal invite not shared yet", color: C.muted });
+    return items;
+  });
+
+  const InviteModal = ({ rental, onClose }) => {
+    const link = getPortalLink(rental.id);
+    const djName = profile?.djName || profile?.businessName || "Your DJ";
+    const firstName = (rental.client || "").split(" ")[0] || "there";
+    const bullets = [
+      "View rental dates and venue",
+      settings.allowGear && "See gear on the rental",
+      settings.allowQuestionnaire && "Complete your rental form",
+      settings.allowContract && "Sign your rental agreement",
+      settings.allowPayments && "Review invoices",
+    ].filter(Boolean);
+    const bulletText = bullets.map((b) => `  • ${b}`).join("\n");
+    const emailBody = `Hi ${firstName},\n\nYour rental client portal is ready.\n\nUse this private link to:\n${bulletText}\n\nYour portal: ${link}\n\nReply if you have any questions!\n\n${djName}`;
+    return (
+      <Modal title="Copy Portal Invite" subtitle={(rental.eventName || rental.name || "Rental") + " · " + (rental.client || "")} onClose={onClose} width={540}>
+        <div style={{ marginBottom: 12, fontSize: 13, color: C.muted, lineHeight: 1.6 }}>
+          CuePoint does not email your client. Copy the invite or portal link, then paste it into your own mail or text app.
+        </div>
+        <textarea readOnly value={emailBody} rows={14}
+          style={{ width: "100%", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: BRAND_RADIUS.field, padding: "10px 14px", color: C.text, fontSize: 13, fontFamily: "monospace", outline: "none", resize: "none", boxSizing: "border-box", lineHeight: 1.7 }} />
+        <div style={{ display: "flex", gap: 10, marginTop: 16, flexWrap: "wrap" }}>
+          <Btn onClick={() => { navigator.clipboard?.writeText(emailBody); setToast("Invite email copied!"); }}>Copy invite email</Btn>
+          <Btn variant="ghost" onClick={() => { navigator.clipboard?.writeText(link); setToast("Portal link copied!"); }}>Copy portal link</Btn>
+          <div style={{ flex: 1 }} />
+          <Btn variant="ghost" onClick={() => { markInviteSent(rental.id); onClose(); setToast("Noted in your invite log (CuePoint did not send an email)."); }}>Mark as sent</Btn>
+        </div>
+      </Modal>
+    );
+  };
+
+  const iStyle = { width: "100%", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: BRAND_RADIUS.field, padding: "10px 14px", color: C.text, fontSize: 14, fontFamily: BRAND_FONT, outline: "none", boxSizing: "border-box" };
+
+  return (
+    <div>
+      {toast && <Toast message={toast} onClose={() => setToast(null)} />}
+      {showInviteModal && <InviteModal rental={showInviteModal} onClose={() => setShowInviteModal(null)} />}
+
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
+        <div>
+          <h2 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", marginBottom: 4 }}>Client Portal Rentals</h2>
+          <p style={{ color: C.muted, fontSize: 13 }}>Private links for renters — gear, forms, agreements, and invoices (separate from event portals)</p>
+        </div>
+        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+          <div style={{ fontSize: 13, color: rentalPortalEnabled ? C.green : C.muted, fontWeight: 600 }}>{rentalPortalEnabled ? "● Live" : "● Off"}</div>
+          <div onClick={() => { setRentalPortalEnabled((e) => !e); setToast(rentalPortalEnabled ? "Rental portal disabled." : "Rental portal is now live!"); }}
+            style={{ width: 44, height: 24, borderRadius: 12, background: rentalPortalEnabled ? C.green : C.border, cursor: "pointer", position: "relative", transition: "all 0.2s", flexShrink: 0 }}>
+            <div style={{ width: 18, height: 18, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: rentalPortalEnabled ? 23 : 3, transition: "all 0.2s" }} />
+          </div>
+        </div>
+      </div>
+
+      <Tab tabs={["Dashboard", "Client Access", "Preview", "Settings"]} active={tab} setActive={(t) => { setTab(t); setExpandedCard(null); }} />
+
+      {tab === "Dashboard" && (
+        <div>
+          <div style={{ display: "flex", gap: 14, marginBottom: 24, flexWrap: "wrap" }}>
+            <Stat label="Portal Status" value={rentalPortalEnabled ? "Live" : "Off"} color={rentalPortalEnabled ? C.green : C.muted} sub={rentalPortalEnabled ? "Renters can access" : "Toggle above"} />
+            <Stat label="Invites Noted" value={(rentals || []).filter((r) => !!(inviteLog[r.id] || inviteLog[String(r.id)])?.sent).length + " / " + (rentals || []).length} color={C.accent} sub="Shared in your log" />
+            <Stat label="Open Invoices" value={(invoices || []).filter((i) => i.rentalId != null && i.status !== "Paid").length.toString()} color={C.orange} sub="Rental invoices" />
+            <Stat label="Forms Done" value={(questionnaireInstances || []).filter((q) => isRentalQuestionnaireInstance(q) && (q.status === "Completed" || q.submittedAt)).length.toString()} color={C.purple} sub="Submitted" />
+          </div>
+
+          {actionItems.length > 0 && (
+            <Card style={{ marginBottom: 20 }}>
+              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 14 }}>Needs Attention</div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {actionItems.map((a, i) => (
+                  <div key={i} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 14px", background: C.bg, borderRadius: 10, border: `1px solid ${C.border}` }}>
+                    <div style={{ flex: 1 }}>
+                      <span style={{ fontWeight: 700, fontSize: 13 }}>{a.rental.eventName || a.rental.name || a.rental.client || "Rental"}</span>
+                      <span style={{ fontSize: 12, color: a.color, marginLeft: 10, fontWeight: 600 }}>{a.msg}</span>
+                    </div>
+                    {a.msg === "Portal invite not shared yet"
+                      ? <Btn size="sm" onClick={() => setShowInviteModal(a.rental)}>Copy invite</Btn>
+                      : <Btn size="sm" variant="ghost" onClick={() => setTab("Client Access")}>View</Btn>}
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
+
+          {(rentals || []).length > 0 ? (
+            <Card>
+              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 16 }}>Rental readiness</div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {(rentals || []).map((rental) => {
+                  const d = getRentalData(rental);
+                  return (
+                    <div key={rental.id} style={{ background: C.bg, borderRadius: 12, padding: "14px 16px", border: `1px solid ${C.border}` }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10 }}>
+                        <div style={{ flex: 1 }}>
+                          <div style={{ fontWeight: 800, fontSize: 14 }}>{rental.eventName || rental.name || "Untitled rental"}</div>
+                          <div style={{ fontSize: 12, color: C.muted }}>{rental.client}{rental.startDate ? " · " + rental.startDate : ""}</div>
+                        </div>
+                        <Badge color={RENTAL_STATUS_COLOR[rental.status] || C.muted}>{rental.status || "Draft"}</Badge>
+                        {d.log.sent && <Badge color={C.green}>Invite noted</Badge>}
+                      </div>
+                      <div style={{ marginBottom: 10 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: C.muted, marginBottom: 5 }}>
+                          <span>Completion</span>
+                          <span style={{ fontWeight: 700, color: d.pct === 100 ? C.green : C.accent }}>{d.pct}%</span>
+                        </div>
+                        <div style={{ height: 6, background: C.surfaceAlt, borderRadius: 99, overflow: "hidden" }}>
+                          <div style={{ height: "100%", width: d.pct + "%", background: d.pct === 100 ? C.green : `linear-gradient(90deg, ${C.accent}, ${C.purple})`, borderRadius: 99 }} />
+                        </div>
+                      </div>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        {d.features.map((feat) => (
+                          <div key={feat.key} style={{ fontSize: 11, fontWeight: 600, padding: "3px 9px", borderRadius: 20, background: feat.done ? C.green + "18" : C.surfaceAlt, color: feat.done ? C.green : C.muted, border: `1px solid ${feat.done ? C.green + "40" : C.border}` }}>
+                            {feat.label}
+                          </div>
+                        ))}
+                        {!d.log.sent && (
+                          <div onClick={() => setShowInviteModal(rental)} style={{ fontSize: 11, fontWeight: 700, padding: "3px 9px", borderRadius: 20, background: C.accent + "15", color: C.accent, border: `1px solid ${C.accent + "40"}`, cursor: "pointer" }}>
+                            + Copy invite
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
+          ) : (
+            <Card style={{ textAlign: "center", padding: "52px 24px" }}>
+              <div style={{ fontWeight: 700, marginBottom: 6 }}>No rentals yet</div>
+              <div style={{ color: C.muted, fontSize: 13, marginBottom: 14 }}>Add a rental to start tracking portal activity</div>
+              {setSection && <Btn size="sm" onClick={() => setSection("rentals")}>Go to Rentals</Btn>}
+            </Card>
+          )}
+
+          <Card style={{ marginTop: 20 }}>
+            <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>What renters can do</div>
+            <div style={{ fontSize: 12, color: C.muted, marginBottom: 16 }}>Toggle features in Settings</div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 10 }}>
+              {[
+                ["Sign Contracts", "E-sign rental agreements", "allowContract"],
+                ["Questionnaire", "LED / rental intake form", "allowQuestionnaire"],
+                ["Gear list", "See items on the rental", "allowGear"],
+                ["Invoices", "View payment summary", "allowPayments"],
+              ].map(([title, desc, key]) => {
+                const on = !!settings[key];
+                return (
+                  <div key={title} style={{ background: on ? C.surfaceAlt : C.bg, borderRadius: 10, padding: 14, opacity: on ? 1 : 0.45, border: `1px solid ${on ? C.border : C.border + "50"}` }}>
+                    <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 3, color: on ? C.text : C.muted }}>{title}</div>
+                    <div style={{ fontSize: 11, color: C.muted, lineHeight: 1.5 }}>{desc}</div>
+                    <div style={{ fontSize: 10, fontWeight: 700, color: on ? C.green : C.red, marginTop: 6 }}>{on ? "● Enabled" : "● Disabled"}</div>
+                  </div>
+                );
+              })}
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {tab === "Client Access" && (
+        <div>
+          <div style={{ background: C.surfaceAlt, borderRadius: 12, padding: "14px 18px", marginBottom: 20, display: "flex", alignItems: "center", gap: 12, border: `1px solid ${C.border}` }}>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontSize: 11, color: C.muted, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 3 }}>Your Rental Portal Base URL</div>
+              <div style={{ fontSize: 13, color: C.text, fontFamily: "monospace" }}>{baseUrl}</div>
+            </div>
+            <Btn size="sm" variant="ghost" onClick={() => { navigator.clipboard?.writeText(baseUrl); setToast("Link copied!"); }}>Copy</Btn>
+            <Btn size="sm" variant="ghost" onClick={() => setTab("Settings")}>Edit URL</Btn>
+          </div>
+
+          {(rentals || []).length === 0 ? (
+            <Card style={{ textAlign: "center", padding: "52px 24px" }}>
+              <div style={{ fontWeight: 700, marginBottom: 6 }}>No rentals yet</div>
+              <div style={{ color: C.muted, fontSize: 13 }}>Add rentals to generate portal links</div>
+            </Card>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              {(rentals || []).map((rental) => {
+                const d = getRentalData(rental);
+                const link = getPortalLink(rental.id);
+                const isExpanded = expandedCard === rental.id;
+                return (
+                  <Card key={rental.id} style={{ padding: 0, overflow: "hidden" }}>
+                    <div style={{ padding: "16px 20px", borderBottom: isExpanded ? `1px solid ${C.border}` : "none" }}>
+                      <div style={{ display: "flex", alignItems: "flex-start", gap: 12, marginBottom: 12 }}>
+                        <div style={{ flex: 1 }}>
+                          <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 2 }}>{rental.eventName || rental.name || "Untitled rental"}</div>
+                          <div style={{ fontSize: 12, color: C.muted }}>{rental.client}{rental.startDate ? " · " + rental.startDate : ""}{rental.venue || rental.venueFull?.name ? " · " + (rental.venueFull?.name || rental.venue) : ""}</div>
+                        </div>
+                        <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+                          <Badge color={isPortalActive(rental.id) ? C.green : C.red}>{isPortalActive(rental.id) ? "Active" : "Deactivated"}</Badge>
+                          {d.log.sent && <Badge color={C.green}>Invite noted</Badge>}
+                          <Badge color={RENTAL_STATUS_COLOR[rental.status] || C.muted}>{rental.status || "Draft"}</Badge>
+                        </div>
+                      </div>
+                      <div style={{ height: 5, background: C.surfaceAlt, borderRadius: 99, overflow: "hidden", marginBottom: 12 }}>
+                        <div style={{ height: "100%", width: d.pct + "%", background: d.pct === 100 ? C.green : `linear-gradient(90deg, ${C.accent}, ${C.purple})`, borderRadius: 99 }} />
+                      </div>
+                      <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginBottom: 14 }}>
+                        {settings.allowContract && (
+                          <div style={{ fontSize: 11, fontWeight: 600, padding: "3px 9px", borderRadius: 20, background: d.signed ? C.green + "18" : C.surfaceAlt, color: d.signed ? C.green : C.muted, border: `1px solid ${d.signed ? C.green + "40" : C.border}` }}>
+                            {d.signed ? "Signed" : d.rCtrs.length > 0 ? "Awaiting signature" : "No contract"}
+                          </div>
+                        )}
+                        {settings.allowQuestionnaire && (
+                          <div style={{ fontSize: 11, fontWeight: 600, padding: "3px 9px", borderRadius: 20, background: d.qDone ? C.green + "18" : C.surfaceAlt, color: d.qDone ? C.green : C.muted, border: `1px solid ${d.qDone ? C.green + "40" : C.border}` }}>
+                            {d.qDone ? "Form done" : "Form pending"}
+                          </div>
+                        )}
+                      </div>
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                        <Btn onClick={() => setShowInviteModal(rental)}>Copy invite email</Btn>
+                        <Btn variant="ghost" onClick={() => { navigator.clipboard?.writeText(link); setToast(isPortalActive(rental.id) ? "Portal link copied!" : "Link copied — reactivate before clients can use it."); }}>Copy portal link</Btn>
+                        <Btn variant="ghost" onClick={() => setExpandedCard(isExpanded ? null : rental.id)}>{isExpanded ? "Hide ▲" : "Show Link ▼"}</Btn>
+                        <div style={{ flex: 1 }} />
+                        {isPortalActive(rental.id) ? (
+                          <Btn size="sm" variant="danger" onClick={() => deactivatePortal(rental.id)}>Deactivate</Btn>
+                        ) : (
+                          <Btn size="sm" onClick={() => reactivatePortal(rental.id)}>Reactivate</Btn>
+                        )}
+                      </div>
+                    </div>
+                    {isExpanded && (
+                      <div style={{ padding: "14px 20px", background: C.bg }}>
+                        <div style={{ fontSize: 11, color: C.muted, fontWeight: 700, textTransform: "uppercase", marginBottom: 8 }}>Unique portal link for this rental</div>
+                        <div style={{ background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 8, padding: "10px 14px", fontSize: 12, color: C.muted, fontFamily: "monospace", wordBreak: "break-all", lineHeight: 1.6 }}>{link}</div>
+                        <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          {!isPortalActive(rental.id) && <Btn size="sm" onClick={() => reactivatePortal(rental.id)}>Reactivate</Btn>}
+                          <Btn size="sm" variant="ghost" onClick={() => rotatePortalLink(rental.id)}>Reset link</Btn>
+                          {setSection && <Btn size="sm" variant="ghost" onClick={() => setSection("rentals")}>Open rental</Btn>}
+                        </div>
+                      </div>
+                    )}
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === "Preview" && (
+        <div>
+          {(rentals || []).length > 0 ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20, background: C.surfaceAlt, borderRadius: 10, padding: "10px 16px" }}>
+              <span style={{ fontSize: 13, color: C.muted, fontWeight: 600, flexShrink: 0 }}>Previewing for:</span>
+              <select
+                value={selectedRentalId || ""}
+                onChange={(e) => {
+                  const rid = e.target.value || null;
+                  setSelectedRentalId(rid);
+                  if (rid) ensureToken(rid);
+                }}
+                style={{ flex: 1, background: C.bg, border: `1px solid ${C.border}`, borderRadius: 8, padding: "7px 12px", color: C.text, fontSize: 13, fontFamily: BRAND_FONT, outline: "none" }}
+              >
+                {(rentals || []).map((r) => (
+                  <option key={r.id} value={r.id}>{(r.eventName || r.name || r.client || "Rental")}{r.startDate ? ` (${r.startDate})` : ""}</option>
+                ))}
+              </select>
+              <div style={{ fontSize: 12, color: C.muted, fontStyle: "italic", flexShrink: 0 }}>What your renter sees</div>
+            </div>
+          ) : (
+            <div style={{ background: C.yellow + "15", border: `1px solid ${C.yellow}40`, borderRadius: 10, padding: "12px 16px", marginBottom: 20, fontSize: 13, color: C.yellow }}>
+              Create a rental first to preview the client portal with real data.
+            </div>
+          )}
+          {selectedRentalId && portalTokenString(getTokenEntry(selectedRentalId)) ? (
+            <div style={{ height: "min(85vh, 920px)", border: `1px solid ${C.border}`, borderRadius: 16, overflow: "hidden" }}>
+              <StandaloneRentalPortal
+                rentalId={String(selectedRentalId)}
+                token={portalTokenString(getTokenEntry(selectedRentalId))}
+                djHandle={handle}
+              />
+            </div>
+          ) : selectedRentalId ? (
+            <div style={{ textAlign: "center", color: C.muted, padding: 40, fontSize: 13 }}>Generating portal link...</div>
+          ) : null}
+        </div>
+      )}
+
+      {tab === "Settings" && (
+        <div>
+          <Card style={{ marginBottom: 16 }}>
+            <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>Your Rental Portal Link</div>
+            <div style={{ fontSize: 12, color: C.muted, marginBottom: 14 }}>
+              Base URL for rental portals. Handle comes from{" "}
+              <span onClick={() => setSection?.("settings")} style={{ color: C.accent, fontWeight: 600, cursor: "pointer" }}>
+                Settings → Branding → Portal Subdomain
+              </span>.
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 10, padding: "10px 14px", marginBottom: 12 }}>
+              <span style={{ fontSize: 13, color: C.muted, fontFamily: "monospace", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {window.location.origin}/app/rental-portal/<strong style={{ color: C.accent }}>{handle}</strong>/RENTAL_ID/TOKEN
+              </span>
+            </div>
+          </Card>
+          <Card style={{ marginBottom: 16 }}>
+            <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 14 }}>Welcome Message</div>
+            <textarea value={settings.welcomeMsg || ""} onChange={(e) => set("welcomeMsg", e.target.value)} rows={3} style={{ ...iStyle, resize: "vertical" }} />
+          </Card>
+          <Card style={{ marginBottom: 16 }}>
+            <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>Features</div>
+            <div style={{ fontSize: 12, color: C.muted, marginBottom: 16 }}>Disabled features are hidden from renters</div>
+            {[
+              ["allowContract", "Contract Signing", "E-sign rental agreements in the portal"],
+              ["allowQuestionnaire", "Questionnaire / LED form", "Artwork and intake questions"],
+              ["allowGear", "Gear list", "Show rented equipment"],
+              ["allowPayments", "Invoice summary", "Show amounts and payment status"],
+            ].map(([key, label, desc]) => {
+              const on = !!settings[key];
+              return (
+                <div key={key} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 0", borderBottom: `1px solid ${C.border}` }}>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: 13 }}>{label}</div>
+                    <div style={{ fontSize: 12, color: C.muted }}>{desc}</div>
+                  </div>
+                  <div onClick={() => set(key, !on)}
+                    style={{ width: 44, height: 24, borderRadius: 12, background: on ? C.green : C.border, cursor: "pointer", position: "relative", flexShrink: 0 }}>
+                    <div style={{ width: 18, height: 18, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: on ? 23 : 3, transition: "all 0.2s" }} />
+                  </div>
+                </div>
+              );
+            })}
+          </Card>
+        </div>
+      )}
+    </div>
+  );
+};
+
+/** Public rental client portal — separate from event /app/portal. */
+const StandaloneRentalPortal = ({ rentalId, token, djHandle, initialPage = null }) => {
+  const startPage = RENTAL_PORTAL_PAGE_SLUGS.has(String(initialPage || "").toLowerCase())
+    ? String(initialPage).toLowerCase()
+    : "home";
   const [data, setData] = useState(null);
   const [error, setError] = useState(false);
+  const [section, setSection] = useState(startPage);
   const [answers, setAnswers] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
-    const cacheKey = `cuepoint_rental_q_${token}`;
+    const cacheKey = `cuepoint_rental_portal_${token}`;
     try {
       const cached = localStorage.getItem(cacheKey);
       if (cached) setData(JSON.parse(cached));
@@ -29265,19 +30007,38 @@ const StandaloneRentalQuestionnaire = ({ rentalId, token, djHandle }) => {
     load();
   }, [rentalId, token]);
 
-  const saveInstances = async (nextInstances) => {
-    const updated = { ...data, questionnaireInstances: nextInstances };
-    setData(updated);
-    try { localStorage.setItem(`cuepoint_rental_q_${token}`, JSON.stringify(updated)); } catch { /* ignore */ }
-    await fetch("/api/rental-questionnaire-data", {
+  const cacheWrite = (next) => {
+    setData(next);
+    try { localStorage.setItem(`cuepoint_rental_portal_${token}`, JSON.stringify(next)); } catch { /* ignore */ }
+  };
+
+  const ensurePortalInstance = async (instanceDraft) => {
+    const res = await fetch("/api/rental-questionnaire-data", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ rentalId, token, key: "questionnaireInstances", value: nextInstances }),
+      body: JSON.stringify({
+        rentalId,
+        token,
+        action: "ensureInstance",
+        templateId: instanceDraft?.templateId,
+        name: instanceDraft?.name,
+        questions: instanceDraft?.questions,
+        sections: instanceDraft?.sections,
+        shareToken: instanceDraft?.shareToken,
+      }),
     });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok || !payload.ok || !payload.instance) return null;
+    const inst = payload.instance;
+    const others = (data?.questionnaireInstances || []).filter((q) => String(q.id) !== String(inst.id));
+    cacheWrite({ ...data, questionnaireInstances: [...others, inst] });
+    return inst;
   };
 
   const profile = data?.djProfile || {};
   const rental = data?.rental || null;
+  const contracts = data?.contracts || [];
+  const invoices = data?.invoices || [];
   const customQuestionnaires = data?.customQuestionnaires || [];
   const allQTemplates = (customQuestionnaires && customQuestionnaires.length > 0)
     ? ensureLedPosterQuestionnaireTemplate(customQuestionnaires)
@@ -29294,37 +30055,24 @@ const StandaloneRentalQuestionnaire = ({ rentalId, token, djHandle }) => {
   const qQuestions = qBlueprint.questions.length ? qBlueprint.questions : (qTpl?.questions || []);
   const qSections = qBlueprint.sections;
   const mergedAnswers = { ...(qInstance?.answers || {}), ...answers };
+  const answeredCount = qQuestions.filter((q) => {
+    const a = mergedAnswers[q.id]?.answer;
+    if (normalizeQTypeForFill(q?.type) === "photo") return parsePhotoAnswer(a).length > 0;
+    return String(a || "").trim() !== "";
+  }).length;
 
   React.useEffect(() => {
     if (!data || error || !rental || !qQuestions.length) return;
     const existing = findRentalQuestionnaireInstance(data.questionnaireInstances, rentalId);
     if (existing?.questions?.length) return;
-    const snap = existing?.questions?.length
-      ? { questions: existing.questions, sections: existing.sections || qSections }
-      : snapshotQTemplate(qTpl);
-    const instance = existing ? {
-      ...existing,
-      kind: "rental",
-      rentalId,
-      templateId: existing.templateId || qTpl?.id || LED_POSTER_Q_TEMPLATE_ID,
-      questions: existing.questions?.length ? existing.questions : snap.questions,
-      sections: existing.sections?.length ? existing.sections : snap.sections,
-    } : {
-      id: `rq_${Date.now()}`,
-      kind: "rental",
-      rentalId,
+    if (existing) return;
+    const snap = snapshotQTemplate(qTpl);
+    ensurePortalInstance({
       shareToken: makeQuestionnaireShareToken(),
-      name: `${rental.name || "Rental"} LED Poster form`,
-      client: rental.client || "",
+      name: `${rental.name || "Rental"} questionnaire`,
       templateId: qTpl?.id || LED_POSTER_Q_TEMPLATE_ID,
-      status: "Draft",
-      answers: {},
       ...snap,
-      createdAt: new Date().toISOString(),
-      sentAt: null,
-      submittedAt: null,
-    };
-    saveInstances([instance]);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, error, rental?.id, rentalId, qQuestions.length, qInstance?.id]);
 
@@ -29336,7 +30084,7 @@ const StandaloneRentalQuestionnaire = ({ rentalId, token, djHandle }) => {
     setAnswers((prev) => ({ ...prev, [qid]: { answer: val } }));
   };
 
-  const onSubmit = async () => {
+  const onSubmitQuestionnaire = async () => {
     setSubmitting(true);
     try {
       const nextAnswers = { ...(qInstance?.answers || {}), ...answers };
@@ -29352,19 +30100,38 @@ const StandaloneRentalQuestionnaire = ({ rentalId, token, djHandle }) => {
         }),
       });
       const payload = await res.json().catch(() => ({}));
-      if (!res.ok || !payload.ok) {
-        throw new Error(payload.error || "Submit failed");
-      }
+      if (!res.ok || !payload.ok) throw new Error(payload.error || "Submit failed");
       const updatedInst = payload.instance;
       const others = (data?.questionnaireInstances || []).filter((q) => String(q.id) !== String(updatedInst.id));
-      const nextList = [...others, updatedInst];
-      const updated = { ...data, questionnaireInstances: nextList };
-      setData(updated);
-      try { localStorage.setItem(`cuepoint_rental_q_${token}`, JSON.stringify(updated)); } catch { /* ignore */ }
+      cacheWrite({ ...data, questionnaireInstances: [...others, updatedInst] });
       setSubmitted(true);
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const onSignContract = async ({ contractId, signerName, signedAt, signatureData }) => {
+    const res = await fetch("/api/rental-questionnaire-data", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        rentalId, token, action: "signContract",
+        contractId, signerName, signedAt, signatureData,
+      }),
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok || !payload.ok) {
+      throw new Error(payload.error || "Could not save signature");
+    }
+    const signed = payload.contract;
+    const nextContracts = (data?.contracts || []).map((c) =>
+      String(c.id) === String(contractId) ? { ...c, ...signed } : c
+    );
+    const hasIt = nextContracts.some((c) => String(c.id) === String(contractId));
+    cacheWrite({
+      ...data,
+      contracts: hasIt ? nextContracts : [...nextContracts, signed],
+    });
   };
 
   if (error) {
@@ -29373,7 +30140,7 @@ const StandaloneRentalQuestionnaire = ({ rentalId, token, djHandle }) => {
         <div style={{ textAlign: "center", maxWidth: 400 }}>
           <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>Link unavailable</div>
           <div style={{ fontSize: 14, color: "#6B6B76", lineHeight: 1.5 }}>
-            This rental questionnaire link is invalid or expired. Ask your DJ for a new LED Poster form link.
+            This rental portal link is invalid or expired. Ask your DJ for a new client portal link.
           </div>
         </div>
       </div>
@@ -29389,22 +30156,37 @@ const StandaloneRentalQuestionnaire = ({ rentalId, token, djHandle }) => {
   }
 
   return (
-    <ClientRentalQuestionnaire
+    <ClientRentalPortalUI
+      section={section}
+      setSection={setSection}
       profile={profile}
       rental={rental}
-      questions={qQuestions}
-      sections={qSections}
-      answers={mergedAnswers}
+      contracts={contracts}
+      invoices={invoices}
+      questionnaire={{
+        questions: qQuestions,
+        sections: qSections,
+        answers: mergedAnswers,
+        total: qQuestions.length,
+        answeredCount,
+        status: qInstance?.status,
+      }}
       onChangeAnswer={onChangeAnswer}
-      onSubmit={onSubmit}
-      submitting={submitting}
-      submitted={submitted}
+      onSubmitQuestionnaire={onSubmitQuestionnaire}
+      submittingQ={submitting}
+      submittedQ={submitted}
       QuestionAnswerInput={QuestionAnswerInput}
       normalizeQTypeForFill={normalizeQTypeForFill}
       parsePhotoAnswer={parsePhotoAnswer}
+      onSignContract={onSignContract}
     />
   );
 };
+
+/** Legacy rental-q URL → full rental portal focused on questionnaire. */
+const StandaloneRentalQuestionnaire = ({ rentalId, token, djHandle }) => (
+  <StandaloneRentalPortal rentalId={rentalId} token={token} djHandle={djHandle} initialPage="questionnaire" />
+);
 
 /** Legacy #/q route — unsupported. Clients must use the event portal link. */
 const StandaloneQuestionnaire = () => (
@@ -33079,6 +33861,7 @@ const SECTION_COMPONENTS = {
   availability: AvailabilityChecker,
   meetings: MeetingsSection,
   clientportal: ClientPortal,
+  rentalportal: RentalClientPortal,
   equipment: Equipment,
   rentals: EquipmentRentals,
   wardrobe: Wardrobe,
@@ -33697,11 +34480,16 @@ const AppInner = () => {
   const portalToken = portalParsed?.token || null;
   const portalPageRaw = portalParsed?.page ? String(portalParsed.page).trim().toLowerCase() : "";
   const portalPage = PORTAL_PAGE_SLUGS.has(portalPageRaw) ? portalPageRaw : null;
-  // Rental questionnaire (LED Poster): /app/rental-q/handle/rentalId/token — not the event portal
+  // Rental client portal: /app/rental-portal/... (full) or /app/rental-q/... (form deep link)
+  const rentalPortalParsed = parseRentalPortalLocation(window.location.pathname, hashRoute);
   const rentalQParsed = parseRentalQLocation(window.location.pathname, hashRoute);
-  const rentalQHandle = rentalQParsed?.handle || null;
-  const rentalQId = rentalQParsed?.rentalId || null;
-  const rentalQToken = rentalQParsed?.token || null;
+  const rentalPortalHandle = rentalPortalParsed?.handle || rentalQParsed?.handle || null;
+  const rentalPortalId = rentalPortalParsed?.rentalId || rentalQParsed?.rentalId || null;
+  const rentalPortalToken = rentalPortalParsed?.token || rentalQParsed?.token || null;
+  const rentalPortalPageRaw = rentalPortalParsed?.page
+    ? String(rentalPortalParsed.page).trim().toLowerCase()
+    : (rentalQParsed ? "questionnaire" : "");
+  const rentalPortalPage = RENTAL_PORTAL_PAGE_SLUGS.has(rentalPortalPageRaw) ? rentalPortalPageRaw : null;
   const equipmentTagMatch = hashRoute.match(/^#\/equipment-tag\/([a-z0-9]{10})(?:\/(work))?(?:\?[^#]*)?$/);
   const equipmentTagId = equipmentTagMatch ? equipmentTagMatch[1] : null;
   const equipmentTagWork = !!(equipmentTagMatch && equipmentTagMatch[2] === "work");
@@ -34005,9 +34793,9 @@ const AppInner = () => {
             <StandaloneBookingPage djHandle={standaloneBookHandle} presetEventType={standaloneBookEventType} modeOverride={standaloneBookModeOverride} />
           ) : standaloneQId ? (
             <StandaloneQuestionnaire />
-          ) : rentalQId && rentalQToken ? (
+          ) : rentalPortalId && rentalPortalToken ? (
             <ErrorBoundary>
-              <StandaloneRentalQuestionnaire rentalId={rentalQId} token={rentalQToken} djHandle={rentalQHandle} />
+              <StandaloneRentalPortal rentalId={rentalPortalId} token={rentalPortalToken} djHandle={rentalPortalHandle} initialPage={rentalPortalPage} />
             </ErrorBoundary>
           ) : portalEventId && portalToken ? (
             <ErrorBoundary>
