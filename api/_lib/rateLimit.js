@@ -44,10 +44,26 @@ async function isRateLimited(key, { limit, windowMs }) {
   return memoryLimited(key, limit, windowMs);
 }
 
+/**
+ * Prefer platform-provided client IP. Do not trust the left-most X-Forwarded-For
+ * hop (clients can spoof it and bypass IP rate limits).
+ */
 function clientIp(req) {
-  const xf = req.headers?.["x-forwarded-for"];
-  if (typeof xf === "string" && xf.length) return xf.split(",")[0].trim();
-  return req.headers?.["x-real-ip"] || req.socket?.remoteAddress || "unknown";
+  const headers = req.headers || {};
+  const vercel = headers["x-vercel-forwarded-for"];
+  if (typeof vercel === "string" && vercel.length) {
+    // Vercel: comma-separated; left-most is the real client.
+    return vercel.split(",")[0].trim() || "unknown";
+  }
+  const realIp = headers["x-real-ip"];
+  if (typeof realIp === "string" && realIp.length) return realIp.trim();
+  const xf = headers["x-forwarded-for"];
+  if (typeof xf === "string" && xf.length) {
+    // Behind a trusted proxy that appends: use the right-most hop.
+    const parts = xf.split(",").map((p) => p.trim()).filter(Boolean);
+    if (parts.length) return parts[parts.length - 1];
+  }
+  return req.socket?.remoteAddress || "unknown";
 }
 
 module.exports = { isRateLimited, clientIp };

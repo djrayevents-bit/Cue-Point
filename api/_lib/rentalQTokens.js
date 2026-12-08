@@ -1,10 +1,12 @@
 /**
  * Rental questionnaire token resolution (separate from event portalTokens).
  *
+ * Index-only lookup (O(1)). No full-table scan of rentalQuestionnaireTokens —
+ * that path was an unauthenticated DoS / rate-limit bypass vector (Strix).
+ *
  * Index row key: rentalQToken:<token>
  * Index value: { rentalId, expiresAt?, revokedAt? }
- * Blob key: rentalQuestionnaireTokens
- * Blob value: { [rentalId]: { token, createdAt, expiresAt?, revokedAt? } | string }
+ * Blob key (DJ app writes both blob + index): rentalQuestionnaireTokens
  */
 
 const RENTAL_Q_TOKEN_PREFIX = "rentalQToken:";
@@ -18,11 +20,6 @@ function tokenStringFromEntry(entry) {
   if (typeof entry === "string") return entry;
   if (typeof entry === "object" && entry.token) return String(entry.token);
   return null;
-}
-
-function entryMatchesToken(entry, token) {
-  const s = tokenStringFromEntry(entry);
-  return !!s && s === String(token);
 }
 
 function isEntryActive(entry, now = Date.now()) {
@@ -49,6 +46,7 @@ function indexValueActive(value, rentalId, now = Date.now()) {
 
 /**
  * Resolve rental questionnaire (rentalId, token) → { djUserId } or null.
+ * Index lookup only — callers must rate-limit by token before invoking.
  */
 async function resolveRentalQAccess(supabase, rentalId, token) {
   if (rentalId == null || rentalId === "" || !token) return null;
@@ -62,43 +60,9 @@ async function resolveRentalQAccess(supabase, rentalId, token) {
     .eq("key", key)
     .maybeSingle();
 
-  if (!error && row?.user_id) {
-    if (!indexValueActive(row.value, id, now)) return null;
-    return { djUserId: row.user_id };
-  }
-
-  // Legacy fallback: scan rentalQuestionnaireTokens blobs once, then backfill index
-  const { data: tokenRows, error: tokErr } = await supabase
-    .from("user_data")
-    .select("user_id, value")
-    .eq("key", "rentalQuestionnaireTokens");
-  if (tokErr) throw tokErr;
-
-  for (const r of tokenRows || []) {
-    const map = r.value && typeof r.value === "object" ? r.value : {};
-    const entry = map[id] ?? map[rentalId] ?? map[String(rentalId)];
-    if (!entryMatchesToken(entry, token)) continue;
-    if (!isEntryActive(entry, now)) return null;
-
-    const expiresAt =
-      typeof entry === "object" && entry.expiresAt ? entry.expiresAt : null;
-
-    await supabase.from("user_data").upsert(
-      {
-        user_id: r.user_id,
-        key,
-        value: {
-          rentalId: id,
-          ...(expiresAt ? { expiresAt } : {}),
-        },
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "user_id,key" }
-    );
-    return { djUserId: r.user_id };
-  }
-
-  return null;
+  if (error || !row?.user_id) return null;
+  if (!indexValueActive(row.value, id, now)) return null;
+  return { djUserId: row.user_id };
 }
 
 module.exports = {

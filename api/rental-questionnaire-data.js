@@ -1,6 +1,9 @@
 /**
  * Rental client portal API (separate from event /api/portal-data).
  * Token index: rentalQToken:<token> / rentalQuestionnaireTokens blob.
+ *
+ * Writes are action-scoped only (ensureInstance / submitAnswers / signContract).
+ * Clients cannot bulk-replace questionnaireInstances (prevents cross-tenant clobber).
  */
 const { createClient } = require("@supabase/supabase-js");
 const { resolveRentalQAccess } = require("./_lib/rentalQTokens");
@@ -11,8 +14,6 @@ const supabase = createClient(
   process.env.SUPABASE_URL,
   process.env.SUPABASE_SERVICE_ROLE_KEY
 );
-
-const ALLOWED_WRITE_KEYS = ["questionnaireInstances"];
 
 const PUBLIC_DJ_PROFILE_FIELDS = [
   "brandColor",
@@ -150,6 +151,36 @@ function applyClientSignature(contract, { signerName, signatureData, signedAt })
   };
 }
 
+function sanitizeAnswers(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out = {};
+  for (const [qid, val] of Object.entries(raw)) {
+    const key = String(qid).slice(0, 120);
+    if (!key) continue;
+    if (val == null) {
+      out[key] = { answer: "" };
+      continue;
+    }
+    if (typeof val === "object" && !Array.isArray(val)) {
+      const answer = val.answer;
+      out[key] = {
+        answer: typeof answer === "string"
+          ? answer.slice(0, 200_000)
+          : Array.isArray(answer)
+            ? answer.slice(0, 40).map((x) => (typeof x === "string" ? x.slice(0, 5000) : String(x ?? "").slice(0, 500)))
+            : String(answer ?? "").slice(0, 200_000),
+      };
+    } else {
+      out[key] = { answer: String(val).slice(0, 200_000) };
+    }
+  }
+  return out;
+}
+
+function strField(v, max = 200) {
+  return String(v == null ? "" : v).trim().slice(0, max);
+}
+
 module.exports = async function handler(req, res) {
   applyCors(req, res, { methods: "POST, OPTIONS", headers: "Content-Type" });
   if (req.method === "OPTIONS") return res.status(200).end();
@@ -160,13 +191,19 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ error: "Method not allowed" });
   }
 
+  const ip = clientIp(req);
+  if (await isRateLimited(`rental-portal:ip:${ip}`, { limit: 60, windowMs: 60 * 1000 })) {
+    return res.status(429).json({ error: "Too many requests. Please wait a moment." });
+  }
+
   const rentalId = req.body?.rentalId;
   const token = req.body?.token;
   if (!rentalId || !token) return res.status(400).json({ error: "Missing params" });
   const id = String(rentalId);
+  const tokenKey = String(token).slice(0, 128);
 
-  const ip = clientIp(req);
-  if (await isRateLimited(`rental-portal:${ip}:${id}`, { limit: 60, windowMs: 60 * 1000 })) {
+  // Rate-limit by token BEFORE resolve — index lookup only; no legacy table scan (Strix).
+  if (await isRateLimited(`rental-q:${ip}:${tokenKey}`, { limit: 30, windowMs: 60 * 1000 })) {
     return res.status(429).json({ error: "Too many requests. Please wait a moment." });
   }
 
@@ -179,6 +216,14 @@ module.exports = async function handler(req, res) {
   }
   if (!access?.djUserId) return res.status(401).json({ error: "Invalid token" });
   const djUserId = access.djUserId;
+
+  const { action } = req.body || {};
+  const isWrite = action === "submitAnswers" || action === "signContract" || action === "ensureInstance";
+  if (isWrite) {
+    if (await isRateLimited(`rental-portal:write:${ip}:${id}`, { limit: 20, windowMs: 60 * 1000 })) {
+      return res.status(429).json({ error: "Too many requests. Please wait a moment." });
+    }
+  }
 
   const readKeys = [
     "djProfile",
@@ -222,26 +267,76 @@ module.exports = async function handler(req, res) {
     },
   });
 
-  const { action } = req.body || {};
-
   if (!action || action === "load") {
     return res.status(200).json(buildLoadPayload());
   }
 
+  if (action === "ensureInstance") {
+    const existing = arr(blob.questionnaireInstances);
+    const idx = existing.findIndex((q) => sameRentalQ(q, id));
+    if (idx >= 0) {
+      return res.status(200).json({ ok: true, instance: existing[idx], created: false });
+    }
+    if (!thisRental) return res.status(404).json({ error: "Rental not found" });
+
+    const templateId = strField(req.body?.templateId, 120) || "led_poster";
+    const name = strField(req.body?.name, 200) || `${thisRental.eventName || thisRental.name || "Rental"} questionnaire`;
+    const questions = Array.isArray(req.body?.questions) ? req.body.questions.slice(0, 200) : [];
+    const sections = Array.isArray(req.body?.sections) ? req.body.sections.slice(0, 50) : [];
+    const shareToken = strField(req.body?.shareToken, 64) || `rq_${Date.now().toString(36)}`;
+
+    // Server-owned id only; never accept client id / eventId / recipientEmail (Strix).
+    const instance = {
+      id: `rq_${Date.now()}`,
+      kind: "rental",
+      rentalId: id,
+      shareToken,
+      name,
+      client: strField(thisRental.client, 200),
+      templateId,
+      status: "Draft",
+      answers: {},
+      questions,
+      sections,
+      createdAt: new Date().toISOString(),
+      sentAt: null,
+      submittedAt: null,
+    };
+    delete instance.eventId;
+    delete instance.linkedEventId;
+    delete instance.recipientEmail;
+    const merged = [...existing, instance];
+    const { error: writeErr } = await supabase.from("user_data").upsert(
+      { user_id: djUserId, key: "questionnaireInstances", value: merged, updated_at: new Date().toISOString() },
+      { onConflict: "user_id,key" }
+    );
+    if (writeErr) return res.status(500).json({ error: writeErr.message });
+    return res.status(200).json({ ok: true, instance, created: true });
+  }
+
   if (action === "submitAnswers") {
-    const answers = req.body?.answers;
+    const answers = sanitizeAnswers(req.body?.answers);
     const instanceId = req.body?.instanceId;
-    if (!answers || typeof answers !== "object") {
+    if (!Object.keys(answers).length && req.body?.answers == null) {
       return res.status(400).json({ error: "Missing answers" });
     }
     const existing = arr(blob.questionnaireInstances);
-    const idx = existing.findIndex((q) => {
-      if (instanceId != null && String(q.id) === String(instanceId)) return sameRentalQ(q, id);
-      return sameRentalQ(q, id);
-    });
+    let idx = -1;
+    if (instanceId != null && instanceId !== "") {
+      idx = existing.findIndex(
+        (q) => String(q.id) === String(instanceId) && sameRentalQ(q, id)
+      );
+      if (idx < 0) {
+        // Do not fall through to another rental's / another instance's row.
+        return res.status(404).json({ error: "Questionnaire not found" });
+      }
+    } else {
+      idx = existing.findIndex((q) => sameRentalQ(q, id));
+    }
     if (idx < 0) return res.status(404).json({ error: "Questionnaire not found" });
 
     const current = existing[idx];
+    // Only merge answers — never accept client-supplied replacement of the whole instance list.
     const updated = {
       ...current,
       kind: "rental",
@@ -250,6 +345,9 @@ module.exports = async function handler(req, res) {
       status: "Completed",
       submittedAt: new Date().toISOString(),
     };
+    delete updated.eventId;
+    delete updated.linkedEventId;
+    delete updated.recipientEmail;
     const merged = existing.map((q, i) => (i === idx ? updated : q));
     const { error: writeErr } = await supabase.from("user_data").upsert(
       { user_id: djUserId, key: "questionnaireInstances", value: merged, updated_at: new Date().toISOString() },
@@ -261,7 +359,7 @@ module.exports = async function handler(req, res) {
 
   if (action === "signContract") {
     const contractId = req.body?.contractId;
-    const signerName = String(req.body?.signerName || "").trim();
+    const signerName = String(req.body?.signerName || "").trim().slice(0, 200);
     const signatureData = req.body?.signatureData;
     const signedAt = req.body?.signedAt;
     if (!contractId || !signerName) {
@@ -289,35 +387,5 @@ module.exports = async function handler(req, res) {
     return res.status(200).json({ ok: true, contract: publicContract(updated) });
   }
 
-  const { key, value } = req.body;
-  if (!ALLOWED_WRITE_KEYS.includes(key)) {
-    return res.status(403).json({ error: "Write not allowed for key: " + key });
-  }
-
-  const { data: cur, error: curErr } = await supabase
-    .from("user_data").select("value").eq("user_id", djUserId).eq("key", key).maybeSingle();
-  if (curErr) return res.status(500).json({ error: curErr.message });
-
-  const existing = Array.isArray(cur?.value) ? cur.value : [];
-  const others = existing.filter((r) => !sameRentalQ(r, id));
-  const incoming = (Array.isArray(value) ? value : [])
-    .filter((r) => sameRentalQ(r, id) || r?.rentalId == null)
-    .map((r) => ({
-      ...r,
-      kind: "rental",
-      rentalId: r?.rentalId ?? id,
-    }));
-  const cleaned = incoming.map((r) => {
-    const next = { ...r, kind: "rental", rentalId: id };
-    if (next.eventId != null && String(next.eventId) === id) delete next.eventId;
-    return next;
-  });
-  const merged = [...others, ...cleaned];
-
-  const { error: writeErr } = await supabase.from("user_data").upsert(
-    { user_id: djUserId, key, value: merged, updated_at: new Date().toISOString() },
-    { onConflict: "user_id,key" }
-  );
-  if (writeErr) return res.status(500).json({ error: writeErr.message });
-  return res.status(200).json({ ok: true });
+  return res.status(400).json({ error: "Unknown action" });
 };
