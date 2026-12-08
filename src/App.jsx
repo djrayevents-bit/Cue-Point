@@ -13,6 +13,7 @@ import { DEFAULT_MEETING_SETTINGS } from './meetingTypes';
 import TimeInput from './components/TimeInput';
 import ClientEventPortalUI from './components/ClientEventPortalUI';
 import ClientRentalQuestionnaire from './components/ClientRentalQuestionnaire';
+import ClientRentalPortalUI from './components/ClientRentalPortalUI';
 import CuePointLogo from './components/CuePointLogo';
 import { LIGHT_THEME, BRAND_GRADIENT, BRAND_ACCENT, BRAND_ACCENT_SOFT, BRAND_INK, BRAND_FONT, BRAND_RADIUS, BRAND_SHADOW, TYPE, CATEGORY_TINTS } from './brand';
 import {
@@ -2019,11 +2020,53 @@ const getEventPortalShareUrl = (profile, eventId, portalTokens, setPortalTokens,
 
 const RENTAL_Q_TOKEN_INDEX_PREFIX = "rentalQToken:";
 
-const buildRentalQuestionnaireLink = (handle, rentalId, token) => {
+const RENTAL_PORTAL_PAGE_SLUGS = new Set(["questionnaire", "gear", "documents", "payment", "home"]);
+
+const buildRentalPortalLink = (handle, rentalId, token, page) => {
   const h = encodeURIComponent(String(handle || "dj"));
   const id = encodeURIComponent(String(rentalId));
   const tok = encodeURIComponent(String(token));
-  return `${window.location.origin}/app/rental-q/${h}/${id}/${tok}`;
+  let path = `/app/rental-portal/${h}/${id}/${tok}`;
+  const slug = String(page || "").trim().toLowerCase();
+  if (slug && RENTAL_PORTAL_PAGE_SLUGS.has(slug) && slug !== "home") path += `/${encodeURIComponent(slug)}`;
+  return `${window.location.origin}${path}`;
+};
+
+/** @deprecated Prefer buildRentalPortalLink — kept for LED-form deep links into portal questionnaire. */
+const buildRentalQuestionnaireLink = (handle, rentalId, token) =>
+  buildRentalPortalLink(handle, rentalId, token, "questionnaire");
+
+const parseRentalPortalLocation = (pathname = window.location.pathname, hash = window.location.hash) => {
+  const path = String(pathname || "").split("?")[0].split("#")[0];
+  const fromPath = path.match(/\/(?:app\/)?rental-portal\/([^/]+)\/([^/]+)\/([^/]+)(?:\/([^/]+))?\/?$/i);
+  if (fromPath) {
+    try {
+      return {
+        handle: decodeURIComponent(fromPath[1]),
+        rentalId: decodeURIComponent(fromPath[2]),
+        token: decodeURIComponent(fromPath[3]),
+        page: fromPath[4] ? decodeURIComponent(fromPath[4]) : null,
+        source: "path",
+      };
+    } catch {
+      return { handle: fromPath[1], rentalId: fromPath[2], token: fromPath[3], page: fromPath[4] || null, source: "path" };
+    }
+  }
+  const fromHash = String(hash || "").match(/^#\/rental-portal\/([^/]+)\/([^/]+)\/([^/]+)(?:\/([^/?#]+))?/i);
+  if (fromHash) {
+    try {
+      return {
+        handle: decodeURIComponent(fromHash[1]),
+        rentalId: decodeURIComponent(fromHash[2]),
+        token: decodeURIComponent(fromHash[3]),
+        page: fromHash[4] ? decodeURIComponent(fromHash[4]) : null,
+        source: "hash",
+      };
+    } catch {
+      return { handle: fromHash[1], rentalId: fromHash[2], token: fromHash[3], page: fromHash[4] || null, source: "hash" };
+    }
+  }
+  return null;
 };
 
 const parseRentalQLocation = (pathname = window.location.pathname, hash = window.location.hash) => {
@@ -2149,20 +2192,27 @@ const getOrCreateRentalQToken = (rentalQTokens, setRentalQTokens, rentalId) => {
   return entry.token;
 };
 
-const peekRentalQuestionnaireShareUrl = (profile, rentalId, rentalQTokens) => {
+const peekRentalPortalShareUrl = (profile, rentalId, rentalQTokens, page) => {
   if (rentalId == null || rentalId === "") return "";
   const entry = rentalQTokens?.[rentalId] || rentalQTokens?.[String(rentalId)];
   const token = portalTokenString(entry);
   if (!token) return "";
-  return buildRentalQuestionnaireLink(djPortalHandle(profile), rentalId, token);
+  return buildRentalPortalLink(djPortalHandle(profile), rentalId, token, page);
 };
 
-const getRentalQuestionnaireShareUrl = (profile, rentalId, rentalQTokens, setRentalQTokens) => {
+const getRentalPortalShareUrl = (profile, rentalId, rentalQTokens, setRentalQTokens, page) => {
   if (rentalId == null || rentalId === "") return "";
   const token = getOrCreateRentalQToken(rentalQTokens, setRentalQTokens, rentalId);
   if (!token) return "";
-  return buildRentalQuestionnaireLink(djPortalHandle(profile), rentalId, token);
+  return buildRentalPortalLink(djPortalHandle(profile), rentalId, token, page);
 };
+
+/** Aliases — LED form deep link = portal /questionnaire */
+const peekRentalQuestionnaireShareUrl = (profile, rentalId, rentalQTokens) =>
+  peekRentalPortalShareUrl(profile, rentalId, rentalQTokens, "questionnaire");
+const getRentalQuestionnaireShareUrl = (profile, rentalId, rentalQTokens, setRentalQTokens) =>
+  getRentalPortalShareUrl(profile, rentalId, rentalQTokens, setRentalQTokens, "questionnaire");
+
 
 /** Mirror invoice payment fields onto the linked event (by eventId). */
 const syncEventFromInvoice = (ev, inv) => {
@@ -15064,6 +15114,29 @@ const EDQuickAction = ({ icon, label, onClick, color = C.accent }) => (
   </button>
 );
 
+const EDHubCard = ({ icon, iconBg, iconColor, title, desc, badge, badgeBg, badgeColor, onClick }) => (
+  <button type="button" onClick={onClick} style={{
+    background: C.surface, border: `1px solid ${C.border}`, borderRadius: BRAND_RADIUS.card, padding: "22px 20px",
+    cursor: "pointer", textAlign: "left", fontFamily: "inherit", color: "inherit",
+    boxShadow: "0 8px 24px rgba(22,22,26,0.04)", position: "relative", display: "flex", flexDirection: "column", gap: 10,
+    transition: "border-color 0.15s, box-shadow 0.15s",
+  }}>
+    <span style={{ position: "absolute", top: 18, right: 16, color: C.muted, fontSize: 18, lineHeight: 1 }}>›</span>
+    <div style={{ width: 40, height: 40, borderRadius: 12, background: iconBg, color: iconColor, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 4 }}>{icon}</div>
+    <div style={{ fontWeight: 800, fontSize: 16 }}>{title}</div>
+    <div style={{ fontSize: 13, color: C.muted, lineHeight: 1.4 }}>{desc}</div>
+    {badge && (
+      <span style={{ alignSelf: "flex-start", marginTop: 6, fontSize: 11, fontWeight: 700, color: badgeColor, background: badgeBg, padding: "5px 10px", borderRadius: 20 }}>{badge}</span>
+    )}
+  </button>
+);
+
+const EDBackLink = ({ label, onClick }) => (
+  <button type="button" onClick={onClick} style={{ background: "none", border: "none", color: C.muted, cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 600, padding: 0, marginBottom: 16, display: "inline-flex", alignItems: "center", gap: 4 }}>
+    ← {label}
+  </button>
+);
+
 const EventPackageEditorModal = ({ ev, onClose, onSave }) => {
   const { pricingPackages, addOns } = useApp();
   const allPkgs = (pricingPackages && pricingPackages.length) ? pricingPackages : DEFAULT_PACKAGES_LIST;
@@ -22571,7 +22644,9 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
   const { profile } = useProfile();
   const [tab, setTab] = useState("Overview");
   const [packLeg, setPackLeg] = useState(null);
+  const [businessPanel, setBusinessPanel] = useState(null); // null | "contract" | "invoices" | "financial"
   const [rentalQLinkCopied, setRentalQLinkCopied] = useState(false);
+  const [rentalPortalLinkCopied, setRentalPortalLinkCopied] = useState(false);
   const allRentalQTemplates = ensureLedPosterQuestionnaireTemplate(
     (customQuestionnaires && customQuestionnaires.length > 0) ? customQuestionnaires : DEFAULT_Q_TEMPLATES
   );
@@ -22583,6 +22658,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
     || allRentalQTemplates.find((t) => String(t.id) === LED_POSTER_Q_TEMPLATE_ID)
     || allRentalQTemplates[0];
   const rentalQBlueprint = collectQuestionnaireBlueprint(rentalQTpl, rentalQInstance);
+  const rentalPortalShareUrl = peekRentalPortalShareUrl(profile, rental.id, rentalQuestionnaireTokens) || "";
   const rentalQShareUrl = peekRentalQuestionnaireShareUrl(profile, rental.id, rentalQuestionnaireTokens) || "";
 
   const ensureRentalQuestionnaireInstance = (templateId = rentalQTemplateId) => {
@@ -22646,6 +22722,27 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
     }
   };
 
+  const copyRentalPortalLink = () => {
+    ensureRentalQuestionnaireInstance();
+    const url = getRentalPortalShareUrl(profile, rental.id, rentalQuestionnaireTokens, setRentalQuestionnaireTokens);
+    if (!url) return;
+    navigator.clipboard?.writeText(url).then(() => {
+      setRentalPortalLinkCopied(true);
+      setTimeout(() => setRentalPortalLinkCopied(false), 2000);
+    }).catch(() => {});
+  };
+
+  const emailRentalPortalLink = () => {
+    ensureRentalQuestionnaireInstance();
+    const url = getRentalPortalShareUrl(profile, rental.id, rentalQuestionnaireTokens, setRentalQuestionnaireTokens);
+    if (!url) return;
+    const to = encodeURIComponent(rental.email || "");
+    const subject = encodeURIComponent(`Rental portal — ${rental.eventName || rental.name || "your rental"}`);
+    const body = encodeURIComponent(
+      `Hi${rental.client ? ` ${rental.client}` : ""},\n\nHere's your rental client portal — gear list, form, agreement, and invoices:\n\n${url}\n\nThanks!`
+    );
+    window.location.href = `mailto:${to}?subject=${subject}&body=${body}`;
+  };
   const copyRentalQLink = () => {
     ensureRentalQuestionnaireInstance();
     const url = getRentalQuestionnaireShareUrl(profile, rental.id, rentalQuestionnaireTokens, setRentalQuestionnaireTokens);
@@ -22684,7 +22781,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
     ? rental.status
     : isActive ? "Active" : rental.status || "Draft";
   const statusColor = RENTAL_STATUS_COLOR[displayStatus] || C.muted;
-  const TABS = ["Overview", "People", "Gear", "Money", "Notes"];
+  const TABS = ["Overview", "People", "Gear", "Business", "Notes"];
   const contacts = (rental.contacts || []).length
     ? rental.contacts
     : (rental.client || rental.email || rental.phone
@@ -22790,7 +22887,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
 
         <div style={{ display: "flex", gap: 4, overflowX: "auto", marginTop: 20, borderBottom: `1px solid ${C.border}` }}>
           {TABS.map((t) => (
-            <button key={t} type="button" onClick={() => setTab(t)} style={{
+            <button key={t} type="button" onClick={() => { setTab(t); if (t !== "Business") setBusinessPanel(null); else if (tab === "Business") setBusinessPanel(null); }} style={{
               padding: "10px 16px", background: "none", border: "none", cursor: "pointer",
               fontSize: 13, fontWeight: tab === t ? 800 : 600,
               color: tab === t ? C.accent : C.muted,
@@ -22858,16 +22955,17 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
                 <EDDetailRow label="Contract" value={contract ? contract.status : "Not sent"} color={contract ? C.purple : C.muted} />
               </EDCard>
               <EDCard title="Quick actions">
-                <EDQuickAction icon="📄" label={rental.invoiceId ? "Resend invoice" : "Send invoice"} onClick={() => onSendInvoice(rental)} color={C.accent} />
-                <EDQuickAction icon="📝" label={rental.contractId ? "Resend contract" : "Send contract"} onClick={() => onSendContract(rental)} color={C.purple} />
+                <EDQuickAction icon="📄" label={rental.invoiceId ? "Resend invoice" : "Send invoice"} onClick={() => { setTab("Business"); setBusinessPanel("invoices"); }} color={C.accent} />
+                <EDQuickAction icon="📝" label={rental.contractId ? "Resend contract" : "Send contract"} onClick={() => { setTab("Business"); setBusinessPanel("contract"); }} color={C.purple} />
+                <EDQuickAction icon="$" label="Financial" onClick={() => { setTab("Business"); setBusinessPanel("financial"); }} color={C.green} />
                 {setSection && <EDQuickAction icon="📅" label="Open calendar" onClick={() => setSection("availability")} color={RENTAL_CAL_COLOR} />}
                 <EDQuickAction icon="✏️" label="Edit rental info" onClick={() => onEdit(rental)} color={C.muted} />
               </EDCard>
-              <EDCard title="LED Poster form">
+              <EDCard title="Client portal">
                 <div style={{ fontSize: 12, color: C.muted, marginBottom: 12, lineHeight: 1.45 }}>
-                  Rental questionnaire link — artwork & content intake only (not the event client portal).
+                  Sendable rental portal (gear, form, agreement, invoices) — separate from the event client portal.
                 </div>
-                <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 6 }}>Template</div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 6 }}>Form template</div>
                 <select
                   value={rentalQTemplateId || ""}
                   onChange={(e) => assignRentalQTemplate(e.target.value)}
@@ -22877,8 +22975,20 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
                     <option key={t.id} value={t.id}>{t.name || "Untitled"}</option>
                   ))}
                 </select>
-                <EDDetailRow label="Status" value={rentalQInstance?.status || "Not attached"} color={rentalQInstance?.status === "Completed" ? C.green : C.muted} />
-                <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.05em", margin: "12px 0 6px" }}>Rental questionnaire link</div>
+                <EDDetailRow label="Form status" value={rentalQInstance?.status || "Not attached"} color={rentalQInstance?.status === "Completed" ? C.green : C.muted} />
+                <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.05em", margin: "12px 0 6px" }}>Rental portal link</div>
+                <input
+                  readOnly
+                  value={rentalPortalShareUrl || "Copy link to generate"}
+                  onClick={(e) => e.target.select?.()}
+                  style={{ width: "100%", boxSizing: "border-box", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 8, padding: "9px 12px", fontSize: 11, color: C.text, fontFamily: "inherit", outline: "none", marginBottom: 10 }}
+                />
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+                  <Btn size="sm" onClick={copyRentalPortalLink}>{rentalPortalLinkCopied ? "Copied!" : "Copy portal link"}</Btn>
+                  <Btn size="sm" variant="ghost" onClick={emailRentalPortalLink}>Email link</Btn>
+                  <Btn size="sm" variant="ghost" onClick={() => { ensureRentalQuestionnaireInstance(); const url = getRentalPortalShareUrl(profile, rental.id, rentalQuestionnaireTokens, setRentalQuestionnaireTokens); if (url) window.open(url, "_blank", "noopener,noreferrer"); }}>Open portal</Btn>
+                </div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.05em", margin: "4px 0 6px" }}>Form-only link</div>
                 <input
                   readOnly
                   value={rentalQShareUrl || "Copy link to generate"}
@@ -22886,9 +22996,8 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
                   style={{ width: "100%", boxSizing: "border-box", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 8, padding: "9px 12px", fontSize: 11, color: C.text, fontFamily: "inherit", outline: "none", marginBottom: 10 }}
                 />
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
-                  <Btn size="sm" onClick={copyRentalQLink}>{rentalQLinkCopied ? "Copied!" : "Copy client link"}</Btn>
-                  <Btn size="sm" variant="ghost" onClick={emailRentalQLink}>Email link</Btn>
-                  <Btn size="sm" variant="ghost" onClick={() => { ensureRentalQuestionnaireInstance(); const url = getRentalQuestionnaireShareUrl(profile, rental.id, rentalQuestionnaireTokens, setRentalQuestionnaireTokens); if (url) window.open(url, "_blank", "noopener,noreferrer"); }}>Open form</Btn>
+                  <Btn size="sm" variant="ghost" onClick={copyRentalQLink}>{rentalQLinkCopied ? "Copied!" : "Copy form link"}</Btn>
+                  <Btn size="sm" variant="ghost" onClick={emailRentalQLink}>Email form</Btn>
                 </div>
                 {rentalQInstance && (rentalQBlueprint.questions || []).length > 0 && (
                   <div style={{ marginTop: 14, borderTop: `1px solid ${C.border}`, paddingTop: 12 }}>
@@ -23045,42 +23154,221 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
           </div>
         )}
 
-        {tab === "Money" && (
-          <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: 20, alignItems: "start" }}>
-            <EDCard title="Charges">
-              {lines.map((li, i) => (
-                <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "9px 0", borderBottom: `1px solid ${C.border}`, fontSize: 13 }}>
-                  <span style={{ color: C.text }}>{li.description} × {li.qty}</span>
-                  <span style={{ fontWeight: 700 }}>${Number(li.amount || 0).toLocaleString()}</span>
-                </div>
-              ))}
-              <div style={{ display: "flex", justifyContent: "space-between", paddingTop: 14, fontWeight: 800, fontSize: 16 }}>
-                <span>Total</span>
-                <span>${total.toLocaleString()}</span>
+        {tab === "Business" && (() => {
+          const rentalContracts = (contracts || []).filter((c) =>
+            String(c.rentalId) === String(rental.id)
+            || (rental.contractId != null && String(c.id) === String(rental.contractId))
+          );
+          const rentalInvoices = (invoices || []).filter((inv) =>
+            String(inv.rentalId) === String(rental.id)
+            || (rental.invoiceId != null && String(inv.id) === String(rental.invoiceId))
+          );
+          const depPaid = Number(invoice?.depositPaid) || 0;
+          const balPaid = Number(invoice?.balancePaid) || 0;
+          const totalPaid = depPaid + balPaid + (Number(invoice?.paid) || 0);
+          const remaining = Math.max(0, total - totalPaid);
+          const payPct = total > 0 ? Math.min(100, Math.round(totalPaid / total * 100)) : 0;
+          const contractBadge = (() => {
+            if (!rentalContracts.length) return { label: "No contract yet", color: C.muted, bg: C.surfaceAlt };
+            const c = rentalContracts[0];
+            const color = { Signed: C.green, "Awaiting Signature": C.yellow, Draft: C.muted, Expired: C.red }[c.status] || C.muted;
+            return { label: c.status || "Draft", color, bg: color + "18" };
+          })();
+          const invoiceBadge = rentalInvoices.length
+            ? { label: `${rentalInvoices.length} invoice${rentalInvoices.length === 1 ? "" : "s"}`, color: C.accent, bg: C.accent + "18" }
+            : { label: "Not created", color: C.muted, bg: C.surfaceAlt };
+          const financialBadge = remaining === 0 && total > 0
+            ? { label: "Paid in full", color: C.green, bg: C.green + "18" }
+            : totalPaid > 0
+              ? { label: `$${totalPaid.toLocaleString()} paid · $${remaining.toLocaleString()} due`, color: C.yellow, bg: C.yellow + "18" }
+              : { label: total > 0 ? `$${total.toLocaleString()} due` : "Add rates to price", color: C.orange, bg: C.orange + "18" };
+
+          if (!businessPanel) {
+            return (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 16 }}>
+                <EDHubCard
+                  icon={<svg width="18" height="18" viewBox="0 0 16 16" fill="none"><path d="M4 2.5h6l2 2V13.5H4V2.5z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/><path d="M10 2.5V4.5h2M6 7.5h4M6 10h4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg>}
+                  iconBg={C.green + "18"} iconColor={C.green}
+                  title="Contract" desc="Rental agreement & signatures"
+                  badge={contractBadge.label} badgeBg={contractBadge.bg} badgeColor={contractBadge.color}
+                  onClick={() => setBusinessPanel("contract")}
+                />
+                <EDHubCard
+                  icon={<svg width="18" height="18" viewBox="0 0 16 16" fill="none"><path d="M4 2.5h6l2 2V13.5H4V2.5z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/><path d="M10 2.5V4.5h2M6 7.5h4M6 10h3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg>}
+                  iconBg={C.purple + "18"} iconColor={C.purple}
+                  title="Invoices" desc="Create & resend rental invoices"
+                  badge={invoiceBadge.label} badgeBg={invoiceBadge.bg} badgeColor={invoiceBadge.color}
+                  onClick={() => setBusinessPanel("invoices")}
+                />
+                <EDHubCard
+                  icon={<svg width="18" height="18" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.25" stroke="currentColor" strokeWidth="1.5"/><path d="M8 4.5v7M10.5 6.2H7.2a1.7 1.7 0 0 0 0 3.4h1.6a1.7 1.7 0 0 1 0 3.4H5.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg>}
+                  iconBg={C.accent + "15"} iconColor={C.accent}
+                  title="Financial" desc="Charges, deposit & balance"
+                  badge={financialBadge.label} badgeBg={financialBadge.bg} badgeColor={financialBadge.color}
+                  onClick={() => setBusinessPanel("financial")}
+                />
               </div>
-              {deposit > 0 && (
-                <div style={{ display: "flex", justifyContent: "space-between", paddingTop: 8, fontSize: 13, color: C.muted }}>
-                  <span>Deposit on invoice ({template?.depositPercent || 0}%)</span>
-                  <span style={{ fontWeight: 700, color: C.text }}>${deposit.toLocaleString()}</span>
-                </div>
-              )}
-            </EDCard>
+            );
+          }
+
+          if (businessPanel === "contract") {
+            return (
+              <div>
+                <EDBackLink label="Business" onClick={() => setBusinessPanel(null)} />
+                <EDCard title="Contract">
+                  {rentalContracts.length === 0 ? (
+                    <div style={{ fontSize: 13, color: C.muted, marginBottom: 14, lineHeight: 1.5 }}>
+                      No contract for this rental yet. Create one from your template, then email it to the renter.
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 14 }}>
+                      {rentalContracts.map((c) => {
+                        const sc = { Signed: C.green, "Awaiting Signature": C.yellow, Draft: C.muted, Expired: C.red }[c.status] || C.muted;
+                        return (
+                          <div key={c.id} style={{ border: `1px solid ${C.border}`, borderRadius: 12, padding: "14px 16px", background: C.surfaceAlt }}>
+                            <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>{c.name || "Rental contract"}</div>
+                            <div style={{ fontSize: 13, color: sc, fontWeight: 600, marginBottom: 8 }}>
+                              {c.status || "Draft"}
+                              {c.signed || c.signedDate ? ` · ${c.signed || c.signedDate}` : ""}
+                            </div>
+                            {(c.total != null || c.value != null) && (
+                              <div style={{ fontSize: 13, color: C.muted, marginBottom: 10 }}>
+                                Contract total: <strong style={{ color: C.text }}>${Number(c.total || c.value || 0).toLocaleString()}</strong>
+                              </div>
+                            )}
+                            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                              <Btn size="sm" onClick={() => onSendContract(rental)}>
+                                {rental.contractId ? "Resend contract" : "Send contract"}
+                              </Btn>
+                              {setSection && (
+                                <Btn size="sm" variant="ghost" onClick={() => setSection("financials")}>Open in Financials</Btn>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <Btn size="sm" onClick={() => onSendContract(rental)}>
+                      {rental.contractId ? "Resend contract" : "+ Create & send contract"}
+                    </Btn>
+                    {setSection && (
+                      <Btn size="sm" variant="ghost" onClick={() => { setSection("templates"); onClose?.(); }}>
+                        Edit blueprints →
+                      </Btn>
+                    )}
+                  </div>
+                </EDCard>
+              </div>
+            );
+          }
+
+          if (businessPanel === "invoices") {
+            return (
+              <div>
+                <EDBackLink label="Business" onClick={() => setBusinessPanel(null)} />
+                <EDCard title="Invoices">
+                  <div style={{ fontSize: 12, color: C.muted, marginBottom: 14, lineHeight: 1.45 }}>
+                    Create or resend the rental invoice. Deposit amount follows your invoice template ({template?.depositPercent || 0}%).
+                  </div>
+                  {rentalInvoices.length === 0 ? (
+                    <div style={{ fontSize: 13, color: C.muted, marginBottom: 14 }}>No invoice yet for this rental.</div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 14 }}>
+                      {rentalInvoices.map((inv) => (
+                        <div key={inv.id} style={{ border: `1px solid ${C.border}`, borderRadius: 12, padding: "14px 16px", background: C.surfaceAlt }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                            <div>
+                              <div style={{ fontWeight: 700, fontSize: 15 }}>Invoice {inv.id}</div>
+                              <div style={{ fontSize: 12, color: C.muted, marginTop: 4 }}>
+                                {inv.status || "Unpaid"} · ${Number(inv.amount || 0).toLocaleString()}
+                                {Number(inv.depositAmount) > 0 ? ` · deposit $${Number(inv.depositAmount).toLocaleString()}` : ""}
+                              </div>
+                            </div>
+                            <span style={{
+                              alignSelf: "flex-start", fontSize: 11, fontWeight: 700,
+                              color: inv.status === "Paid" ? C.green : C.orange,
+                              background: (inv.status === "Paid" ? C.green : C.orange) + "18",
+                              padding: "4px 10px", borderRadius: 20,
+                            }}>{inv.status || "Unpaid"}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <EDDetailRow label="Invoice template" value={template?.name || "—"} />
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 14 }}>
+                    <Btn size="sm" onClick={() => onSendInvoice(rental)}>
+                      {rental.invoiceId ? "Resend invoice" : "+ Create & send invoice"}
+                    </Btn>
+                    {setSection && (
+                      <Btn size="sm" variant="ghost" onClick={() => setSection("financials")}>Open Financials</Btn>
+                    )}
+                  </div>
+                </EDCard>
+              </div>
+            );
+          }
+
+          // financial
+          return (
             <div>
-              <EDCard title="Invoice & contract">
-                <EDDetailRow label="Invoice template" value={template?.name || "—"} />
-                <EDDetailRow label="Invoice id" value={invoice?.id || "Not created"} />
-                <EDDetailRow label="Invoice status" value={invoice?.status || "—"} />
-                <EDDetailRow label="Contract" value={contract?.name || "Not created"} />
-                <EDDetailRow label="Contract status" value={contract?.status || "—"} />
-                <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 16 }}>
-                  <Btn onClick={() => onSendInvoice(rental)}>{rental.invoiceId ? "Resend invoice" : "Send invoice"}</Btn>
-                  <Btn variant="ghost" onClick={() => onSendContract(rental)}>{rental.contractId ? "Resend contract" : "Send contract"}</Btn>
-                  {setSection && invoice && <Btn variant="ghost" onClick={() => setSection("financials")}>Open Financials</Btn>}
+              <EDBackLink label="Business" onClick={() => setBusinessPanel(null)} />
+              <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: 20, alignItems: "start" }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                  <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 14, padding: "20px 22px", boxShadow: "0 1px 4px rgba(0,0,0,0.04)" }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>Rental total</div>
+                    <div style={{ fontSize: 28, fontWeight: 900, letterSpacing: "-0.02em", marginBottom: 14 }}>${total.toLocaleString()}</div>
+                    <div style={{ background: C.border, borderRadius: 99, height: 8, overflow: "hidden", marginBottom: 12 }}>
+                      <div style={{ height: "100%", width: payPct + "%", background: payPct === 100 ? C.green : C.accent, borderRadius: 99, transition: "width 0.3s" }} />
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
+                      <span style={{ color: C.green, fontWeight: 700 }}>Received <strong>${totalPaid.toLocaleString()}</strong></span>
+                      <span style={{ color: C.orange, fontWeight: 700 }}>Balance <strong>${remaining.toLocaleString()}</strong></span>
+                    </div>
+                  </div>
+                  <EDCard title="Charges">
+                    {lines.map((li, i) => (
+                      <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "9px 0", borderBottom: `1px solid ${C.border}`, fontSize: 13 }}>
+                        <span style={{ color: C.text }}>{li.description} × {li.qty}</span>
+                        <span style={{ fontWeight: 700 }}>${Number(li.amount || 0).toLocaleString()}</span>
+                      </div>
+                    ))}
+                    <div style={{ display: "flex", justifyContent: "space-between", paddingTop: 14, fontWeight: 800, fontSize: 16 }}>
+                      <span>Total</span>
+                      <span>${total.toLocaleString()}</span>
+                    </div>
+                    {deposit > 0 && (
+                      <div style={{ display: "flex", justifyContent: "space-between", paddingTop: 8, fontSize: 13, color: C.muted }}>
+                        <span>Deposit on invoice ({template?.depositPercent || 0}%)</span>
+                        <span style={{ fontWeight: 700, color: C.text }}>${deposit.toLocaleString()}</span>
+                      </div>
+                    )}
+                  </EDCard>
                 </div>
-              </EDCard>
+                <div>
+                  <EDCard title="Money at a glance">
+                    <EDDetailRow label="Full price" value={`$${(money.fullPrice != null ? money.fullPrice : total).toLocaleString()}`} />
+                    {money.discountTotal > 0 && (
+                      <EDDetailRow label="Discounts" value={`−$${Number(money.discountTotal).toLocaleString()}`} color={C.green} />
+                    )}
+                    <EDDetailRow label="Total due" value={`$${total.toLocaleString()}`} />
+                    <EDDetailRow label="Invoice deposit" value={deposit ? `$${deposit.toLocaleString()}` : "—"} />
+                    <EDDetailRow label="Deposit held" value={rental.depositHeld != null && rental.depositHeld !== "" ? `$${Number(rental.depositHeld).toLocaleString()}` : "—"} />
+                    <EDDetailRow label="Invoice" value={invoice ? `${invoice.id} · ${invoice.status}` : "Not sent"} color={invoice ? C.accent : C.muted} />
+                    <EDDetailRow label="Contract" value={contract ? contract.status : "Not sent"} color={contract ? C.purple : C.muted} />
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 16 }}>
+                      <Btn onClick={() => onSendInvoice(rental)}>{rental.invoiceId ? "Resend invoice" : "Send invoice"}</Btn>
+                      <Btn variant="ghost" onClick={() => onSendContract(rental)}>{rental.contractId ? "Resend contract" : "Send contract"}</Btn>
+                      {setSection && <Btn variant="ghost" onClick={() => setSection("financials")}>Open Financials</Btn>}
+                    </div>
+                  </EDCard>
+                </div>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {tab === "Notes" && (
           <div style={{ maxWidth: 720, display: "grid", gap: 16 }}>
@@ -29234,15 +29522,20 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
 };
 
 /** Public rental LED questionnaire — separate from event client portal. */
-const StandaloneRentalQuestionnaire = ({ rentalId, token, djHandle }) => {
+/** Public rental client portal — separate from event /app/portal. */
+const StandaloneRentalPortal = ({ rentalId, token, djHandle, initialPage = null }) => {
+  const startPage = RENTAL_PORTAL_PAGE_SLUGS.has(String(initialPage || "").toLowerCase())
+    ? String(initialPage).toLowerCase()
+    : "home";
   const [data, setData] = useState(null);
   const [error, setError] = useState(false);
+  const [section, setSection] = useState(startPage);
   const [answers, setAnswers] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
-    const cacheKey = `cuepoint_rental_q_${token}`;
+    const cacheKey = `cuepoint_rental_portal_${token}`;
     try {
       const cached = localStorage.getItem(cacheKey);
       if (cached) setData(JSON.parse(cached));
@@ -29265,10 +29558,14 @@ const StandaloneRentalQuestionnaire = ({ rentalId, token, djHandle }) => {
     load();
   }, [rentalId, token]);
 
+  const cacheWrite = (next) => {
+    setData(next);
+    try { localStorage.setItem(`cuepoint_rental_portal_${token}`, JSON.stringify(next)); } catch { /* ignore */ }
+  };
+
   const saveInstances = async (nextInstances) => {
     const updated = { ...data, questionnaireInstances: nextInstances };
-    setData(updated);
-    try { localStorage.setItem(`cuepoint_rental_q_${token}`, JSON.stringify(updated)); } catch { /* ignore */ }
+    cacheWrite(updated);
     await fetch("/api/rental-questionnaire-data", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -29278,6 +29575,8 @@ const StandaloneRentalQuestionnaire = ({ rentalId, token, djHandle }) => {
 
   const profile = data?.djProfile || {};
   const rental = data?.rental || null;
+  const contracts = data?.contracts || [];
+  const invoices = data?.invoices || [];
   const customQuestionnaires = data?.customQuestionnaires || [];
   const allQTemplates = (customQuestionnaires && customQuestionnaires.length > 0)
     ? ensureLedPosterQuestionnaireTemplate(customQuestionnaires)
@@ -29294,14 +29593,17 @@ const StandaloneRentalQuestionnaire = ({ rentalId, token, djHandle }) => {
   const qQuestions = qBlueprint.questions.length ? qBlueprint.questions : (qTpl?.questions || []);
   const qSections = qBlueprint.sections;
   const mergedAnswers = { ...(qInstance?.answers || {}), ...answers };
+  const answeredCount = qQuestions.filter((q) => {
+    const a = mergedAnswers[q.id]?.answer;
+    if (normalizeQTypeForFill(q?.type) === "photo") return parsePhotoAnswer(a).length > 0;
+    return String(a || "").trim() !== "";
+  }).length;
 
   React.useEffect(() => {
     if (!data || error || !rental || !qQuestions.length) return;
     const existing = findRentalQuestionnaireInstance(data.questionnaireInstances, rentalId);
     if (existing?.questions?.length) return;
-    const snap = existing?.questions?.length
-      ? { questions: existing.questions, sections: existing.sections || qSections }
-      : snapshotQTemplate(qTpl);
+    const snap = snapshotQTemplate(qTpl);
     const instance = existing ? {
       ...existing,
       kind: "rental",
@@ -29314,7 +29616,7 @@ const StandaloneRentalQuestionnaire = ({ rentalId, token, djHandle }) => {
       kind: "rental",
       rentalId,
       shareToken: makeQuestionnaireShareToken(),
-      name: `${rental.name || "Rental"} LED Poster form`,
+      name: `${rental.name || "Rental"} questionnaire`,
       client: rental.client || "",
       templateId: qTpl?.id || LED_POSTER_Q_TEMPLATE_ID,
       status: "Draft",
@@ -29336,7 +29638,7 @@ const StandaloneRentalQuestionnaire = ({ rentalId, token, djHandle }) => {
     setAnswers((prev) => ({ ...prev, [qid]: { answer: val } }));
   };
 
-  const onSubmit = async () => {
+  const onSubmitQuestionnaire = async () => {
     setSubmitting(true);
     try {
       const nextAnswers = { ...(qInstance?.answers || {}), ...answers };
@@ -29352,19 +29654,38 @@ const StandaloneRentalQuestionnaire = ({ rentalId, token, djHandle }) => {
         }),
       });
       const payload = await res.json().catch(() => ({}));
-      if (!res.ok || !payload.ok) {
-        throw new Error(payload.error || "Submit failed");
-      }
+      if (!res.ok || !payload.ok) throw new Error(payload.error || "Submit failed");
       const updatedInst = payload.instance;
       const others = (data?.questionnaireInstances || []).filter((q) => String(q.id) !== String(updatedInst.id));
-      const nextList = [...others, updatedInst];
-      const updated = { ...data, questionnaireInstances: nextList };
-      setData(updated);
-      try { localStorage.setItem(`cuepoint_rental_q_${token}`, JSON.stringify(updated)); } catch { /* ignore */ }
+      cacheWrite({ ...data, questionnaireInstances: [...others, updatedInst] });
       setSubmitted(true);
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const onSignContract = async ({ contractId, signerName, signedAt, signatureData }) => {
+    const res = await fetch("/api/rental-questionnaire-data", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        rentalId, token, action: "signContract",
+        contractId, signerName, signedAt, signatureData,
+      }),
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok || !payload.ok) {
+      throw new Error(payload.error || "Could not save signature");
+    }
+    const signed = payload.contract;
+    const nextContracts = (data?.contracts || []).map((c) =>
+      String(c.id) === String(contractId) ? { ...c, ...signed } : c
+    );
+    const hasIt = nextContracts.some((c) => String(c.id) === String(contractId));
+    cacheWrite({
+      ...data,
+      contracts: hasIt ? nextContracts : [...nextContracts, signed],
+    });
   };
 
   if (error) {
@@ -29373,7 +29694,7 @@ const StandaloneRentalQuestionnaire = ({ rentalId, token, djHandle }) => {
         <div style={{ textAlign: "center", maxWidth: 400 }}>
           <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>Link unavailable</div>
           <div style={{ fontSize: 14, color: "#6B6B76", lineHeight: 1.5 }}>
-            This rental questionnaire link is invalid or expired. Ask your DJ for a new LED Poster form link.
+            This rental portal link is invalid or expired. Ask your DJ for a new client portal link.
           </div>
         </div>
       </div>
@@ -29389,22 +29710,37 @@ const StandaloneRentalQuestionnaire = ({ rentalId, token, djHandle }) => {
   }
 
   return (
-    <ClientRentalQuestionnaire
+    <ClientRentalPortalUI
+      section={section}
+      setSection={setSection}
       profile={profile}
       rental={rental}
-      questions={qQuestions}
-      sections={qSections}
-      answers={mergedAnswers}
+      contracts={contracts}
+      invoices={invoices}
+      questionnaire={{
+        questions: qQuestions,
+        sections: qSections,
+        answers: mergedAnswers,
+        total: qQuestions.length,
+        answeredCount,
+        status: qInstance?.status,
+      }}
       onChangeAnswer={onChangeAnswer}
-      onSubmit={onSubmit}
-      submitting={submitting}
-      submitted={submitted}
+      onSubmitQuestionnaire={onSubmitQuestionnaire}
+      submittingQ={submitting}
+      submittedQ={submitted}
       QuestionAnswerInput={QuestionAnswerInput}
       normalizeQTypeForFill={normalizeQTypeForFill}
       parsePhotoAnswer={parsePhotoAnswer}
+      onSignContract={onSignContract}
     />
   );
 };
+
+/** Legacy rental-q URL → full rental portal focused on questionnaire. */
+const StandaloneRentalQuestionnaire = ({ rentalId, token, djHandle }) => (
+  <StandaloneRentalPortal rentalId={rentalId} token={token} djHandle={djHandle} initialPage="questionnaire" />
+);
 
 /** Legacy #/q route — unsupported. Clients must use the event portal link. */
 const StandaloneQuestionnaire = () => (
@@ -33697,11 +34033,16 @@ const AppInner = () => {
   const portalToken = portalParsed?.token || null;
   const portalPageRaw = portalParsed?.page ? String(portalParsed.page).trim().toLowerCase() : "";
   const portalPage = PORTAL_PAGE_SLUGS.has(portalPageRaw) ? portalPageRaw : null;
-  // Rental questionnaire (LED Poster): /app/rental-q/handle/rentalId/token — not the event portal
+  // Rental client portal: /app/rental-portal/... (full) or /app/rental-q/... (form deep link)
+  const rentalPortalParsed = parseRentalPortalLocation(window.location.pathname, hashRoute);
   const rentalQParsed = parseRentalQLocation(window.location.pathname, hashRoute);
-  const rentalQHandle = rentalQParsed?.handle || null;
-  const rentalQId = rentalQParsed?.rentalId || null;
-  const rentalQToken = rentalQParsed?.token || null;
+  const rentalPortalHandle = rentalPortalParsed?.handle || rentalQParsed?.handle || null;
+  const rentalPortalId = rentalPortalParsed?.rentalId || rentalQParsed?.rentalId || null;
+  const rentalPortalToken = rentalPortalParsed?.token || rentalQParsed?.token || null;
+  const rentalPortalPageRaw = rentalPortalParsed?.page
+    ? String(rentalPortalParsed.page).trim().toLowerCase()
+    : (rentalQParsed ? "questionnaire" : "");
+  const rentalPortalPage = RENTAL_PORTAL_PAGE_SLUGS.has(rentalPortalPageRaw) ? rentalPortalPageRaw : null;
   const equipmentTagMatch = hashRoute.match(/^#\/equipment-tag\/([a-z0-9]{10})(?:\/(work))?(?:\?[^#]*)?$/);
   const equipmentTagId = equipmentTagMatch ? equipmentTagMatch[1] : null;
   const equipmentTagWork = !!(equipmentTagMatch && equipmentTagMatch[2] === "work");
@@ -34005,9 +34346,9 @@ const AppInner = () => {
             <StandaloneBookingPage djHandle={standaloneBookHandle} presetEventType={standaloneBookEventType} modeOverride={standaloneBookModeOverride} />
           ) : standaloneQId ? (
             <StandaloneQuestionnaire />
-          ) : rentalQId && rentalQToken ? (
+          ) : rentalPortalId && rentalPortalToken ? (
             <ErrorBoundary>
-              <StandaloneRentalQuestionnaire rentalId={rentalQId} token={rentalQToken} djHandle={rentalQHandle} />
+              <StandaloneRentalPortal rentalId={rentalPortalId} token={rentalPortalToken} djHandle={rentalPortalHandle} initialPage={rentalPortalPage} />
             </ErrorBoundary>
           ) : portalEventId && portalToken ? (
             <ErrorBoundary>
