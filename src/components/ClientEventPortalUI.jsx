@@ -907,7 +907,24 @@ function QuestionnairePage({ brand, iStyle, questionnaire, QuestionAnswerInput }
     ...(sections || []).map((sec) => ({ sec, qs: questions.filter((q) => matchSection(q, sec)) })),
     ...(orphanQs.length ? [{ sec: { id: "General", label: "General" }, qs: orphanQs }] : []),
   ].filter((b) => b.qs.length);
-  const isAnswered = (q) => String(answers[q.id]?.answer ?? "").trim() !== "";
+  const isAnswered = (q) => {
+    const a = answers[q.id]?.answer;
+    if (a == null) return false;
+    const t = String(q?.type || "").trim().toUpperCase().replace(/[_-]+/g, " ");
+    if (t === "PHOTO" || t === "PHOTOS" || t === "IMAGE" || t === "IMAGES" || t === "UPLOAD PHOTO") {
+      if (Array.isArray(a)) return a.some((x) => typeof x === "string" && x.startsWith("data:"));
+      const raw = String(a).trim();
+      if (raw.startsWith("data:")) return true;
+      if (raw.startsWith("[")) {
+        try {
+          const parsed = JSON.parse(raw);
+          return Array.isArray(parsed) && parsed.some((x) => typeof x === "string" && x.startsWith("data:"));
+        } catch { return false; }
+      }
+      return false;
+    }
+    return String(a).trim() !== "";
+  };
   const renderBlock = (sec, qs, index) => {
     const done = qs.filter(isAnswered).length;
     const complete = done === qs.length;

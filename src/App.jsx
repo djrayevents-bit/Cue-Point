@@ -12,6 +12,7 @@ import MeetingSchedulePanel, {
 import { DEFAULT_MEETING_SETTINGS } from './meetingTypes';
 import TimeInput from './components/TimeInput';
 import ClientEventPortalUI from './components/ClientEventPortalUI';
+import ClientRentalQuestionnaire from './components/ClientRentalQuestionnaire';
 import CuePointLogo from './components/CuePointLogo';
 import { LIGHT_THEME, BRAND_GRADIENT, BRAND_ACCENT, BRAND_ACCENT_SOFT, BRAND_INK, BRAND_FONT, BRAND_RADIUS, BRAND_SHADOW, TYPE, CATEGORY_TINTS } from './brand';
 import {
@@ -275,7 +276,7 @@ const ALL_SYNC_STORAGE_KEYS = [
   "pricingAddOns", "customEventTypes", "inquiryFormConfig", "pricingSettings", "clientRoles",
   "venueContactRoles", "equipmentCategories", "equipmentLocations", "staffRoles",
   "wardrobeCategories", "quickTextCategories", "leadSources", "paymentMethods", "timeFormat",
-  "taskAlertColors", "portalTokens", "dashboardTodos", "dashboardTaskCompletions",
+  "taskAlertColors", "portalTokens", "rentalQuestionnaireTokens", "dashboardTodos", "dashboardTaskCompletions",
   "dashboardShowChargeOnCalendar", "portalEnabled", "portalInviteLog", "portalSettings",
   "customTexts", "quickTextEdits", "quickTextDeleted", "quickTextFavorites",
   "showHolidays", "calendarToken", "calendarLastSynced", "calendarSyncActive",
@@ -336,7 +337,7 @@ const MERGE_ARRAY_KEYS = new Set([
 
 /** Object maps keyed by event/id — merge keys so another device's entries aren't wiped. */
 const MERGE_OBJECT_KEYS = new Set([
-  "djTimelines", "portalTokens", "questionnaireAnswers", "dashboardTaskCompletions",
+  "djTimelines", "portalTokens", "rentalQuestionnaireTokens", "questionnaireAnswers", "dashboardTaskCompletions",
   "quickTextEdits", "loadoutSessions", "energyLogs", "debriefs", "announcementScripts",
 ]);
 
@@ -1068,6 +1069,7 @@ const AppProvider = ({ children }) => {
   const [timeFormat, setTimeFormat] = useLocalStorage("timeFormat", DEFAULT_TIME_FORMAT);
   const [taskAlertColors, setTaskAlertColors] = useLocalStorage("taskAlertColors", null);
   const [portalTokens, setPortalTokens] = useLocalStorage("portalTokens", {});
+  const [rentalQuestionnaireTokens, setRentalQuestionnaireTokens] = useLocalStorage("rentalQuestionnaireTokens", {});
   const [emailSendLog, setEmailSendLog] = useLocalStorage("emailSendLog", []);
   const [automationRuns, setAutomationRuns] = useLocalStorage("automationRuns", {});
   const [automationRunLog, setAutomationRunLog] = useLocalStorage("automationRunLog", []);
@@ -1089,6 +1091,14 @@ const AppProvider = ({ children }) => {
     setInvoiceTemplates((prev) => applyCuePointInvoiceOutline(prev));
     if (Number(invoiceOutlineVersion) < 2) setInvoiceOutlineVersion(2);
   }, [invoiceOutlineVersion, setInvoiceOutlineVersion, setInvoiceTemplates]);
+
+  // Ensure LED Poster intake template exists when DJ already has custom questionnaires.
+  React.useEffect(() => {
+    setCustomQuestionnaires((prev) => {
+      if (!Array.isArray(prev) || !prev.length) return prev;
+      return ensureLedPosterQuestionnaireTemplate(prev);
+    });
+  }, [setCustomQuestionnaires]);
 
   useUserDataRealtimeSync();
 
@@ -1149,6 +1159,7 @@ const AppProvider = ({ children }) => {
       timeFormat, setTimeFormat,
       taskAlertColors, setTaskAlertColors,
       portalTokens, setPortalTokens,
+      rentalQuestionnaireTokens, setRentalQuestionnaireTokens,
       emailSendLog, setEmailSendLog,
       automationRuns, setAutomationRuns,
       automationRunLog, setAutomationRunLog,
@@ -1459,9 +1470,47 @@ const normalizeQTypeForFill = (type) => {
   if (t === "SONG LIST" || t === "SONGLIST") return "songlist";
   if (t === "SELECT" || t === "SINGLE SELECT" || t === "SINGLESELECT") return "select";
   if (t === "MULTI" || t === "MULTI SELECT" || t === "MULTISELECT") return "multi";
+  if (t === "PHOTO" || t === "PHOTOS" || t === "IMAGE" || t === "IMAGES" || t === "UPLOAD PHOTO") return "photo";
   if (t === "TEXT" || t === "SHORT ANSWER" || t === "SHORT TEXT" || !t) return "text";
   return "text";
 };
+
+/** Parse photo questionnaire answers (JSON array of data URLs, single data URL, or []). */
+const parsePhotoAnswer = (answer) => {
+  if (Array.isArray(answer)) return answer.filter((x) => typeof x === "string" && x.startsWith("data:"));
+  if (typeof answer !== "string" || !answer.trim()) return [];
+  const raw = answer.trim();
+  if (raw.startsWith("data:")) return [raw];
+  if (raw.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.filter((x) => typeof x === "string" && x.startsWith("data:"));
+    } catch { /* ignore */ }
+  }
+  return [];
+};
+
+const serializePhotoAnswer = (urls) => JSON.stringify(Array.isArray(urls) ? urls : []);
+
+const compressImageFile = (file, maxW = 1280, quality = 0.72) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onerror = () => reject(new Error("Could not read image"));
+  reader.onload = () => {
+    const img = new Image();
+    img.onerror = () => reject(new Error("Could not load image"));
+    img.onload = () => {
+      const scale = Math.min(1, maxW / Math.max(img.width || 1, 1));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL("image/jpeg", quality));
+    };
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+});
 
 const QuestionAnswerInput = ({ q, value, onChange, inputStyle }) => {
   const type = normalizeQTypeForFill(q?.type);
@@ -1520,6 +1569,54 @@ const QuestionAnswerInput = ({ q, value, onChange, inputStyle }) => {
             {opt}
           </label>
         ))}
+      </div>
+    );
+  }
+  if (type === "photo") {
+    const photos = parsePhotoAnswer(answer);
+    const onFiles = async (e) => {
+      const files = Array.from(e.target.files || []).filter((f) => f.type.startsWith("image/"));
+      e.target.value = "";
+      if (!files.length) return;
+      try {
+        const compressed = [];
+        for (const file of files.slice(0, 8)) {
+          compressed.push(await compressImageFile(file));
+        }
+        onChange(serializePhotoAnswer([...photos, ...compressed].slice(0, 12)));
+      } catch {
+        /* ignore failed compress */
+      }
+    };
+    return (
+      <div>
+        <label style={{
+          display: "flex", alignItems: "center", justifyContent: "center", gap: 8, cursor: "pointer",
+          border: `1.5px dashed ${C.border}`, borderRadius: 12, padding: "18px 14px",
+          background: C.surfaceAlt, color: C.muted, fontSize: 13, fontWeight: 700,
+        }}>
+          <input type="file" accept="image/*" multiple hidden onChange={onFiles} />
+          {photos.length ? "Add more photos" : "Upload photos"}
+        </label>
+        {photos.length > 0 && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
+            {photos.map((src, idx) => (
+              <div key={idx} style={{ position: "relative", width: 72, height: 72, borderRadius: 10, overflow: "hidden", border: `1px solid ${C.border}` }}>
+                <img src={src} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                <button
+                  type="button"
+                  onClick={() => onChange(serializePhotoAnswer(photos.filter((_, i) => i !== idx)))}
+                  style={{
+                    position: "absolute", top: 4, right: 4, width: 22, height: 22, borderRadius: "50%",
+                    border: "none", background: "rgba(0,0,0,0.65)", color: "#fff", cursor: "pointer",
+                    fontSize: 12, fontWeight: 800, lineHeight: "22px", padding: 0,
+                  }}
+                  aria-label="Remove photo"
+                >×</button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     );
   }
@@ -1918,6 +2015,153 @@ const getEventPortalShareUrl = (profile, eventId, portalTokens, setPortalTokens,
   const token = getOrCreatePortalTokenForEvent(portalTokens, setPortalTokens, eventId);
   if (!token) return "";
   return buildPortalEventLink(djPortalHandle(profile), eventId, token, page);
+};
+
+const RENTAL_Q_TOKEN_INDEX_PREFIX = "rentalQToken:";
+
+const buildRentalQuestionnaireLink = (handle, rentalId, token) => {
+  const h = encodeURIComponent(String(handle || "dj"));
+  const id = encodeURIComponent(String(rentalId));
+  const tok = encodeURIComponent(String(token));
+  return `${window.location.origin}/app/rental-q/${h}/${id}/${tok}`;
+};
+
+const parseRentalQLocation = (pathname = window.location.pathname, hash = window.location.hash) => {
+  const path = String(pathname || "").split("?")[0].split("#")[0];
+  const fromPath = path.match(/\/(?:app\/)?rental-q\/([^/]+)\/([^/]+)\/([^/]+)\/?$/i);
+  if (fromPath) {
+    try {
+      return {
+        handle: decodeURIComponent(fromPath[1]),
+        rentalId: decodeURIComponent(fromPath[2]),
+        token: decodeURIComponent(fromPath[3]),
+        source: "path",
+      };
+    } catch {
+      return { handle: fromPath[1], rentalId: fromPath[2], token: fromPath[3], source: "path" };
+    }
+  }
+  const fromHash = String(hash || "").match(/^#\/rental-q\/([^/]+)\/([^/]+)\/([^/?#]+)/i);
+  if (fromHash) {
+    try {
+      return {
+        handle: decodeURIComponent(fromHash[1]),
+        rentalId: decodeURIComponent(fromHash[2]),
+        token: decodeURIComponent(fromHash[3]),
+        source: "hash",
+      };
+    } catch {
+      return { handle: fromHash[1], rentalId: fromHash[2], token: fromHash[3], source: "hash" };
+    }
+  }
+  return null;
+};
+
+const persistRentalQuestionnaireTokens = async (tokens, previousTokens = {}) => {
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.user) return;
+    const userId = session.user.id;
+    const next = tokens || {};
+    const prev = previousTokens || {};
+    const updated_at = new Date().toISOString();
+    noteOutgoingStorageWrite("rentalQuestionnaireTokens", next, updated_at);
+    await supabase.from("user_data").upsert(
+      { user_id: userId, key: "rentalQuestionnaireTokens", value: next, updated_at },
+      { onConflict: "user_id,key" }
+    );
+    const ops = [];
+    for (const [rentalId, entry] of Object.entries(next)) {
+      const token = portalTokenString(entry);
+      if (!token) continue;
+      const oldToken = portalTokenString(prev[rentalId] ?? prev[String(rentalId)]);
+      if (oldToken && oldToken !== token) {
+        ops.push(
+          supabase.from("user_data").delete().eq("user_id", userId).eq("key", RENTAL_Q_TOKEN_INDEX_PREFIX + oldToken)
+        );
+      }
+      const indexValue = { rentalId: String(rentalId) };
+      if (typeof entry === "object" && entry?.revokedAt) indexValue.revokedAt = entry.revokedAt;
+      if (typeof entry === "object" && entry?.expiresAt) indexValue.expiresAt = entry.expiresAt;
+      ops.push(
+        supabase.from("user_data").upsert(
+          {
+            user_id: userId,
+            key: RENTAL_Q_TOKEN_INDEX_PREFIX + token,
+            value: indexValue,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "user_id,key" }
+        )
+      );
+    }
+    if (ops.length) await Promise.all(ops);
+  } catch (e) {
+    console.error("Rental Q token persist error:", e);
+  }
+};
+
+const ensureRentalQTokenIndexRow = async (rentalId, entryOrToken) => {
+  const token = portalTokenString(entryOrToken);
+  if (rentalId == null || rentalId === "" || !token) return;
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.user) return;
+    const indexValue = { rentalId: String(rentalId) };
+    if (typeof entryOrToken === "object" && entryOrToken?.revokedAt) indexValue.revokedAt = entryOrToken.revokedAt;
+    if (typeof entryOrToken === "object" && entryOrToken?.expiresAt) indexValue.expiresAt = entryOrToken.expiresAt;
+    await supabase.from("user_data").upsert(
+      {
+        user_id: session.user.id,
+        key: RENTAL_Q_TOKEN_INDEX_PREFIX + token,
+        value: indexValue,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id,key" }
+    );
+  } catch (e) {
+    console.error("Rental Q token index heal error:", e);
+  }
+};
+
+const getOrCreateRentalQToken = (rentalQTokens, setRentalQTokens, rentalId) => {
+  if (rentalId == null || rentalId === "") return null;
+  const existing = rentalQTokens?.[rentalId] || rentalQTokens?.[String(rentalId)];
+  if (existing && isPortalEntryActive(existing)) {
+    ensureRentalQTokenIndexRow(rentalId, existing);
+    return portalTokenString(existing);
+  }
+  if (existing && typeof existing === "object" && existing.revokedAt) {
+    ensureRentalQTokenIndexRow(rentalId, existing);
+    return portalTokenString(existing);
+  }
+  if (existing && portalTokenString(existing)) {
+    const entry = activatePortalTokenEntry(existing, { rotate: false });
+    const updated = { ...(rentalQTokens || {}), [rentalId]: entry };
+    setRentalQTokens(updated);
+    persistRentalQuestionnaireTokens(updated, rentalQTokens || {});
+    return entry.token;
+  }
+  const entry = mintPortalTokenEntry();
+  const updated = { ...(rentalQTokens || {}), [rentalId]: entry };
+  setRentalQTokens(updated);
+  persistRentalQuestionnaireTokens(updated, rentalQTokens || {});
+  return entry.token;
+};
+
+const peekRentalQuestionnaireShareUrl = (profile, rentalId, rentalQTokens) => {
+  if (rentalId == null || rentalId === "") return "";
+  const entry = rentalQTokens?.[rentalId] || rentalQTokens?.[String(rentalId)];
+  const token = portalTokenString(entry);
+  if (!token) return "";
+  return buildRentalQuestionnaireLink(djPortalHandle(profile), rentalId, token);
+};
+
+const getRentalQuestionnaireShareUrl = (profile, rentalId, rentalQTokens, setRentalQTokens) => {
+  if (rentalId == null || rentalId === "") return "";
+  const token = getOrCreateRentalQToken(rentalQTokens, setRentalQTokens, rentalId);
+  if (!token) return "";
+  return buildRentalQuestionnaireLink(djPortalHandle(profile), rentalId, token);
 };
 
 /** Mirror invoice payment fields onto the linked event (by eventId). */
@@ -9458,7 +9702,49 @@ const DEFAULT_Q_TEMPLATES = [
       { id: 6, q: "Load-in time and access instructions",         section: "Logistics" },
       { id: 7, q: "Anything else?",                               section: "General" },
     ]},
+  { id: "led-poster", name: "LED Poster intake",
+    sections: [
+      { id: "Content",   label: "Artwork & content", desc: "What should appear on the LED poster." },
+      { id: "Logistics", label: "Install details",   desc: "When and where we set it up." },
+    ],
+    questions: [
+      { id: 1, q: "Event or business name for the display", section: "Content", type: "SHORT ANSWER" },
+      { id: 2, q: "Main message or headline text", section: "Content", type: "LONG ANSWER" },
+      { id: 3, q: "Upload logo / primary artwork", section: "Content", type: "PHOTO" },
+      { id: 4, q: "Additional photos or graphics", section: "Content", type: "PHOTO" },
+      { id: 5, q: "Preferred colors / brand notes", section: "Content", type: "SHORT ANSWER" },
+      { id: 6, q: "Anything we should avoid showing?", section: "Content", type: "LONG ANSWER" },
+      { id: 7, q: "Delivery / install notes", section: "Logistics", type: "LONG ANSWER" },
+      { id: 8, q: "Anything else we should know?", section: "Logistics", type: "LONG ANSWER" },
+    ]},
 ];
+
+const LED_POSTER_Q_TEMPLATE_ID = "led-poster";
+
+const ensureLedPosterQuestionnaireTemplate = (list) => {
+  const arr = Array.isArray(list) ? list : [];
+  if (arr.some((t) => String(t?.id) === LED_POSTER_Q_TEMPLATE_ID)) return arr;
+  const seed = (DEFAULT_Q_TEMPLATES || []).find((t) => String(t.id) === LED_POSTER_Q_TEMPLATE_ID);
+  if (!seed) return arr;
+  return [...arr, { ...seed, questions: (seed.questions || []).map((q) => ({ ...q })), sections: (seed.sections || []).map((s) => ({ ...s })) }];
+};
+
+/** Event portal / event detail must ignore rental-scoped questionnaire instances. */
+const isRentalQuestionnaireInstance = (q) =>
+  !!(q && (q.kind === "rental" || (q.rentalId != null && String(q.rentalId) !== "")));
+
+const findEventQuestionnaireInstance = (list, eventId, instanceId = null) => {
+  const rows = (list || []).filter((q) => !isRentalQuestionnaireInstance(q));
+  if (instanceId != null && instanceId !== "") {
+    const byId = rows.find((q) => String(q.id) === String(instanceId));
+    if (byId) return byId;
+  }
+  return rows.find((q) => String(q.eventId) === String(eventId)) || null;
+};
+
+const findRentalQuestionnaireInstance = (list, rentalId) =>
+  (list || []).find((q) => isRentalQuestionnaireInstance(q) && String(q.rentalId) === String(rentalId)) || null;
+
 
 // Legacy #/q shareToken field retained on instances; client share path is the event portal link.
 const makeQuestionnaireShareToken = () => makeSecretToken(18);
@@ -20375,6 +20661,7 @@ const EquipmentDetailModal = ({ item, events, onClose, onEdit, onAssign, onNfc }
       <Row label="Total value" value={each ? `$${(each * qty).toLocaleString()}` : ""} />
       <Row label="Serial number" value={item.serial} />
       <Row label="Battery" value={item.batteryPowered ? (item.chargeStatus || "Unknown") : "Not tracked"} color={item.batteryPowered ? C.orange : C.muted} />
+      <Row label="Available to rent" value={item.availableToRent ? "Yes — shows in rental gear" : "No"} color={item.availableToRent ? C.green : C.muted} />
       {item.batteryPowered && item.lastCharged ? <Row label="Last charged" value={item.lastCharged} /> : null}
       {item.condition === "Needs Repair" ? (
         <>
@@ -20458,7 +20745,7 @@ const EditEquipmentModal = ({ item, locations, onClose, onSave }) => {
         <textarea value={ef.notes||""} onChange={e => sef("notes", e.target.value)} rows={2}
           placeholder="Any notes about this gear..." style={{ ...iStyle, resize: "vertical" }} />
       </div>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16, padding: "10px 14px", background: C.surfaceAlt, borderRadius: 10, border: `1px solid ${C.border}`, cursor: "pointer" }}
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12, padding: "10px 14px", background: C.surfaceAlt, borderRadius: 10, border: `1px solid ${C.border}`, cursor: "pointer" }}
         onClick={() => sef("batteryPowered", !ef.batteryPowered)}>
         <div style={{ width: 20, height: 20, borderRadius: 5, border: `2px solid ${ef.batteryPowered ? C.yellow : C.border}`, background: ef.batteryPowered ? C.yellow : "transparent", display: "flex", alignItems: "center", justifyContent: "center", transition: "all 0.15s", flexShrink: 0 }}>
           {ef.batteryPowered && <span style={{ color: "#fff", fontSize: 12, fontWeight: 900 }}></span>}
@@ -20468,7 +20755,17 @@ const EditEquipmentModal = ({ item, locations, onClose, onSave }) => {
           <div style={{ fontSize: 11, color: C.muted }}>Enable charge tracking for this item</div>
         </div>
       </div>
-      <ModalFooter onClose={onClose} saveLabel="Save Changes" onSave={() => { if (ef.name) onSave({ ...ef, quantity: Number(ef.quantity) || 1, rentalRate: ef.rentalRate === "" || ef.rentalRate == null ? "" : Number(ef.rentalRate) }); }} />
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16, padding: "10px 14px", background: C.surfaceAlt, borderRadius: 10, border: `1px solid ${C.border}`, cursor: "pointer" }}
+        onClick={() => sef("availableToRent", !ef.availableToRent)}>
+        <div style={{ width: 20, height: 20, borderRadius: 5, border: `2px solid ${ef.availableToRent ? C.accent : C.border}`, background: ef.availableToRent ? C.accent : "transparent", display: "flex", alignItems: "center", justifyContent: "center", transition: "all 0.15s", flexShrink: 0 }}>
+          {ef.availableToRent && <span style={{ color: "#fff", fontSize: 12, fontWeight: 900 }}>✓</span>}
+        </div>
+        <div>
+          <div style={{ fontSize: 13, fontWeight: 700 }}>Available to rent</div>
+          <div style={{ fontSize: 11, color: C.muted }}>Show this item in New Rental → Gear</div>
+        </div>
+      </div>
+      <ModalFooter onClose={onClose} saveLabel="Save Changes" onSave={() => { if (ef.name) onSave({ ...ef, quantity: Number(ef.quantity) || 1, rentalRate: ef.rentalRate === "" || ef.rentalRate == null ? "" : Number(ef.rentalRate), availableToRent: !!ef.availableToRent }); }} />
     </Modal>
   );
 };
@@ -20744,7 +21041,7 @@ const AddEquipmentModal = ({ categories, locations, onClose, onSave }) => {
   const LOCS = locations || DEFAULT_EQUIPMENT_LOCATIONS;
   const [form, setForm] = useState({
     name: "", category: CATS[0], location: LOCS[0], quantity: 1, condition: "Excellent", costPerItem: "", rentalRate: "", serial: "", notes: "",
-    batteryPowered: false, chargeStatus: "Unknown", chargeReminderDays: 7, chargeReminderEnabled: false,
+    batteryPowered: false, chargeStatus: "Unknown", chargeReminderDays: 7, chargeReminderEnabled: false, availableToRent: false,
   });
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
   const iStyle = { width: "100%", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: BRAND_RADIUS.field, padding: "10px 14px", color: C.text, fontSize: 14, fontFamily: BRAND_FONT, outline: "none", boxSizing: "border-box" };
@@ -20851,6 +21148,17 @@ const AddEquipmentModal = ({ categories, locations, onClose, onSave }) => {
         )}
       </div>
 
+      <div style={{ background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 10, padding: 14, marginBottom: 16 }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer", marginBottom: 0 }}>
+          <input type="checkbox" checked={!!form.availableToRent} onChange={e => set("availableToRent", e.target.checked)}
+            style={{ width: 16, height: 16, accentColor: C.accent }} />
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 13 }}>Available to rent</div>
+            <div style={{ fontSize: 11, color: C.muted }}>Show this item in New Rental → Gear</div>
+          </div>
+        </label>
+      </div>
+
       <div style={{ marginBottom: 0 }}>
         <label style={lStyle}>Notes</label>
         <textarea value={form.notes} onChange={e => set("notes", e.target.value)} rows={2}
@@ -20863,6 +21171,7 @@ const AddEquipmentModal = ({ categories, locations, onClose, onSave }) => {
             quantity: Number(form.quantity) || 1,
             value: form.costPerItem,
             rentalRate: form.rentalRate === "" ? "" : Number(form.rentalRate),
+            availableToRent: !!form.availableToRent,
           });
         }
       }} />
@@ -21022,13 +21331,28 @@ const buildRentalPicked = (items) => {
   return picked;
 };
 
-const blankRentalContact = () => ({ first: "", last: "", email: "", phone: "", relationship: "Renter" });
-const blankRentalCrew = () => ({ id: `crew-${Date.now()}`, staffId: null, name: "", phone: "", dropoff: false, pickup: true });
+const RENTAL_CONTACT_RELATIONSHIPS = ["Client", "Bride", "Groom", "Partner 1", "Partner 2", "Planner", "Coordinator",
+  "Parent", "Father", "Mother", "Point of Contact", "Business Owner", "Manager", "Other"];
+const blankRentalContact = () => ({ first: "", last: "", email: "", phone: "", relationship: "Client" });
+const blankRentalCrew = () => ({ id: `crew-${Date.now()}`, staffId: null, name: "", phone: "", dropoff: false, pickup: false });
+const RENTAL_CREW_DUTY_MODE = (member) => {
+  if (member?.dropoff && member?.pickup) return "all";
+  if (member?.dropoff) return "dropoff";
+  if (member?.pickup) return "pickup";
+  return "";
+};
 const RENTAL_CREW_DUTY_LABEL = (member) => {
-  if (member.dropoff && member.pickup) return "Drop-off & pickup";
-  if (member.dropoff) return "Drop-off";
-  if (member.pickup) return "Pickup";
+  const mode = RENTAL_CREW_DUTY_MODE(member);
+  if (mode === "all") return "Drop-off & pickup";
+  if (mode === "dropoff") return "Drop-off";
+  if (mode === "pickup") return "Pickup";
   return "Unassigned";
+};
+const RENTAL_CREW_DUTY_PATCH = (mode) => {
+  if (mode === "all") return { dropoff: true, pickup: true };
+  if (mode === "dropoff") return { dropoff: true, pickup: false };
+  if (mode === "pickup") return { dropoff: false, pickup: true };
+  return { dropoff: false, pickup: false };
 };
 
 const RENTAL_WIZARD_STAGES = [
@@ -21042,11 +21366,11 @@ const RENTAL_WIZARD_STAGES = [
 ];
 
 const RENTAL_STAGE_HEADERS = {
-  Basics: { title: "Rental basics", subtitle: "Event name, pickup or drop-off, return timing, schedule, and logistics notes." },
+  Basics: { title: "Rental basics", subtitle: "Event name, pickup or drop-off, and schedule." },
   Venue: { title: "Venue", subtitle: "Look up a saved venue or add a new one with name and address." },
-  Contacts: { title: "Who's renting?", subtitle: "Look up an existing client or fill primary renter details." },
-  Team: { title: "Who's on logistics?", subtitle: "Assign who can drop off gear or who’s available for pickup." },
-  Gear: { title: "Gear on this rental", subtitle: "Pick equipment and quantities — daily rates come from each item’s equipment settings." },
+  Contacts: { title: "Who's the client?", subtitle: "Look up an existing contact for contracts and the client portal." },
+  Team: { title: "Who's on logistics?", subtitle: "Assign multiple people — e.g. one for drop-off, another for pickup, or both." },
+  Gear: { title: "Gear on this rental", subtitle: "Only items marked Available to rent in Equipment appear here." },
   Financial: { title: "Financial", subtitle: "Fees, discounts, full price, deposit, and total due." },
   Review: { title: "Review & save", subtitle: "Double-check everything before you save." },
 };
@@ -21081,7 +21405,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
           last: (initialData?.client || "").split(" ").slice(1).join(" ") || "",
           email: initialData?.email || "",
           phone: initialData?.phone || "",
-          relationship: "Renter",
+          relationship: "Client",
         }];
     return {
       eventName: initialData?.eventName || initialData?.name || "",
@@ -21125,6 +21449,10 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
     };
   });
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const rentableEquipment = useMemo(
+    () => (equipment || []).filter((item) => !!item.availableToRent),
+    [equipment],
+  );
   const applyReturnPickupOption = (option, startDate) => {
     const kind = rentalReturnPickupKind(option);
     setForm((f) => {
@@ -21163,6 +21491,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
   const fillVenue = (venue) => {
     if (!venue) {
       setForm((f) => ({ ...f, venueId: "", venueName: "", venueAddress: "", venueCity: "", venueState: "", venueZip: "", venueRoom: "" }));
+      setErrors((p) => ({ ...p, venueId: "", venueName: "" }));
       return;
     }
     setForm((f) => ({
@@ -21176,7 +21505,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
       venueRoom: venue.room || "",
       pickupLocation: f.pickupLocation || [venue.name, venue.address].filter(Boolean).join(" · "),
     }));
-    setErrors((p) => ({ ...p, venueId: "" }));
+    setErrors((p) => ({ ...p, venueId: "", venueName: "" }));
   };
 
   const fillClient = (client, contactIndex = 0) => {
@@ -21185,14 +21514,20 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
     const last = rest.join(" ");
     setForm((f) => {
       const contacts = [...(f.contacts || [])];
-      while (contacts.length <= contactIndex) contacts.push(blankRentalContact());
+      while (contacts.length <= contactIndex) {
+        contacts.push({
+          ...blankRentalContact(),
+          relationship: contactIndex === 0 ? "Client" : "Point of Contact",
+        });
+      }
       contacts[contactIndex] = {
         ...contacts[contactIndex],
         first,
         last,
         email: client.email || "",
         phone: client.phone || "",
-        relationship: contacts[contactIndex].relationship || (contactIndex === 0 ? "Renter" : "Assistant"),
+        relationship: contacts[contactIndex].relationship || (contactIndex === 0 ? "Client" : "Point of Contact"),
+        clientId: client.id,
       };
       const primary = contacts[0] || blankRentalContact();
       return {
@@ -21204,7 +21539,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
         phone: primary.phone || f.phone,
       };
     });
-    if (contactIndex === 0) setErrors((p) => ({ ...p, contactFirst: "", contactLast: "" }));
+    if (contactIndex === 0) setErrors((p) => ({ ...p, contactFirst: "", contactLast: "", contactEmail: "" }));
   };
 
   const patchContact = (idx, patch) => setForm((f) => {
@@ -21219,7 +21554,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
       phone: primary.phone || f.phone,
     };
   });
-  const addContact = () => setForm((f) => ({ ...f, contacts: [...(f.contacts || []), blankRentalContact()] }));
+  const addContact = () => setForm((f) => ({ ...f, contacts: [...(f.contacts || []), { ...blankRentalContact(), relationship: "Point of Contact" }] }));
   const removeContact = (idx) => setForm((f) => {
     const contacts = (f.contacts || []).filter((_, i) => i !== idx);
     return { ...f, contacts: contacts.length ? contacts : [blankRentalContact()] };
@@ -21237,7 +21572,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
       name: member.name || "",
       phone: member.phone || "",
       dropoff: false,
-      pickup: true,
+      pickup: false,
     });
     return { ...f, crew };
   });
@@ -21245,6 +21580,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
     ...f,
     crew: (f.crew || []).map((row) => (String(row.id) === String(crewId) ? { ...row, ...patch } : row)),
   }));
+  const setCrewDuty = (crewId, mode) => patchCrew(crewId, RENTAL_CREW_DUTY_PATCH(mode));
   const addCustomCrew = () => setForm((f) => ({ ...f, crew: [...(f.crew || []), blankRentalCrew()] }));
   const removeCrew = (crewId) => setForm((f) => ({ ...f, crew: (f.crew || []).filter((row) => String(row.id) !== String(crewId)) }));
   const defaultGearRate = (item) => {
@@ -21334,7 +21670,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
     switch (stageId) {
       case "Basics": return !!form.startDate && !!(form.eventName || "").trim();
       case "Venue": return !!form.venueId || !!form.venueName;
-      case "Contacts": return !!primaryName;
+      case "Contacts": return !!(primaryContact.first && primaryContact.last && primaryContact.email);
       case "Team": return (form.crew || []).some((m) => (m.name || "").trim() && (m.dropoff || m.pickup));
       case "Gear": return pickedItems.length > 0;
       case "Financial": return true;
@@ -21350,15 +21686,20 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
       const errs = {};
       if (!(form.eventName || "").trim()) errs.eventName = "Event name is required";
       if (!form.startDate) errs.startDate = "Pickup date is required";
-      if (rentalReturnPickupKind(form.returnPickupOption) === "scheduled_time" && !form.returnTime) {
-        errs.returnTime = "Set a return / pickup time";
-      }
+      if (Object.keys(errs).length) { setErrors(errs); return; }
+      setErrors({});
+    }
+    if (activeTab === "Venue") {
+      const errs = {};
+      if (!form.venueId && !(form.venueName || "").trim()) errs.venueId = "Look up a venue or enter a venue name";
       if (Object.keys(errs).length) { setErrors(errs); return; }
       setErrors({});
     }
     if (activeTab === "Contacts") {
       const errs = {};
-      if (!primaryContact.first && !primaryContact.last) errs.contactFirst = "Primary renter name is required";
+      if (!primaryContact.first) errs.contactFirst = "First name is required";
+      if (!primaryContact.last) errs.contactLast = "Last name is required";
+      if (!primaryContact.email) errs.contactEmail = "Email is required";
       if (Object.keys(errs).length) { setErrors(errs); return; }
       setErrors({});
     }
@@ -21373,15 +21714,16 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
     const errs = {};
     if (!(form.eventName || "").trim()) errs.eventName = "Event name is required";
     if (!form.startDate) errs.startDate = "Pickup date is required";
-    if (rentalReturnPickupKind(form.returnPickupOption) === "scheduled_time" && !form.returnTime) {
-      errs.returnTime = "Set a return / pickup time";
-    }
-    if (!primaryName) errs.contactFirst = "Primary renter name is required";
+    if (!form.venueId && !(form.venueName || "").trim()) errs.venueId = "Look up a venue or enter a venue name";
+    if (!primaryContact.first) errs.contactFirst = "First name is required";
+    if (!primaryContact.last) errs.contactLast = "Last name is required";
+    if (!primaryContact.email) errs.contactEmail = "Email is required";
     if (pickedItems.length === 0) errs.gear = "Select at least one gear item";
     if (Object.keys(errs).length) {
       setErrors(errs);
-      if (errs.eventName || errs.startDate || errs.returnTime) setActiveTab("Basics");
-      else if (errs.contactFirst) setActiveTab("Contacts");
+      if (errs.eventName || errs.startDate) setActiveTab("Basics");
+      else if (errs.venueId || errs.venueName) setActiveTab("Venue");
+      else if (errs.contactFirst || errs.contactLast || errs.contactEmail) setActiveTab("Contacts");
       else if (errs.gear) setActiveTab("Gear");
       return;
     }
@@ -21509,10 +21851,6 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
             {activeTab === "Basics" && (() => {
               const isDropoff = form.fulfillmentType === "dropoff";
               const outLabel = isDropoff ? "Drop-off" : "Pickup";
-              const pickupOpts = form.returnPickupOption && !returnPickupOptions.includes(form.returnPickupOption)
-                ? [...returnPickupOptions, form.returnPickupOption]
-                : returnPickupOptions;
-              const returnKind = rentalReturnPickupKind(form.returnPickupOption);
               return (
               <div>
                 <div style={{ marginBottom: 16 }}>
@@ -21529,34 +21867,14 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
                   {reqLabel("Rental type", true)}
                   <select
                     value={form.fulfillmentType}
-                    onChange={(e) => {
-                      const next = e.target.value === "dropoff" ? "dropoff" : "pickup";
-                      setForm((f) => ({
-                        ...f,
-                        fulfillmentType: next,
-                        deliveryNeeded: next === "dropoff" ? true : f.deliveryNeeded,
-                      }));
-                    }}
+                    onChange={(e) => set("fulfillmentType", e.target.value === "dropoff" ? "dropoff" : "pickup")}
                     style={iStyle}
                   >
                     <option value="pickup">Pickup — client picks up gear</option>
                     <option value="dropoff">Drop-off — you deliver gear</option>
                   </select>
                 </div>
-                <div style={{ marginBottom: 16 }}>
-                  <label style={lStyle}>When is gear picked up / returned?</label>
-                  <select
-                    value={form.returnPickupOption || defaultReturnPickup}
-                    onChange={(e) => applyReturnPickupOption(e.target.value)}
-                    style={iStyle}
-                  >
-                    {pickupOpts.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-                  </select>
-                  <div style={{ fontSize: 11, color: C.muted, marginTop: 5 }}>
-                    Manage options & default in Settings → Lists & Defaults → Rental Return Pickup.
-                  </div>
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
                   <div>
                     {reqLabel(`${outLabel} date`, true)}
                     <input
@@ -21565,13 +21883,11 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
                       onChange={(e) => {
                         const nextStart = e.target.value;
                         setErrors((p) => ({ ...p, startDate: "" }));
-                        setForm((f) => {
-                          const kind = rentalReturnPickupKind(f.returnPickupOption);
-                          let endDate = f.endDate;
-                          if (kind === "next_day" && nextStart) endDate = addDaysYmd(nextStart, 1);
-                          else if (kind === "after_event" && nextStart && (!f.endDate || f.endDate === f.startDate)) endDate = nextStart;
-                          return { ...f, startDate: nextStart, endDate };
-                        });
+                        setForm((f) => ({
+                          ...f,
+                          startDate: nextStart,
+                          endDate: f.endDate || nextStart,
+                        }));
                       }}
                       style={{ ...iStyle, borderColor: errors.startDate ? C.red : C.border }}
                     />
@@ -21582,52 +21898,12 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
                     <input type="time" value={form.pickupTime} onChange={(e) => set("pickupTime", e.target.value)} style={iStyle} />
                   </div>
                   <div>
-                    <label style={lStyle}>Return date{returnKind === "next_day" ? " (next day)" : ""}</label>
+                    <label style={lStyle}>Return date</label>
                     <input type="date" value={form.endDate} onChange={(e) => set("endDate", e.target.value)} style={iStyle} />
                   </div>
                   <div>
-                    {reqLabel("Return time", returnKind === "scheduled_time")}
-                    <input
-                      type="time"
-                      value={form.returnTime}
-                      onChange={(e) => { set("returnTime", e.target.value); setErrors((p) => ({ ...p, returnTime: "" })); }}
-                      style={{ ...iStyle, borderColor: returnKind === "scheduled_time" && errors.returnTime ? C.red : C.border }}
-                    />
-                    {returnKind === "scheduled_time" && errors.returnTime && (
-                      <div style={{ fontSize: 11, color: C.red, marginTop: 3 }}>{errors.returnTime}</div>
-                    )}
-                    {returnKind === "scheduled_time" && !errors.returnTime && (
-                      <div style={{ fontSize: 11, color: C.muted, marginTop: 3 }}>Set the specific pickup time for this rental.</div>
-                    )}
-                  </div>
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
-                  <div>
-                    <label style={lStyle}>{outLabel} location note</label>
-                    <input value={form.pickupLocation} onChange={(e) => set("pickupLocation", e.target.value)} placeholder={isDropoff ? "Loading dock, meet at lobby…" : "Dock, loading door, meet at lobby…"} style={iStyle} />
-                  </div>
-                  <div>
-                    <label style={lStyle}>Return location note</label>
-                    <input value={form.returnLocation} onChange={(e) => set("returnLocation", e.target.value)} placeholder="Same as out, or different drop-off" style={iStyle} />
-                  </div>
-                </div>
-                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 700, color: C.text, marginBottom: 12, cursor: "pointer" }}>
-                  <input type="checkbox" checked={form.deliveryNeeded} onChange={(e) => set("deliveryNeeded", e.target.checked)} style={{ accentColor: C.accent }} /> Delivery needed
-                </label>
-                {form.deliveryNeeded && (
-                  <div style={{ marginBottom: 16 }}>
-                    <label style={lStyle}>Delivery notes</label>
-                    <input value={form.deliveryNotes} onChange={(e) => set("deliveryNotes", e.target.value)} placeholder="Stairs, dock, contact on site…" style={iStyle} />
-                  </div>
-                )}
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-                  <div>
-                    <label style={lStyle}>Condition out</label>
-                    <textarea value={form.conditionNotes} onChange={(e) => set("conditionNotes", e.target.value)} placeholder="Scratches, case contents, serial notes…" rows={2} style={{ ...iStyle, resize: "vertical" }} />
-                  </div>
-                  <div>
-                    <label style={lStyle}>Condition on return</label>
-                    <textarea value={form.returnConditionNotes} onChange={(e) => set("returnConditionNotes", e.target.value)} placeholder="Fill after the gear comes back" rows={2} style={{ ...iStyle, resize: "vertical" }} />
+                    <label style={lStyle}>Return time</label>
+                    <input type="time" value={form.returnTime} onChange={(e) => set("returnTime", e.target.value)} style={iStyle} />
                   </div>
                 </div>
               </div>
@@ -21646,7 +21922,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
                     if (!("venueId" in patch) && f.venueId) next.venueId = "";
                     return next;
                   });
-                  if ("venueName" in patch || "venueId" in patch) setErrors((p) => ({ ...p, venueId: "" }));
+                  if ("venueName" in patch || "venueId" in patch) setErrors((p) => ({ ...p, venueId: "", venueName: "" }));
                 }}
                 fillVenue={fillVenue}
                 venueLookupItems={venueLookupItems}
@@ -21654,14 +21930,20 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
                 labelStyle={lStyle}
                 reqLabel={reqLabel}
                 errors={errors}
-                required={false}
+                required
               />
             )}
 
             {activeTab === "Contacts" && (
               <div>
-                <div style={{ fontSize: 12, color: C.muted, marginBottom: 16 }}>Look up an existing client or fill in the primary renter.</div>
-                {(clients || []).length > 0 && (
+                <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>Contacts</div>
+                <div style={{ fontSize: 12, color: C.muted, marginBottom: 16 }}>Look up an existing client to fill contact details.</div>
+
+                {(clients || []).length === 0 ? (
+                  <div style={{ background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 10, padding: "16px 14px", fontSize: 13, color: C.muted, marginBottom: 16 }}>
+                    No clients yet — add them under Clients first.
+                  </div>
+                ) : (
                   <div style={{ marginBottom: 16 }}>
                     <label style={lStyle}>Look up contact</label>
                     <EntityLookup
@@ -21678,46 +21960,56 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
                     />
                   </div>
                 )}
+
                 {(form.contacts || []).map((contact, i) => {
-                  if (!(contact.first || contact.last || contact.email || contact.phone) && i > 0) return null;
+                  if (!(contact.first || contact.last || contact.email || contact.phone)) return null;
                   return (
                     <div key={i} style={{ background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 12, padding: 16, marginBottom: 14 }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-                        <div style={{ fontWeight: 700, fontSize: 13, color: i === 0 ? C.accent : C.text }}>{i === 0 ? "Primary Renter" : `Contact ${i + 1}`}</div>
+                        <div style={{ fontWeight: 700, fontSize: 13, color: i === 0 ? C.accent : C.text }}>{i === 0 ? "Primary Contact" : `Contact ${i + 1}`}</div>
                         {i > 0 && <button type="button" onClick={() => removeContact(i)} style={{ background: "none", border: "none", color: C.red, cursor: "pointer", fontSize: 13, fontFamily: BRAND_FONT }}>Remove</button>}
                       </div>
                       <div style={{ marginBottom: 12 }}>
                         <label style={lStyle}>Relationship</label>
-                        <select value={contact.relationship || "Renter"} onChange={(e) => patchContact(i, { relationship: e.target.value })} style={iStyle}>
-                          {["Renter", "Client", "On-site", "Billing", "Assistant", "Other"].map((r) => <option key={r}>{r}</option>)}
+                        <select value={contact.relationship || "Client"} onChange={(e) => patchContact(i, { relationship: e.target.value })} style={iStyle}>
+                          {RENTAL_CONTACT_RELATIONSHIPS.map((r) => <option key={r}>{r}</option>)}
                         </select>
                       </div>
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                        <div>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+                        <div style={{ marginBottom: 0 }}>
                           {reqLabel("First Name", i === 0)}
                           <input value={contact.first} onChange={(e) => { patchContact(i, { first: e.target.value }); if (i === 0) setErrors((p) => ({ ...p, contactFirst: "" })); }} style={{ ...iStyle, borderColor: i === 0 && errors.contactFirst ? C.red : C.border }} placeholder="Sarah" />
                           {i === 0 && errors.contactFirst && <div style={{ fontSize: 11, color: C.red, marginTop: 3 }}>{errors.contactFirst}</div>}
                         </div>
-                        <div>
-                          <label style={lStyle}>Last Name</label>
-                          <input value={contact.last} onChange={(e) => patchContact(i, { last: e.target.value })} style={iStyle} placeholder="Johnson" />
+                        <div style={{ marginBottom: 0 }}>
+                          {reqLabel("Last Name", i === 0)}
+                          <input value={contact.last} onChange={(e) => { patchContact(i, { last: e.target.value }); if (i === 0) setErrors((p) => ({ ...p, contactLast: "" })); }} style={{ ...iStyle, borderColor: i === 0 && errors.contactLast ? C.red : C.border }} placeholder="Johnson" />
+                          {i === 0 && errors.contactLast && <div style={{ fontSize: 11, color: C.red, marginTop: 3 }}>{errors.contactLast}</div>}
                         </div>
-                        <div>
-                          <label style={lStyle}>Email</label>
-                          <input value={contact.email} onChange={(e) => patchContact(i, { email: e.target.value })} type="email" style={iStyle} placeholder="email@example.com" />
-                        </div>
-                        <div>
-                          <label style={lStyle}>Phone</label>
-                          <input value={contact.phone} onChange={(e) => patchContact(i, { phone: e.target.value })} style={iStyle} placeholder="(555) 000-0000" />
+                      </div>
+                      <div style={{ marginTop: 12 }}>
+                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+                          <div>
+                            {reqLabel("Email", i === 0)}
+                            <input value={contact.email} onChange={(e) => { patchContact(i, { email: e.target.value }); if (i === 0) setErrors((p) => ({ ...p, contactEmail: "" })); }} style={{ ...iStyle, borderColor: i === 0 && errors.contactEmail ? C.red : C.border }} type="email" placeholder="email@example.com" />
+                            {i === 0 && errors.contactEmail && <div style={{ fontSize: 11, color: C.red, marginTop: 3 }}>{errors.contactEmail}</div>}
+                          </div>
+                          <div>
+                            <label style={lStyle}>Phone <span style={{ color: C.muted, fontWeight: 400 }}>(optional)</span></label>
+                            <input value={contact.phone} onChange={(e) => patchContact(i, { phone: e.target.value })} style={iStyle} placeholder="(555) 000-0000" />
+                          </div>
                         </div>
                       </div>
                     </div>
                   );
                 })}
-                {(primaryName || primaryContact.email) && (
+                {(form.contacts?.[0]?.first || form.contacts?.[0]?.email) && (
                   <button type="button" onClick={addContact} style={{ width: "100%", background: "none", border: `2px dashed ${C.border}`, borderRadius: 10, padding: "12px 0", color: C.muted, cursor: "pointer", fontSize: 13, fontFamily: BRAND_FONT }}>
                     + Add Another Contact
                   </button>
+                )}
+                {errors.contactFirst && !(form.contacts?.[0]?.first) && (
+                  <div style={{ fontSize: 11, color: C.red, marginTop: 8 }}>Look up a primary contact to continue</div>
                 )}
               </div>
             )}
@@ -21725,7 +22017,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
             {activeTab === "Team" && (
               <div>
                 <div style={{ fontSize: 12, color: C.muted, marginBottom: 16, lineHeight: 1.45 }}>
-                  Mark who can drop gear off and who’s available when the renter picks up. Pick from your staff list or add someone else.
+                  Assign as many people as you need. Example: one person on <strong style={{ color: C.text }}>Drop-off</strong>, another on <strong style={{ color: C.text }}>Pickup</strong>, or tap <strong style={{ color: C.text }}>All</strong> for both.
                 </div>
 
                 {(staffList || []).length > 0 && (
@@ -21734,6 +22026,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
                     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                       {(staffList || []).map((member) => {
                         const onCrew = (form.crew || []).find((row) => String(row.staffId) === String(member.id));
+                        const activeMode = onCrew ? RENTAL_CREW_DUTY_MODE(onCrew) : "";
                         return (
                           <div
                             key={member.id}
@@ -21764,21 +22057,22 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
                             {onCrew && (
                               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", paddingLeft: 34 }}>
                                 {[
-                                  { key: "dropoff", label: "Drop-off" },
-                                  { key: "pickup", label: "Pickup" },
+                                  { mode: "dropoff", label: "Drop-off" },
+                                  { mode: "pickup", label: "Pickup" },
+                                  { mode: "all", label: "All" },
                                 ].map((duty) => {
-                                  const active = !!onCrew[duty.key];
+                                  const active = activeMode === duty.mode;
                                   return (
                                     <button
-                                      key={duty.key}
+                                      key={duty.mode}
                                       type="button"
-                                      onClick={() => patchCrew(onCrew.id, { [duty.key]: !active })}
+                                      onClick={() => setCrewDuty(onCrew.id, active ? "" : duty.mode)}
                                       style={{
-                                        borderRadius: 999, padding: "6px 12px", fontSize: 12, fontWeight: 800,
-                                        cursor: "pointer", fontFamily: BRAND_FONT,
+                                        borderRadius: 999, padding: "7px 14px", fontSize: 12, fontWeight: 800,
+                                        cursor: "pointer", fontFamily: BRAND_FONT, minHeight: 34,
                                         border: `1.5px solid ${active ? C.accent : C.border}`,
-                                        background: active ? C.accent + "18" : C.surface,
-                                        color: active ? C.accent : C.muted,
+                                        background: active ? C.accent : C.surface,
+                                        color: active ? "#fff" : C.muted,
                                       }}
                                     >{duty.label}</button>
                                   );
@@ -21801,61 +22095,65 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
                   <div style={{ background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 12, padding: "18px 14px", fontSize: 13, color: C.muted }}>
                     {(staffList || []).length === 0
                       ? "No staff yet — add people under Staff, or use + Add person for this rental."
-                      : "Select staff above, or add someone who’s covering drop-off or pickup."}
+                      : "Select staff above, then choose Drop-off, Pickup, or All for each person."}
                   </div>
                 ) : (
                   <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                    {(form.crew || []).map((member) => (
-                      <div key={member.id} style={{ background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 12, padding: 14 }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-                          <div style={{ fontWeight: 700, fontSize: 12, color: C.accent }}>{RENTAL_CREW_DUTY_LABEL(member)}</div>
-                          <button type="button" onClick={() => removeCrew(member.id)} style={{ background: "none", border: "none", color: C.red, cursor: "pointer", fontSize: 12, fontWeight: 700, fontFamily: BRAND_FONT }}>Remove</button>
-                        </div>
-                        <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: 10, marginBottom: 10 }}>
-                          <div>
-                            <label style={lStyle}>Name</label>
-                            <input
-                              value={member.name}
-                              onChange={(e) => patchCrew(member.id, { name: e.target.value })}
-                              placeholder="Name"
-                              style={iStyle}
-                              disabled={!!member.staffId}
-                            />
+                    {(form.crew || []).map((member) => {
+                      const activeMode = RENTAL_CREW_DUTY_MODE(member);
+                      return (
+                        <div key={member.id} style={{ background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 12, padding: 14 }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+                            <div style={{ fontWeight: 700, fontSize: 12, color: C.accent }}>{RENTAL_CREW_DUTY_LABEL(member)}</div>
+                            <button type="button" onClick={() => removeCrew(member.id)} style={{ background: "none", border: "none", color: C.red, cursor: "pointer", fontSize: 12, fontWeight: 700, fontFamily: BRAND_FONT }}>Remove</button>
                           </div>
-                          <div>
-                            <label style={lStyle}>Phone</label>
-                            <input
-                              value={member.phone}
-                              onChange={(e) => patchCrew(member.id, { phone: e.target.value })}
-                              placeholder="(555) 000-0000"
-                              style={iStyle}
-                            />
+                          <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: 10, marginBottom: 10 }}>
+                            <div>
+                              <label style={lStyle}>Name</label>
+                              <input
+                                value={member.name}
+                                onChange={(e) => patchCrew(member.id, { name: e.target.value })}
+                                placeholder="Name"
+                                style={iStyle}
+                                disabled={!!member.staffId}
+                              />
+                            </div>
+                            <div>
+                              <label style={lStyle}>Phone</label>
+                              <input
+                                value={member.phone}
+                                onChange={(e) => patchCrew(member.id, { phone: e.target.value })}
+                                placeholder="(555) 000-0000"
+                                style={iStyle}
+                              />
+                            </div>
+                          </div>
+                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                            {[
+                              { mode: "dropoff", label: "Drop-off" },
+                              { mode: "pickup", label: "Pickup" },
+                              { mode: "all", label: "All" },
+                            ].map((duty) => {
+                              const active = activeMode === duty.mode;
+                              return (
+                                <button
+                                  key={duty.mode}
+                                  type="button"
+                                  onClick={() => setCrewDuty(member.id, active ? "" : duty.mode)}
+                                  style={{
+                                    borderRadius: 999, padding: "7px 14px", fontSize: 12, fontWeight: 800,
+                                    cursor: "pointer", fontFamily: BRAND_FONT, minHeight: 34,
+                                    border: `1.5px solid ${active ? C.accent : C.border}`,
+                                    background: active ? C.accent : C.surface,
+                                    color: active ? "#fff" : C.muted,
+                                  }}
+                                >{duty.label}</button>
+                              );
+                            })}
                           </div>
                         </div>
-                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                          {[
-                            { key: "dropoff", label: "Drop-off" },
-                            { key: "pickup", label: "Pickup" },
-                          ].map((duty) => {
-                            const active = !!member[duty.key];
-                            return (
-                              <button
-                                key={duty.key}
-                                type="button"
-                                onClick={() => patchCrew(member.id, { [duty.key]: !active })}
-                                style={{
-                                  borderRadius: 999, padding: "6px 12px", fontSize: 12, fontWeight: 800,
-                                  cursor: "pointer", fontFamily: BRAND_FONT,
-                                  border: `1.5px solid ${active ? C.accent : C.border}`,
-                                  background: active ? C.accent + "18" : C.surface,
-                                  color: active ? C.accent : C.muted,
-                                }}
-                              >{duty.label}</button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -21865,11 +22163,12 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
               <div>
                 {errors.gear && <div style={{ fontSize: 12, color: C.red, marginBottom: 10 }}>{errors.gear}</div>}
                 <div style={{ fontSize: 12, color: C.muted, marginBottom: 12, lineHeight: 1.45 }}>
-                  Rates pull from each item’s daily rental rate in Equipment. Override only when this rental needs a different price.
+                  Showing equipment marked Available to rent. Rates pull from each item’s daily rental rate — override only when this rental needs a different price.
                 </div>
                 <div style={{ border: `1px solid ${C.border}`, borderRadius: 12, maxHeight: 400, overflow: "auto" }}>
                   {(equipment || []).length === 0 && <div style={{ padding: 20, color: C.muted, fontSize: 13, textAlign: "center" }}>Add equipment first, then attach it to a rental.</div>}
-                  {groupEquipmentByCategory(equipment).map((group) => (
+                  {(equipment || []).length > 0 && rentableEquipment.length === 0 && <div style={{ padding: 20, color: C.muted, fontSize: 13, textAlign: "center" }}>No rentable gear yet. Open Equipment and turn on Rent / Available to rent for the items you want here.</div>}
+                  {groupEquipmentByCategory(rentableEquipment).map((group) => (
                     <div key={group.category}>
                       <div style={{ padding: "8px 14px", background: C.surfaceAlt, fontSize: 11, fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: C.muted, borderBottom: `1px solid ${C.border}`, position: "sticky", top: 0 }}>{group.category}</div>
                       {group.items.map((item) => {
@@ -22207,7 +22506,6 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
                     {[
                       ["Event", form.eventName || "-"],
                       ["Type", form.fulfillmentType === "dropoff" ? "Drop-off rental" : "Pickup rental"],
-                      ["Return pickup", form.returnPickupOption || "-"],
                       ["Renter", primaryName || "-"],
                       [form.fulfillmentType === "dropoff" ? "Drop-off" : "Pickup", form.startDate ? `${form.startDate}${form.pickupTime ? ` · ${form.pickupTime}` : ""}` : "-"],
                       ["Return", (form.endDate || form.startDate) ? `${form.endDate || form.startDate}${form.returnTime ? ` · ${form.returnTime}` : ""}` : "-"],
@@ -22223,7 +22521,6 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
                       ...(discountTotal > 0 ? [["Discounts", `−$${discountTotal.toLocaleString()}`]] : []),
                       ["Total due", `$${rentalSubtotal.toLocaleString()}`],
                       ["Deposit", depositNum ? `$${depositNum.toLocaleString()}` : "-"],
-                      ["Delivery", form.deliveryNeeded ? "Yes" : "No"],
                     ].map(([k, v]) => (
                       <div key={k} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: `1px solid ${C.border}` }}>
                         <span style={{ color: C.muted }}>{k}</span>
@@ -22266,9 +22563,110 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
 };
 
 const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContract, onDelete, onMarkReturned, setSection }) => {
-  const { invoices, contracts, invoiceTemplates, equipment, setRentals } = useApp();
+  const {
+    invoices, contracts, invoiceTemplates, equipment, setRentals,
+    customQuestionnaires, questionnaireInstances, setQuestionnaireInstances,
+    rentalQuestionnaireTokens, setRentalQuestionnaireTokens,
+  } = useApp();
+  const { profile } = useProfile();
   const [tab, setTab] = useState("Overview");
   const [packLeg, setPackLeg] = useState(null);
+  const [rentalQLinkCopied, setRentalQLinkCopied] = useState(false);
+  const allRentalQTemplates = ensureLedPosterQuestionnaireTemplate(
+    (customQuestionnaires && customQuestionnaires.length > 0) ? customQuestionnaires : DEFAULT_Q_TEMPLATES
+  );
+  const rentalQInstance = findRentalQuestionnaireInstance(questionnaireInstances, rental.id);
+  const rentalQTemplateId = rentalQInstance?.templateId
+    || rental.questionnaireTemplateId
+    || LED_POSTER_Q_TEMPLATE_ID;
+  const rentalQTpl = allRentalQTemplates.find((t) => String(t.id) === String(rentalQTemplateId))
+    || allRentalQTemplates.find((t) => String(t.id) === LED_POSTER_Q_TEMPLATE_ID)
+    || allRentalQTemplates[0];
+  const rentalQBlueprint = collectQuestionnaireBlueprint(rentalQTpl, rentalQInstance);
+  const rentalQShareUrl = peekRentalQuestionnaireShareUrl(profile, rental.id, rentalQuestionnaireTokens) || "";
+
+  const ensureRentalQuestionnaireInstance = (templateId = rentalQTemplateId) => {
+    const tpl = allRentalQTemplates.find((t) => String(t.id) === String(templateId)) || rentalQTpl;
+    const snap = snapshotQTemplate(tpl);
+    const existing = findRentalQuestionnaireInstance(questionnaireInstances, rental.id);
+    if (existing) {
+      const patched = {
+        ...existing,
+        kind: "rental",
+        rentalId: rental.id,
+        templateId: templateId || existing.templateId || tpl?.id,
+        questions: existing.questions?.length ? existing.questions : snap.questions,
+        sections: existing.sections?.length ? existing.sections : snap.sections,
+      };
+      if (patched.templateId !== existing.templateId || !existing.questions?.length) {
+        setQuestionnaireInstances((prev) => (prev || []).map((q) =>
+          String(q.id) === String(existing.id) ? patched : q
+        ));
+      }
+      return patched;
+    }
+    const instance = {
+      id: `rq_${Date.now()}`,
+      kind: "rental",
+      rentalId: rental.id,
+      shareToken: makeQuestionnaireShareToken(),
+      name: `${rental.eventName || rental.name || rental.client || "Rental"} LED Poster form`,
+      client: rental.client || "",
+      clientEmail: rental.email || "",
+      templateId: templateId || tpl?.id || LED_POSTER_Q_TEMPLATE_ID,
+      status: "Draft",
+      answers: {},
+      ...snap,
+      createdAt: new Date().toISOString(),
+      sentAt: null,
+      submittedAt: null,
+    };
+    setQuestionnaireInstances((prev) => [instance, ...(prev || [])]);
+    setRentals((prev) => (prev || []).map((r) =>
+      String(r.id) === String(rental.id) ? { ...r, questionnaireTemplateId: instance.templateId } : r
+    ));
+    return instance;
+  };
+
+  const assignRentalQTemplate = (templateId) => {
+    const tpl = allRentalQTemplates.find((t) => String(t.id) === String(templateId));
+    const snap = snapshotQTemplate(tpl);
+    setRentals((prev) => (prev || []).map((r) =>
+      String(r.id) === String(rental.id) ? { ...r, questionnaireTemplateId: templateId } : r
+    ));
+    const existing = findRentalQuestionnaireInstance(questionnaireInstances, rental.id);
+    if (existing) {
+      setQuestionnaireInstances((prev) => (prev || []).map((q) =>
+        String(q.id) === String(existing.id)
+          ? { ...q, kind: "rental", rentalId: rental.id, templateId, ...snap, answers: {} , status: "Draft", submittedAt: null }
+          : q
+      ));
+    } else {
+      ensureRentalQuestionnaireInstance(templateId);
+    }
+  };
+
+  const copyRentalQLink = () => {
+    ensureRentalQuestionnaireInstance();
+    const url = getRentalQuestionnaireShareUrl(profile, rental.id, rentalQuestionnaireTokens, setRentalQuestionnaireTokens);
+    if (!url) return;
+    navigator.clipboard?.writeText(url).then(() => {
+      setRentalQLinkCopied(true);
+      setTimeout(() => setRentalQLinkCopied(false), 2000);
+    }).catch(() => {});
+  };
+
+  const emailRentalQLink = () => {
+    ensureRentalQuestionnaireInstance();
+    const url = getRentalQuestionnaireShareUrl(profile, rental.id, rentalQuestionnaireTokens, setRentalQuestionnaireTokens);
+    if (!url) return;
+    const to = encodeURIComponent(rental.email || "");
+    const subject = encodeURIComponent(`LED Poster form — ${rental.eventName || rental.name || "your rental"}`);
+    const body = encodeURIComponent(
+      `Hi${rental.client ? ` ${rental.client}` : ""},\n\nPlease fill out this LED Poster form so we have your artwork and content ready:\n\n${url}\n\nThanks!`
+    );
+    window.location.href = `mailto:${to}?subject=${subject}&body=${body}`;
+  };
   const invoiceList = (invoiceTemplates != null && invoiceTemplates.length > 0) ? invoiceTemplates : DEFAULT_INVOICE_TEMPLATES;
   const template = invoiceList.find((t) => t.id === rental.invoiceTemplateId) || invoiceList[0];
   const money = rentalMoney(rental, template);
@@ -22464,6 +22862,68 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
                 <EDQuickAction icon="📝" label={rental.contractId ? "Resend contract" : "Send contract"} onClick={() => onSendContract(rental)} color={C.purple} />
                 {setSection && <EDQuickAction icon="📅" label="Open calendar" onClick={() => setSection("availability")} color={RENTAL_CAL_COLOR} />}
                 <EDQuickAction icon="✏️" label="Edit rental info" onClick={() => onEdit(rental)} color={C.muted} />
+              </EDCard>
+              <EDCard title="LED Poster form">
+                <div style={{ fontSize: 12, color: C.muted, marginBottom: 12, lineHeight: 1.45 }}>
+                  Rental questionnaire link — artwork & content intake only (not the event client portal).
+                </div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 6 }}>Template</div>
+                <select
+                  value={rentalQTemplateId || ""}
+                  onChange={(e) => assignRentalQTemplate(e.target.value)}
+                  style={{ width: "100%", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 8, padding: "9px 12px", fontSize: 13, color: C.text, fontFamily: "inherit", outline: "none", marginBottom: 12 }}
+                >
+                  {allRentalQTemplates.map((t) => (
+                    <option key={t.id} value={t.id}>{t.name || "Untitled"}</option>
+                  ))}
+                </select>
+                <EDDetailRow label="Status" value={rentalQInstance?.status || "Not attached"} color={rentalQInstance?.status === "Completed" ? C.green : C.muted} />
+                <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.05em", margin: "12px 0 6px" }}>Rental questionnaire link</div>
+                <input
+                  readOnly
+                  value={rentalQShareUrl || "Copy link to generate"}
+                  onClick={(e) => e.target.select?.()}
+                  style={{ width: "100%", boxSizing: "border-box", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 8, padding: "9px 12px", fontSize: 11, color: C.text, fontFamily: "inherit", outline: "none", marginBottom: 10 }}
+                />
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+                  <Btn size="sm" onClick={copyRentalQLink}>{rentalQLinkCopied ? "Copied!" : "Copy client link"}</Btn>
+                  <Btn size="sm" variant="ghost" onClick={emailRentalQLink}>Email link</Btn>
+                  <Btn size="sm" variant="ghost" onClick={() => { ensureRentalQuestionnaireInstance(); const url = getRentalQuestionnaireShareUrl(profile, rental.id, rentalQuestionnaireTokens, setRentalQuestionnaireTokens); if (url) window.open(url, "_blank", "noopener,noreferrer"); }}>Open form</Btn>
+                </div>
+                {rentalQInstance && (rentalQBlueprint.questions || []).length > 0 && (
+                  <div style={{ marginTop: 14, borderTop: `1px solid ${C.border}`, paddingTop: 12 }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 10 }}>Submitted answers</div>
+                    {(rentalQBlueprint.questions || []).map((q) => {
+                      const raw = rentalQInstance.answers?.[q.id]?.answer;
+                      const type = normalizeQTypeForFill(q?.type);
+                      if (type === "photo") {
+                        const photos = parsePhotoAnswer(raw);
+                        return (
+                          <div key={q.id} style={{ marginBottom: 12 }}>
+                            <div style={{ fontSize: 12, fontWeight: 700, color: C.muted, marginBottom: 6 }}>{q.q}</div>
+                            {photos.length === 0 ? (
+                              <div style={{ fontSize: 13, color: C.mutedLight }}>—</div>
+                            ) : (
+                              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                                {photos.map((src, i) => (
+                                  <a key={i} href={src} target="_blank" rel="noopener noreferrer" style={{ display: "block", width: 64, height: 64, borderRadius: 8, overflow: "hidden", border: `1px solid ${C.border}` }}>
+                                    <img src={src} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                                  </a>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      }
+                      return (
+                        <div key={q.id} style={{ marginBottom: 10 }}>
+                          <div style={{ fontSize: 12, fontWeight: 700, color: C.muted, marginBottom: 4 }}>{q.q}</div>
+                          <div style={{ fontSize: 13, color: C.text, whiteSpace: "pre-wrap", lineHeight: 1.45 }}>{String(raw || "").trim() || "—"}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </EDCard>
             </div>
           </div>
@@ -22951,7 +23411,7 @@ const Equipment = () => {
       {item.name}
     </button>
   );
-  const GEAR_COL = { name: "28%", location: "16%", qty: "8%", cost: "12%", condition: "14%", actions: "22%" };
+  const GEAR_COL = { name: "24%", location: "14%", qty: "7%", cost: "11%", rent: "10%", condition: "12%", actions: "22%" };
 
   const today = new Date();
   const repairCount = equipment.filter(e => e.condition === "Needs Repair").length;
@@ -23090,12 +23550,13 @@ const Equipment = () => {
                   <col style={{ width: GEAR_COL.location }} />
                   <col style={{ width: GEAR_COL.qty }} />
                   <col style={{ width: GEAR_COL.cost }} />
+                  <col style={{ width: GEAR_COL.rent }} />
                   <col style={{ width: GEAR_COL.condition }} />
                   <col style={{ width: GEAR_COL.actions }} />
                 </colgroup>
                 <thead>
                   <tr>
-                    {["Name", "Location", "Qty", "Cost each", "Condition", "Actions"].map(h => (
+                    {["Name", "Location", "Qty", "Cost each", "Rent", "Condition", "Actions"].map(h => (
                       <th key={h} style={{ padding: "8px 16px", textAlign: "left", color: C.muted, fontWeight: 600, fontSize: 11, textTransform: "uppercase" }}>{h}</th>
                     ))}
                   </tr>
@@ -23107,6 +23568,25 @@ const Equipment = () => {
                       <td style={{ padding: "12px 16px", color: C.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={item.location || ""}>{item.location || "—"}</td>
                       <td style={{ padding: "12px 16px", color: C.mutedLight }}>{item.quantity || 1}</td>
                       <td style={{ padding: "12px 16px", color: C.text, fontWeight: 700 }}>${(Number(item.costPerItem || item.value) || 0).toLocaleString()}</td>
+                      <td style={{ padding: "12px 16px" }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = !item.availableToRent;
+                            setEquipment((prev) => prev.map((e) => e.id === item.id ? { ...e, availableToRent: next } : e));
+                            setToast(next ? `${item.name} available to rent` : `${item.name} removed from rental gear`);
+                          }}
+                          style={{
+                            borderRadius: 999, padding: "5px 10px", fontSize: 11, fontWeight: 800, cursor: "pointer", fontFamily: BRAND_FONT,
+                            border: `1.5px solid ${item.availableToRent ? C.accent : C.border}`,
+                            background: item.availableToRent ? C.accent : C.surfaceAlt,
+                            color: item.availableToRent ? "#fff" : C.muted,
+                          }}
+                          title={item.availableToRent ? "Remove from rental gear options" : "Show in New Rental → Gear"}
+                        >
+                          {item.availableToRent ? "Renting" : "Off"}
+                        </button>
+                      </td>
                       <td style={{ padding: "12px 16px" }}><span style={{ fontSize: 12, color: condColor[item.condition] || C.muted, fontWeight: 700 }}>{item.condition || "Unknown"}</span></td>
                       <td style={{ padding: "12px 16px" }}>
                         <div style={{ display: "flex", gap: 6, flexWrap: "nowrap" }}>
@@ -27584,7 +28064,7 @@ const StandaloneClientPortal = ({ eventId, token, djHandle, embedded = false, in
     savePortalData("requests", next);
   };
   const setQuestionnaireInstances = (updater) => {
-    const current = (portalData?.questionnaireInstances || []).filter(q => String(q.eventId) === String(eventId));
+    const current = (portalData?.questionnaireInstances || []).filter(q => !isRentalQuestionnaireInstance(q) && String(q.eventId) === String(eventId));
     const next = typeof updater === "function" ? updater(current) : updater;
     savePortalData("questionnaireInstances", next);
   };
@@ -27604,7 +28084,7 @@ const StandaloneClientPortal = ({ eventId, token, djHandle, embedded = false, in
   // Linked data — strict event isolation
   const evContracts = contracts || [];
   const evInvoices = invoices || [];
-  const evQs = (questionnaireInstances || []).filter(q => String(q.eventId) === String(eventId));
+  const evQs = (questionnaireInstances || []).filter(q => !isRentalQuestionnaireInstance(q) && String(q.eventId) === String(eventId));
   const evTimeline = (timelines || {})[eventId] || (timelines || {})[String(eventId)] || (timelines || {})[Number(eventId)] || [];
   const evRequests = (requests || []).filter(r => String(r.eventId) === String(eventId));
 
@@ -27624,7 +28104,7 @@ const StandaloneClientPortal = ({ eventId, token, djHandle, embedded = false, in
 
   React.useEffect(() => {
     if (!portalData || portalError || !ev || !qQuestions.length) return;
-    const existing = (portalData.questionnaireInstances || []).find(q => String(q.eventId) === String(eventId));
+    const existing = findEventQuestionnaireInstance(portalData.questionnaireInstances, eventId);
     if (existing?.questions?.length) return;
     const snap = qInstance?.questions?.length
       ? { questions: qInstance.questions, sections: qInstance.sections || qSections }
@@ -28753,6 +29233,179 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
   );
 };
 
+/** Public rental LED questionnaire — separate from event client portal. */
+const StandaloneRentalQuestionnaire = ({ rentalId, token, djHandle }) => {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(false);
+  const [answers, setAnswers] = useState({});
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+
+  useEffect(() => {
+    const cacheKey = `cuepoint_rental_q_${token}`;
+    try {
+      const cached = localStorage.getItem(cacheKey);
+      if (cached) setData(JSON.parse(cached));
+    } catch { /* ignore */ }
+    const load = async () => {
+      try {
+        const res = await fetch("/api/rental-questionnaire-data", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ rentalId, token, action: "load" }),
+        });
+        if (!res.ok) { setError(true); return; }
+        const payload = await res.json();
+        setData(payload);
+        try { localStorage.setItem(cacheKey, JSON.stringify(payload)); } catch { /* ignore */ }
+      } catch {
+        setError(true);
+      }
+    };
+    load();
+  }, [rentalId, token]);
+
+  const saveInstances = async (nextInstances) => {
+    const updated = { ...data, questionnaireInstances: nextInstances };
+    setData(updated);
+    try { localStorage.setItem(`cuepoint_rental_q_${token}`, JSON.stringify(updated)); } catch { /* ignore */ }
+    await fetch("/api/rental-questionnaire-data", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rentalId, token, key: "questionnaireInstances", value: nextInstances }),
+    });
+  };
+
+  const profile = data?.djProfile || {};
+  const rental = data?.rental || null;
+  const customQuestionnaires = data?.customQuestionnaires || [];
+  const allQTemplates = (customQuestionnaires && customQuestionnaires.length > 0)
+    ? ensureLedPosterQuestionnaireTemplate(customQuestionnaires)
+    : DEFAULT_Q_TEMPLATES;
+  const qInstance = findRentalQuestionnaireInstance(data?.questionnaireInstances, rentalId);
+  const qTpl = (() => {
+    const tid = qInstance?.templateId || LED_POSTER_Q_TEMPLATE_ID;
+    return allQTemplates.find((t) => String(t.id) === String(tid))
+      || allQTemplates.find((t) => String(t.id) === LED_POSTER_Q_TEMPLATE_ID)
+      || allQTemplates[0]
+      || null;
+  })();
+  const qBlueprint = collectQuestionnaireBlueprint(qTpl, qInstance);
+  const qQuestions = qBlueprint.questions.length ? qBlueprint.questions : (qTpl?.questions || []);
+  const qSections = qBlueprint.sections;
+  const mergedAnswers = { ...(qInstance?.answers || {}), ...answers };
+
+  React.useEffect(() => {
+    if (!data || error || !rental || !qQuestions.length) return;
+    const existing = findRentalQuestionnaireInstance(data.questionnaireInstances, rentalId);
+    if (existing?.questions?.length) return;
+    const snap = existing?.questions?.length
+      ? { questions: existing.questions, sections: existing.sections || qSections }
+      : snapshotQTemplate(qTpl);
+    const instance = existing ? {
+      ...existing,
+      kind: "rental",
+      rentalId,
+      templateId: existing.templateId || qTpl?.id || LED_POSTER_Q_TEMPLATE_ID,
+      questions: existing.questions?.length ? existing.questions : snap.questions,
+      sections: existing.sections?.length ? existing.sections : snap.sections,
+    } : {
+      id: `rq_${Date.now()}`,
+      kind: "rental",
+      rentalId,
+      shareToken: makeQuestionnaireShareToken(),
+      name: `${rental.name || "Rental"} LED Poster form`,
+      client: rental.client || "",
+      templateId: qTpl?.id || LED_POSTER_Q_TEMPLATE_ID,
+      status: "Draft",
+      answers: {},
+      ...snap,
+      createdAt: new Date().toISOString(),
+      sentAt: null,
+      submittedAt: null,
+    };
+    saveInstances([instance]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, error, rental?.id, rentalId, qQuestions.length, qInstance?.id]);
+
+  React.useEffect(() => {
+    if (qInstance?.status === "Completed" || qInstance?.submittedAt) setSubmitted(true);
+  }, [qInstance?.status, qInstance?.submittedAt]);
+
+  const onChangeAnswer = (qid, val) => {
+    setAnswers((prev) => ({ ...prev, [qid]: { answer: val } }));
+  };
+
+  const onSubmit = async () => {
+    setSubmitting(true);
+    try {
+      const nextAnswers = { ...(qInstance?.answers || {}), ...answers };
+      const res = await fetch("/api/rental-questionnaire-data", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          rentalId,
+          token,
+          action: "submitAnswers",
+          instanceId: qInstance?.id,
+          answers: nextAnswers,
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok || !payload.ok) {
+        throw new Error(payload.error || "Submit failed");
+      }
+      const updatedInst = payload.instance;
+      const others = (data?.questionnaireInstances || []).filter((q) => String(q.id) !== String(updatedInst.id));
+      const nextList = [...others, updatedInst];
+      const updated = { ...data, questionnaireInstances: nextList };
+      setData(updated);
+      try { localStorage.setItem(`cuepoint_rental_q_${token}`, JSON.stringify(updated)); } catch { /* ignore */ }
+      setSubmitted(true);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (error) {
+    return (
+      <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", fontFamily: BRAND_FONT, background: "#F7F7F9", padding: 24 }}>
+        <div style={{ textAlign: "center", maxWidth: 400 }}>
+          <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>Link unavailable</div>
+          <div style={{ fontSize: 14, color: "#6B6B76", lineHeight: 1.5 }}>
+            This rental questionnaire link is invalid or expired. Ask your DJ for a new LED Poster form link.
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", fontFamily: BRAND_FONT, background: "#F7F7F9" }}>
+        <div style={{ color: "#6B6B76", fontSize: 13, letterSpacing: "0.08em" }}>LOADING…</div>
+      </div>
+    );
+  }
+
+  return (
+    <ClientRentalQuestionnaire
+      profile={profile}
+      rental={rental}
+      questions={qQuestions}
+      sections={qSections}
+      answers={mergedAnswers}
+      onChangeAnswer={onChangeAnswer}
+      onSubmit={onSubmit}
+      submitting={submitting}
+      submitted={submitted}
+      QuestionAnswerInput={QuestionAnswerInput}
+      normalizeQTypeForFill={normalizeQTypeForFill}
+      parsePhotoAnswer={parsePhotoAnswer}
+    />
+  );
+};
+
 /** Legacy #/q route — unsupported. Clients must use the event portal link. */
 const StandaloneQuestionnaire = () => (
   <div style={{ minHeight: "100vh", background: "#0A0A0F", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: BRAND_FONT, padding: 24 }}>
@@ -29421,7 +30074,7 @@ const TEMPLATE_KIND_META = {
   },
 };
 
-const Q_TYPE_OPTIONS = ["SHORT ANSWER", "LONG ANSWER", "SONG LIST", "SINGLE SELECT", "MULTI SELECT"];
+const Q_TYPE_OPTIONS = ["SHORT ANSWER", "LONG ANSWER", "SONG LIST", "SINGLE SELECT", "MULTI SELECT", "PHOTO"];
 
 const inferQType = (q) => {
   if (q.type) return String(q.type).toUpperCase();
@@ -29481,7 +30134,7 @@ const Templates = ({ setSection, onOpenEventDetail, forceKind = null }) => {
     setMusicTemplates([]);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const contractList = (contractTemplates != null && contractTemplates.length > 0) ? contractTemplates : DEFAULT_TEMPLATES;
-  const qList = (customQuestionnaires && customQuestionnaires.length > 0) ? customQuestionnaires : DEFAULT_Q_TEMPLATES;
+  const qList = ensureLedPosterQuestionnaireTemplate((customQuestionnaires && customQuestionnaires.length > 0) ? customQuestionnaires : DEFAULT_Q_TEMPLATES);
   const packList = (eventPacks != null && eventPacks.length > 0) ? eventPacks : DEFAULT_EVENT_PACKS;
   const invoiceList = (invoiceTemplates != null && invoiceTemplates.length > 0) ? invoiceTemplates : DEFAULT_INVOICE_TEMPLATES;
 
@@ -30879,6 +31532,11 @@ const Templates = ({ setSection, onOpenEventDetail, forceKind = null }) => {
                 )}
                 {(q.type === "SHORT ANSWER" || !q.type) && (
                   <input disabled placeholder="Short answer…" style={{ ...tplField, background: C.surface, color: C.mutedLight }} />
+                )}
+                {q.type === "PHOTO" && (
+                  <div style={{ border: `1.5px dashed ${C.border}`, borderRadius: 12, padding: "18px 14px", textAlign: "center", color: C.mutedLight, fontSize: 13, fontWeight: 700, background: C.surface }}>
+                    Client uploads photos here
+                  </div>
                 )}
                 {q.type === "SONG LIST" && (
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -33039,6 +33697,11 @@ const AppInner = () => {
   const portalToken = portalParsed?.token || null;
   const portalPageRaw = portalParsed?.page ? String(portalParsed.page).trim().toLowerCase() : "";
   const portalPage = PORTAL_PAGE_SLUGS.has(portalPageRaw) ? portalPageRaw : null;
+  // Rental questionnaire (LED Poster): /app/rental-q/handle/rentalId/token — not the event portal
+  const rentalQParsed = parseRentalQLocation(window.location.pathname, hashRoute);
+  const rentalQHandle = rentalQParsed?.handle || null;
+  const rentalQId = rentalQParsed?.rentalId || null;
+  const rentalQToken = rentalQParsed?.token || null;
   const equipmentTagMatch = hashRoute.match(/^#\/equipment-tag\/([a-z0-9]{10})(?:\/(work))?(?:\?[^#]*)?$/);
   const equipmentTagId = equipmentTagMatch ? equipmentTagMatch[1] : null;
   const equipmentTagWork = !!(equipmentTagMatch && equipmentTagMatch[2] === "work");
@@ -33342,6 +34005,10 @@ const AppInner = () => {
             <StandaloneBookingPage djHandle={standaloneBookHandle} presetEventType={standaloneBookEventType} modeOverride={standaloneBookModeOverride} />
           ) : standaloneQId ? (
             <StandaloneQuestionnaire />
+          ) : rentalQId && rentalQToken ? (
+            <ErrorBoundary>
+              <StandaloneRentalQuestionnaire rentalId={rentalQId} token={rentalQToken} djHandle={rentalQHandle} />
+            </ErrorBoundary>
           ) : portalEventId && portalToken ? (
             <ErrorBoundary>
               <StandaloneClientPortal eventId={portalEventId} token={portalToken} djHandle={portalDjHandle} initialPage={portalPage} />

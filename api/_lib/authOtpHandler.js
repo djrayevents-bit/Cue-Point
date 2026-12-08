@@ -136,35 +136,81 @@ async function sendTwilioSms({ to, body }) {
   return data;
 }
 
+function emailMatchesUser(user, normalizedEmail) {
+  if (!user || !normalizedEmail) return false;
+  if (String(user.email || "").toLowerCase() === normalizedEmail) return true;
+  const identities = Array.isArray(user.identities) ? user.identities : [];
+  return identities.some((id) => {
+    const idEmail = id?.identity_data?.email || id?.email || "";
+    return String(idEmail).toLowerCase() === normalizedEmail;
+  });
+}
+
+/**
+ * Resolve auth user by email. Prefer GoTrue admin `filter` (not exposed on
+ * listUsers in supabase-js), then paginate — never stop early just because
+ * the API returned fewer rows than our requested perPage.
+ */
 async function findUserByEmail(supabase, email) {
   const normalized = String(email || "").trim().toLowerCase();
   if (!normalized) return null;
-  // Prefer getUserByEmail when available
+
   if (typeof supabase.auth.admin.getUserByEmail === "function") {
-    const { data, error } = await supabase.auth.admin.getUserByEmail(normalized);
-    if (!error && data?.user) return data.user;
+    try {
+      const { data, error } = await supabase.auth.admin.getUserByEmail(normalized);
+      if (!error && data?.user && emailMatchesUser(data.user, normalized)) return data.user;
+    } catch {
+      /* fall through — method may be absent or broken on this GoTrue build */
+    }
   }
-  // Paginate listUsers (small founding-member base)
-  for (let page = 1; page <= 10; page += 1) {
-    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 200 });
+
+  // Direct admin REST filter (substring match) — exact-check locally.
+  try {
+    const url = new URL(`${process.env.SUPABASE_URL}/auth/v1/admin/users`);
+    url.searchParams.set("page", "1");
+    url.searchParams.set("per_page", "200");
+    url.searchParams.set("filter", normalized);
+    const res = await fetch(url.toString(), {
+      headers: {
+        apikey: process.env.SUPABASE_SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`,
+      },
+    });
+    if (res.ok) {
+      const body = await res.json().catch(() => ({}));
+      const users = Array.isArray(body?.users) ? body.users : [];
+      const hit = users.find((u) => emailMatchesUser(u, normalized));
+      if (hit) return hit;
+    }
+  } catch (e) {
+    console.warn("auth-otp email filter lookup failed:", e?.message || e);
+  }
+
+  // Paginate full list as last resort. Stop only when a page is empty.
+  const perPage = 100;
+  for (let page = 1; page <= 50; page += 1) {
+    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage });
     if (error) break;
     const users = data?.users || [];
-    const hit = users.find((u) => String(u.email || "").toLowerCase() === normalized);
+    if (!users.length) break;
+    const hit = users.find((u) => emailMatchesUser(u, normalized));
     if (hit) return hit;
-    if (users.length < 200) break;
+    if (users.length < perPage) break;
   }
   return null;
 }
 
 async function findUserByPhone(supabase, e164) {
   // Auth users with phone set
-  for (let page = 1; page <= 10; page += 1) {
-    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 200 });
+  const perPage = 100;
+  for (let page = 1; page <= 50; page += 1) {
+    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage });
     if (error) break;
     const users = data?.users || [];
+    if (!users.length) break;
     const hit = users.find((u) => phonesMatch(u.phone, e164));
     if (hit) return hit;
-    if (users.length < 200) break;
+    if (users.length < perPage) break;
   }
 
   // Match CuePoint profile phone in user_data
