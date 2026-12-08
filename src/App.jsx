@@ -12,6 +12,7 @@ import MeetingSchedulePanel, {
 import { DEFAULT_MEETING_SETTINGS } from './meetingTypes';
 import TimeInput from './components/TimeInput';
 import ClientEventPortalUI from './components/ClientEventPortalUI';
+import ClientRentalQuestionnaire from './components/ClientRentalQuestionnaire';
 import CuePointLogo from './components/CuePointLogo';
 import { LIGHT_THEME, BRAND_GRADIENT, BRAND_ACCENT, BRAND_ACCENT_SOFT, BRAND_INK, BRAND_FONT, BRAND_RADIUS, BRAND_SHADOW, TYPE, CATEGORY_TINTS } from './brand';
 import {
@@ -275,7 +276,7 @@ const ALL_SYNC_STORAGE_KEYS = [
   "pricingAddOns", "customEventTypes", "inquiryFormConfig", "pricingSettings", "clientRoles",
   "venueContactRoles", "equipmentCategories", "equipmentLocations", "staffRoles",
   "wardrobeCategories", "quickTextCategories", "leadSources", "paymentMethods", "timeFormat",
-  "taskAlertColors", "portalTokens", "dashboardTodos", "dashboardTaskCompletions",
+  "taskAlertColors", "portalTokens", "rentalQuestionnaireTokens", "dashboardTodos", "dashboardTaskCompletions",
   "dashboardShowChargeOnCalendar", "portalEnabled", "portalInviteLog", "portalSettings",
   "customTexts", "quickTextEdits", "quickTextDeleted", "quickTextFavorites",
   "showHolidays", "calendarToken", "calendarLastSynced", "calendarSyncActive",
@@ -336,7 +337,7 @@ const MERGE_ARRAY_KEYS = new Set([
 
 /** Object maps keyed by event/id — merge keys so another device's entries aren't wiped. */
 const MERGE_OBJECT_KEYS = new Set([
-  "djTimelines", "portalTokens", "questionnaireAnswers", "dashboardTaskCompletions",
+  "djTimelines", "portalTokens", "rentalQuestionnaireTokens", "questionnaireAnswers", "dashboardTaskCompletions",
   "quickTextEdits", "loadoutSessions", "energyLogs", "debriefs", "announcementScripts",
 ]);
 
@@ -1068,6 +1069,7 @@ const AppProvider = ({ children }) => {
   const [timeFormat, setTimeFormat] = useLocalStorage("timeFormat", DEFAULT_TIME_FORMAT);
   const [taskAlertColors, setTaskAlertColors] = useLocalStorage("taskAlertColors", null);
   const [portalTokens, setPortalTokens] = useLocalStorage("portalTokens", {});
+  const [rentalQuestionnaireTokens, setRentalQuestionnaireTokens] = useLocalStorage("rentalQuestionnaireTokens", {});
   const [emailSendLog, setEmailSendLog] = useLocalStorage("emailSendLog", []);
   const [automationRuns, setAutomationRuns] = useLocalStorage("automationRuns", {});
   const [automationRunLog, setAutomationRunLog] = useLocalStorage("automationRunLog", []);
@@ -1089,6 +1091,14 @@ const AppProvider = ({ children }) => {
     setInvoiceTemplates((prev) => applyCuePointInvoiceOutline(prev));
     if (Number(invoiceOutlineVersion) < 2) setInvoiceOutlineVersion(2);
   }, [invoiceOutlineVersion, setInvoiceOutlineVersion, setInvoiceTemplates]);
+
+  // Ensure LED Poster intake template exists when DJ already has custom questionnaires.
+  React.useEffect(() => {
+    setCustomQuestionnaires((prev) => {
+      if (!Array.isArray(prev) || !prev.length) return prev;
+      return ensureLedPosterQuestionnaireTemplate(prev);
+    });
+  }, [setCustomQuestionnaires]);
 
   useUserDataRealtimeSync();
 
@@ -1149,6 +1159,7 @@ const AppProvider = ({ children }) => {
       timeFormat, setTimeFormat,
       taskAlertColors, setTaskAlertColors,
       portalTokens, setPortalTokens,
+      rentalQuestionnaireTokens, setRentalQuestionnaireTokens,
       emailSendLog, setEmailSendLog,
       automationRuns, setAutomationRuns,
       automationRunLog, setAutomationRunLog,
@@ -1459,9 +1470,47 @@ const normalizeQTypeForFill = (type) => {
   if (t === "SONG LIST" || t === "SONGLIST") return "songlist";
   if (t === "SELECT" || t === "SINGLE SELECT" || t === "SINGLESELECT") return "select";
   if (t === "MULTI" || t === "MULTI SELECT" || t === "MULTISELECT") return "multi";
+  if (t === "PHOTO" || t === "PHOTOS" || t === "IMAGE" || t === "IMAGES" || t === "UPLOAD PHOTO") return "photo";
   if (t === "TEXT" || t === "SHORT ANSWER" || t === "SHORT TEXT" || !t) return "text";
   return "text";
 };
+
+/** Parse photo questionnaire answers (JSON array of data URLs, single data URL, or []). */
+const parsePhotoAnswer = (answer) => {
+  if (Array.isArray(answer)) return answer.filter((x) => typeof x === "string" && x.startsWith("data:"));
+  if (typeof answer !== "string" || !answer.trim()) return [];
+  const raw = answer.trim();
+  if (raw.startsWith("data:")) return [raw];
+  if (raw.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.filter((x) => typeof x === "string" && x.startsWith("data:"));
+    } catch { /* ignore */ }
+  }
+  return [];
+};
+
+const serializePhotoAnswer = (urls) => JSON.stringify(Array.isArray(urls) ? urls : []);
+
+const compressImageFile = (file, maxW = 1280, quality = 0.72) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onerror = () => reject(new Error("Could not read image"));
+  reader.onload = () => {
+    const img = new Image();
+    img.onerror = () => reject(new Error("Could not load image"));
+    img.onload = () => {
+      const scale = Math.min(1, maxW / Math.max(img.width || 1, 1));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL("image/jpeg", quality));
+    };
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+});
 
 const QuestionAnswerInput = ({ q, value, onChange, inputStyle }) => {
   const type = normalizeQTypeForFill(q?.type);
@@ -1520,6 +1569,54 @@ const QuestionAnswerInput = ({ q, value, onChange, inputStyle }) => {
             {opt}
           </label>
         ))}
+      </div>
+    );
+  }
+  if (type === "photo") {
+    const photos = parsePhotoAnswer(answer);
+    const onFiles = async (e) => {
+      const files = Array.from(e.target.files || []).filter((f) => f.type.startsWith("image/"));
+      e.target.value = "";
+      if (!files.length) return;
+      try {
+        const compressed = [];
+        for (const file of files.slice(0, 8)) {
+          compressed.push(await compressImageFile(file));
+        }
+        onChange(serializePhotoAnswer([...photos, ...compressed].slice(0, 12)));
+      } catch {
+        /* ignore failed compress */
+      }
+    };
+    return (
+      <div>
+        <label style={{
+          display: "flex", alignItems: "center", justifyContent: "center", gap: 8, cursor: "pointer",
+          border: `1.5px dashed ${C.border}`, borderRadius: 12, padding: "18px 14px",
+          background: C.surfaceAlt, color: C.muted, fontSize: 13, fontWeight: 700,
+        }}>
+          <input type="file" accept="image/*" multiple hidden onChange={onFiles} />
+          {photos.length ? "Add more photos" : "Upload photos"}
+        </label>
+        {photos.length > 0 && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
+            {photos.map((src, idx) => (
+              <div key={idx} style={{ position: "relative", width: 72, height: 72, borderRadius: 10, overflow: "hidden", border: `1px solid ${C.border}` }}>
+                <img src={src} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                <button
+                  type="button"
+                  onClick={() => onChange(serializePhotoAnswer(photos.filter((_, i) => i !== idx)))}
+                  style={{
+                    position: "absolute", top: 4, right: 4, width: 22, height: 22, borderRadius: "50%",
+                    border: "none", background: "rgba(0,0,0,0.65)", color: "#fff", cursor: "pointer",
+                    fontSize: 12, fontWeight: 800, lineHeight: "22px", padding: 0,
+                  }}
+                  aria-label="Remove photo"
+                >×</button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     );
   }
@@ -1918,6 +2015,153 @@ const getEventPortalShareUrl = (profile, eventId, portalTokens, setPortalTokens,
   const token = getOrCreatePortalTokenForEvent(portalTokens, setPortalTokens, eventId);
   if (!token) return "";
   return buildPortalEventLink(djPortalHandle(profile), eventId, token, page);
+};
+
+const RENTAL_Q_TOKEN_INDEX_PREFIX = "rentalQToken:";
+
+const buildRentalQuestionnaireLink = (handle, rentalId, token) => {
+  const h = encodeURIComponent(String(handle || "dj"));
+  const id = encodeURIComponent(String(rentalId));
+  const tok = encodeURIComponent(String(token));
+  return `${window.location.origin}/app/rental-q/${h}/${id}/${tok}`;
+};
+
+const parseRentalQLocation = (pathname = window.location.pathname, hash = window.location.hash) => {
+  const path = String(pathname || "").split("?")[0].split("#")[0];
+  const fromPath = path.match(/\/(?:app\/)?rental-q\/([^/]+)\/([^/]+)\/([^/]+)\/?$/i);
+  if (fromPath) {
+    try {
+      return {
+        handle: decodeURIComponent(fromPath[1]),
+        rentalId: decodeURIComponent(fromPath[2]),
+        token: decodeURIComponent(fromPath[3]),
+        source: "path",
+      };
+    } catch {
+      return { handle: fromPath[1], rentalId: fromPath[2], token: fromPath[3], source: "path" };
+    }
+  }
+  const fromHash = String(hash || "").match(/^#\/rental-q\/([^/]+)\/([^/]+)\/([^/?#]+)/i);
+  if (fromHash) {
+    try {
+      return {
+        handle: decodeURIComponent(fromHash[1]),
+        rentalId: decodeURIComponent(fromHash[2]),
+        token: decodeURIComponent(fromHash[3]),
+        source: "hash",
+      };
+    } catch {
+      return { handle: fromHash[1], rentalId: fromHash[2], token: fromHash[3], source: "hash" };
+    }
+  }
+  return null;
+};
+
+const persistRentalQuestionnaireTokens = async (tokens, previousTokens = {}) => {
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.user) return;
+    const userId = session.user.id;
+    const next = tokens || {};
+    const prev = previousTokens || {};
+    const updated_at = new Date().toISOString();
+    noteOutgoingStorageWrite("rentalQuestionnaireTokens", next, updated_at);
+    await supabase.from("user_data").upsert(
+      { user_id: userId, key: "rentalQuestionnaireTokens", value: next, updated_at },
+      { onConflict: "user_id,key" }
+    );
+    const ops = [];
+    for (const [rentalId, entry] of Object.entries(next)) {
+      const token = portalTokenString(entry);
+      if (!token) continue;
+      const oldToken = portalTokenString(prev[rentalId] ?? prev[String(rentalId)]);
+      if (oldToken && oldToken !== token) {
+        ops.push(
+          supabase.from("user_data").delete().eq("user_id", userId).eq("key", RENTAL_Q_TOKEN_INDEX_PREFIX + oldToken)
+        );
+      }
+      const indexValue = { rentalId: String(rentalId) };
+      if (typeof entry === "object" && entry?.revokedAt) indexValue.revokedAt = entry.revokedAt;
+      if (typeof entry === "object" && entry?.expiresAt) indexValue.expiresAt = entry.expiresAt;
+      ops.push(
+        supabase.from("user_data").upsert(
+          {
+            user_id: userId,
+            key: RENTAL_Q_TOKEN_INDEX_PREFIX + token,
+            value: indexValue,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "user_id,key" }
+        )
+      );
+    }
+    if (ops.length) await Promise.all(ops);
+  } catch (e) {
+    console.error("Rental Q token persist error:", e);
+  }
+};
+
+const ensureRentalQTokenIndexRow = async (rentalId, entryOrToken) => {
+  const token = portalTokenString(entryOrToken);
+  if (rentalId == null || rentalId === "" || !token) return;
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.user) return;
+    const indexValue = { rentalId: String(rentalId) };
+    if (typeof entryOrToken === "object" && entryOrToken?.revokedAt) indexValue.revokedAt = entryOrToken.revokedAt;
+    if (typeof entryOrToken === "object" && entryOrToken?.expiresAt) indexValue.expiresAt = entryOrToken.expiresAt;
+    await supabase.from("user_data").upsert(
+      {
+        user_id: session.user.id,
+        key: RENTAL_Q_TOKEN_INDEX_PREFIX + token,
+        value: indexValue,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id,key" }
+    );
+  } catch (e) {
+    console.error("Rental Q token index heal error:", e);
+  }
+};
+
+const getOrCreateRentalQToken = (rentalQTokens, setRentalQTokens, rentalId) => {
+  if (rentalId == null || rentalId === "") return null;
+  const existing = rentalQTokens?.[rentalId] || rentalQTokens?.[String(rentalId)];
+  if (existing && isPortalEntryActive(existing)) {
+    ensureRentalQTokenIndexRow(rentalId, existing);
+    return portalTokenString(existing);
+  }
+  if (existing && typeof existing === "object" && existing.revokedAt) {
+    ensureRentalQTokenIndexRow(rentalId, existing);
+    return portalTokenString(existing);
+  }
+  if (existing && portalTokenString(existing)) {
+    const entry = activatePortalTokenEntry(existing, { rotate: false });
+    const updated = { ...(rentalQTokens || {}), [rentalId]: entry };
+    setRentalQTokens(updated);
+    persistRentalQuestionnaireTokens(updated, rentalQTokens || {});
+    return entry.token;
+  }
+  const entry = mintPortalTokenEntry();
+  const updated = { ...(rentalQTokens || {}), [rentalId]: entry };
+  setRentalQTokens(updated);
+  persistRentalQuestionnaireTokens(updated, rentalQTokens || {});
+  return entry.token;
+};
+
+const peekRentalQuestionnaireShareUrl = (profile, rentalId, rentalQTokens) => {
+  if (rentalId == null || rentalId === "") return "";
+  const entry = rentalQTokens?.[rentalId] || rentalQTokens?.[String(rentalId)];
+  const token = portalTokenString(entry);
+  if (!token) return "";
+  return buildRentalQuestionnaireLink(djPortalHandle(profile), rentalId, token);
+};
+
+const getRentalQuestionnaireShareUrl = (profile, rentalId, rentalQTokens, setRentalQTokens) => {
+  if (rentalId == null || rentalId === "") return "";
+  const token = getOrCreateRentalQToken(rentalQTokens, setRentalQTokens, rentalId);
+  if (!token) return "";
+  return buildRentalQuestionnaireLink(djPortalHandle(profile), rentalId, token);
 };
 
 /** Mirror invoice payment fields onto the linked event (by eventId). */
@@ -9458,7 +9702,49 @@ const DEFAULT_Q_TEMPLATES = [
       { id: 6, q: "Load-in time and access instructions",         section: "Logistics" },
       { id: 7, q: "Anything else?",                               section: "General" },
     ]},
+  { id: "led-poster", name: "LED Poster intake",
+    sections: [
+      { id: "Content",   label: "Artwork & content", desc: "What should appear on the LED poster." },
+      { id: "Logistics", label: "Install details",   desc: "When and where we set it up." },
+    ],
+    questions: [
+      { id: 1, q: "Event or business name for the display", section: "Content", type: "SHORT ANSWER" },
+      { id: 2, q: "Main message or headline text", section: "Content", type: "LONG ANSWER" },
+      { id: 3, q: "Upload logo / primary artwork", section: "Content", type: "PHOTO" },
+      { id: 4, q: "Additional photos or graphics", section: "Content", type: "PHOTO" },
+      { id: 5, q: "Preferred colors / brand notes", section: "Content", type: "SHORT ANSWER" },
+      { id: 6, q: "Anything we should avoid showing?", section: "Content", type: "LONG ANSWER" },
+      { id: 7, q: "Delivery / install notes", section: "Logistics", type: "LONG ANSWER" },
+      { id: 8, q: "Anything else we should know?", section: "Logistics", type: "LONG ANSWER" },
+    ]},
 ];
+
+const LED_POSTER_Q_TEMPLATE_ID = "led-poster";
+
+const ensureLedPosterQuestionnaireTemplate = (list) => {
+  const arr = Array.isArray(list) ? list : [];
+  if (arr.some((t) => String(t?.id) === LED_POSTER_Q_TEMPLATE_ID)) return arr;
+  const seed = (DEFAULT_Q_TEMPLATES || []).find((t) => String(t.id) === LED_POSTER_Q_TEMPLATE_ID);
+  if (!seed) return arr;
+  return [...arr, { ...seed, questions: (seed.questions || []).map((q) => ({ ...q })), sections: (seed.sections || []).map((s) => ({ ...s })) }];
+};
+
+/** Event portal / event detail must ignore rental-scoped questionnaire instances. */
+const isRentalQuestionnaireInstance = (q) =>
+  !!(q && (q.kind === "rental" || (q.rentalId != null && String(q.rentalId) !== "")));
+
+const findEventQuestionnaireInstance = (list, eventId, instanceId = null) => {
+  const rows = (list || []).filter((q) => !isRentalQuestionnaireInstance(q));
+  if (instanceId != null && instanceId !== "") {
+    const byId = rows.find((q) => String(q.id) === String(instanceId));
+    if (byId) return byId;
+  }
+  return rows.find((q) => String(q.eventId) === String(eventId)) || null;
+};
+
+const findRentalQuestionnaireInstance = (list, rentalId) =>
+  (list || []).find((q) => isRentalQuestionnaireInstance(q) && String(q.rentalId) === String(rentalId)) || null;
+
 
 // Legacy #/q shareToken field retained on instances; client share path is the event portal link.
 const makeQuestionnaireShareToken = () => makeSecretToken(18);
@@ -22277,9 +22563,110 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
 };
 
 const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContract, onDelete, onMarkReturned, setSection }) => {
-  const { invoices, contracts, invoiceTemplates, equipment, setRentals } = useApp();
+  const {
+    invoices, contracts, invoiceTemplates, equipment, setRentals,
+    customQuestionnaires, questionnaireInstances, setQuestionnaireInstances,
+    rentalQuestionnaireTokens, setRentalQuestionnaireTokens,
+  } = useApp();
+  const { profile } = useProfile();
   const [tab, setTab] = useState("Overview");
   const [packLeg, setPackLeg] = useState(null);
+  const [rentalQLinkCopied, setRentalQLinkCopied] = useState(false);
+  const allRentalQTemplates = ensureLedPosterQuestionnaireTemplate(
+    (customQuestionnaires && customQuestionnaires.length > 0) ? customQuestionnaires : DEFAULT_Q_TEMPLATES
+  );
+  const rentalQInstance = findRentalQuestionnaireInstance(questionnaireInstances, rental.id);
+  const rentalQTemplateId = rentalQInstance?.templateId
+    || rental.questionnaireTemplateId
+    || LED_POSTER_Q_TEMPLATE_ID;
+  const rentalQTpl = allRentalQTemplates.find((t) => String(t.id) === String(rentalQTemplateId))
+    || allRentalQTemplates.find((t) => String(t.id) === LED_POSTER_Q_TEMPLATE_ID)
+    || allRentalQTemplates[0];
+  const rentalQBlueprint = collectQuestionnaireBlueprint(rentalQTpl, rentalQInstance);
+  const rentalQShareUrl = peekRentalQuestionnaireShareUrl(profile, rental.id, rentalQuestionnaireTokens) || "";
+
+  const ensureRentalQuestionnaireInstance = (templateId = rentalQTemplateId) => {
+    const tpl = allRentalQTemplates.find((t) => String(t.id) === String(templateId)) || rentalQTpl;
+    const snap = snapshotQTemplate(tpl);
+    const existing = findRentalQuestionnaireInstance(questionnaireInstances, rental.id);
+    if (existing) {
+      const patched = {
+        ...existing,
+        kind: "rental",
+        rentalId: rental.id,
+        templateId: templateId || existing.templateId || tpl?.id,
+        questions: existing.questions?.length ? existing.questions : snap.questions,
+        sections: existing.sections?.length ? existing.sections : snap.sections,
+      };
+      if (patched.templateId !== existing.templateId || !existing.questions?.length) {
+        setQuestionnaireInstances((prev) => (prev || []).map((q) =>
+          String(q.id) === String(existing.id) ? patched : q
+        ));
+      }
+      return patched;
+    }
+    const instance = {
+      id: `rq_${Date.now()}`,
+      kind: "rental",
+      rentalId: rental.id,
+      shareToken: makeQuestionnaireShareToken(),
+      name: `${rental.eventName || rental.name || rental.client || "Rental"} LED Poster form`,
+      client: rental.client || "",
+      clientEmail: rental.email || "",
+      templateId: templateId || tpl?.id || LED_POSTER_Q_TEMPLATE_ID,
+      status: "Draft",
+      answers: {},
+      ...snap,
+      createdAt: new Date().toISOString(),
+      sentAt: null,
+      submittedAt: null,
+    };
+    setQuestionnaireInstances((prev) => [instance, ...(prev || [])]);
+    setRentals((prev) => (prev || []).map((r) =>
+      String(r.id) === String(rental.id) ? { ...r, questionnaireTemplateId: instance.templateId } : r
+    ));
+    return instance;
+  };
+
+  const assignRentalQTemplate = (templateId) => {
+    const tpl = allRentalQTemplates.find((t) => String(t.id) === String(templateId));
+    const snap = snapshotQTemplate(tpl);
+    setRentals((prev) => (prev || []).map((r) =>
+      String(r.id) === String(rental.id) ? { ...r, questionnaireTemplateId: templateId } : r
+    ));
+    const existing = findRentalQuestionnaireInstance(questionnaireInstances, rental.id);
+    if (existing) {
+      setQuestionnaireInstances((prev) => (prev || []).map((q) =>
+        String(q.id) === String(existing.id)
+          ? { ...q, kind: "rental", rentalId: rental.id, templateId, ...snap, answers: {} , status: "Draft", submittedAt: null }
+          : q
+      ));
+    } else {
+      ensureRentalQuestionnaireInstance(templateId);
+    }
+  };
+
+  const copyRentalQLink = () => {
+    ensureRentalQuestionnaireInstance();
+    const url = getRentalQuestionnaireShareUrl(profile, rental.id, rentalQuestionnaireTokens, setRentalQuestionnaireTokens);
+    if (!url) return;
+    navigator.clipboard?.writeText(url).then(() => {
+      setRentalQLinkCopied(true);
+      setTimeout(() => setRentalQLinkCopied(false), 2000);
+    }).catch(() => {});
+  };
+
+  const emailRentalQLink = () => {
+    ensureRentalQuestionnaireInstance();
+    const url = getRentalQuestionnaireShareUrl(profile, rental.id, rentalQuestionnaireTokens, setRentalQuestionnaireTokens);
+    if (!url) return;
+    const to = encodeURIComponent(rental.email || "");
+    const subject = encodeURIComponent(`LED Poster form — ${rental.eventName || rental.name || "your rental"}`);
+    const body = encodeURIComponent(
+      `Hi${rental.client ? ` ${rental.client}` : ""},\n\nPlease fill out this LED Poster form so we have your artwork and content ready:\n\n${url}\n\nThanks!`
+    );
+    window.location.href = `mailto:${to}?subject=${subject}&body=${body}`;
+  };
   const invoiceList = (invoiceTemplates != null && invoiceTemplates.length > 0) ? invoiceTemplates : DEFAULT_INVOICE_TEMPLATES;
   const template = invoiceList.find((t) => t.id === rental.invoiceTemplateId) || invoiceList[0];
   const money = rentalMoney(rental, template);
@@ -22475,6 +22862,68 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
                 <EDQuickAction icon="📝" label={rental.contractId ? "Resend contract" : "Send contract"} onClick={() => onSendContract(rental)} color={C.purple} />
                 {setSection && <EDQuickAction icon="📅" label="Open calendar" onClick={() => setSection("availability")} color={RENTAL_CAL_COLOR} />}
                 <EDQuickAction icon="✏️" label="Edit rental info" onClick={() => onEdit(rental)} color={C.muted} />
+              </EDCard>
+              <EDCard title="LED Poster form">
+                <div style={{ fontSize: 12, color: C.muted, marginBottom: 12, lineHeight: 1.45 }}>
+                  Rental questionnaire link — artwork & content intake only (not the event client portal).
+                </div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 6 }}>Template</div>
+                <select
+                  value={rentalQTemplateId || ""}
+                  onChange={(e) => assignRentalQTemplate(e.target.value)}
+                  style={{ width: "100%", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 8, padding: "9px 12px", fontSize: 13, color: C.text, fontFamily: "inherit", outline: "none", marginBottom: 12 }}
+                >
+                  {allRentalQTemplates.map((t) => (
+                    <option key={t.id} value={t.id}>{t.name || "Untitled"}</option>
+                  ))}
+                </select>
+                <EDDetailRow label="Status" value={rentalQInstance?.status || "Not attached"} color={rentalQInstance?.status === "Completed" ? C.green : C.muted} />
+                <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.05em", margin: "12px 0 6px" }}>Rental questionnaire link</div>
+                <input
+                  readOnly
+                  value={rentalQShareUrl || "Copy link to generate"}
+                  onClick={(e) => e.target.select?.()}
+                  style={{ width: "100%", boxSizing: "border-box", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 8, padding: "9px 12px", fontSize: 11, color: C.text, fontFamily: "inherit", outline: "none", marginBottom: 10 }}
+                />
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+                  <Btn size="sm" onClick={copyRentalQLink}>{rentalQLinkCopied ? "Copied!" : "Copy client link"}</Btn>
+                  <Btn size="sm" variant="ghost" onClick={emailRentalQLink}>Email link</Btn>
+                  <Btn size="sm" variant="ghost" onClick={() => { ensureRentalQuestionnaireInstance(); const url = getRentalQuestionnaireShareUrl(profile, rental.id, rentalQuestionnaireTokens, setRentalQuestionnaireTokens); if (url) window.open(url, "_blank", "noopener,noreferrer"); }}>Open form</Btn>
+                </div>
+                {rentalQInstance && (rentalQBlueprint.questions || []).length > 0 && (
+                  <div style={{ marginTop: 14, borderTop: `1px solid ${C.border}`, paddingTop: 12 }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 10 }}>Submitted answers</div>
+                    {(rentalQBlueprint.questions || []).map((q) => {
+                      const raw = rentalQInstance.answers?.[q.id]?.answer;
+                      const type = normalizeQTypeForFill(q?.type);
+                      if (type === "photo") {
+                        const photos = parsePhotoAnswer(raw);
+                        return (
+                          <div key={q.id} style={{ marginBottom: 12 }}>
+                            <div style={{ fontSize: 12, fontWeight: 700, color: C.muted, marginBottom: 6 }}>{q.q}</div>
+                            {photos.length === 0 ? (
+                              <div style={{ fontSize: 13, color: C.mutedLight }}>—</div>
+                            ) : (
+                              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                                {photos.map((src, i) => (
+                                  <a key={i} href={src} target="_blank" rel="noopener noreferrer" style={{ display: "block", width: 64, height: 64, borderRadius: 8, overflow: "hidden", border: `1px solid ${C.border}` }}>
+                                    <img src={src} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                                  </a>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      }
+                      return (
+                        <div key={q.id} style={{ marginBottom: 10 }}>
+                          <div style={{ fontSize: 12, fontWeight: 700, color: C.muted, marginBottom: 4 }}>{q.q}</div>
+                          <div style={{ fontSize: 13, color: C.text, whiteSpace: "pre-wrap", lineHeight: 1.45 }}>{String(raw || "").trim() || "—"}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </EDCard>
             </div>
           </div>
@@ -27615,7 +28064,7 @@ const StandaloneClientPortal = ({ eventId, token, djHandle, embedded = false, in
     savePortalData("requests", next);
   };
   const setQuestionnaireInstances = (updater) => {
-    const current = (portalData?.questionnaireInstances || []).filter(q => String(q.eventId) === String(eventId));
+    const current = (portalData?.questionnaireInstances || []).filter(q => !isRentalQuestionnaireInstance(q) && String(q.eventId) === String(eventId));
     const next = typeof updater === "function" ? updater(current) : updater;
     savePortalData("questionnaireInstances", next);
   };
@@ -27635,7 +28084,7 @@ const StandaloneClientPortal = ({ eventId, token, djHandle, embedded = false, in
   // Linked data — strict event isolation
   const evContracts = contracts || [];
   const evInvoices = invoices || [];
-  const evQs = (questionnaireInstances || []).filter(q => String(q.eventId) === String(eventId));
+  const evQs = (questionnaireInstances || []).filter(q => !isRentalQuestionnaireInstance(q) && String(q.eventId) === String(eventId));
   const evTimeline = (timelines || {})[eventId] || (timelines || {})[String(eventId)] || (timelines || {})[Number(eventId)] || [];
   const evRequests = (requests || []).filter(r => String(r.eventId) === String(eventId));
 
@@ -27655,7 +28104,7 @@ const StandaloneClientPortal = ({ eventId, token, djHandle, embedded = false, in
 
   React.useEffect(() => {
     if (!portalData || portalError || !ev || !qQuestions.length) return;
-    const existing = (portalData.questionnaireInstances || []).find(q => String(q.eventId) === String(eventId));
+    const existing = findEventQuestionnaireInstance(portalData.questionnaireInstances, eventId);
     if (existing?.questions?.length) return;
     const snap = qInstance?.questions?.length
       ? { questions: qInstance.questions, sections: qInstance.sections || qSections }
@@ -28784,6 +29233,179 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
   );
 };
 
+/** Public rental LED questionnaire — separate from event client portal. */
+const StandaloneRentalQuestionnaire = ({ rentalId, token, djHandle }) => {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(false);
+  const [answers, setAnswers] = useState({});
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+
+  useEffect(() => {
+    const cacheKey = `cuepoint_rental_q_${token}`;
+    try {
+      const cached = localStorage.getItem(cacheKey);
+      if (cached) setData(JSON.parse(cached));
+    } catch { /* ignore */ }
+    const load = async () => {
+      try {
+        const res = await fetch("/api/rental-questionnaire-data", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ rentalId, token, action: "load" }),
+        });
+        if (!res.ok) { setError(true); return; }
+        const payload = await res.json();
+        setData(payload);
+        try { localStorage.setItem(cacheKey, JSON.stringify(payload)); } catch { /* ignore */ }
+      } catch {
+        setError(true);
+      }
+    };
+    load();
+  }, [rentalId, token]);
+
+  const saveInstances = async (nextInstances) => {
+    const updated = { ...data, questionnaireInstances: nextInstances };
+    setData(updated);
+    try { localStorage.setItem(`cuepoint_rental_q_${token}`, JSON.stringify(updated)); } catch { /* ignore */ }
+    await fetch("/api/rental-questionnaire-data", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rentalId, token, key: "questionnaireInstances", value: nextInstances }),
+    });
+  };
+
+  const profile = data?.djProfile || {};
+  const rental = data?.rental || null;
+  const customQuestionnaires = data?.customQuestionnaires || [];
+  const allQTemplates = (customQuestionnaires && customQuestionnaires.length > 0)
+    ? ensureLedPosterQuestionnaireTemplate(customQuestionnaires)
+    : DEFAULT_Q_TEMPLATES;
+  const qInstance = findRentalQuestionnaireInstance(data?.questionnaireInstances, rentalId);
+  const qTpl = (() => {
+    const tid = qInstance?.templateId || LED_POSTER_Q_TEMPLATE_ID;
+    return allQTemplates.find((t) => String(t.id) === String(tid))
+      || allQTemplates.find((t) => String(t.id) === LED_POSTER_Q_TEMPLATE_ID)
+      || allQTemplates[0]
+      || null;
+  })();
+  const qBlueprint = collectQuestionnaireBlueprint(qTpl, qInstance);
+  const qQuestions = qBlueprint.questions.length ? qBlueprint.questions : (qTpl?.questions || []);
+  const qSections = qBlueprint.sections;
+  const mergedAnswers = { ...(qInstance?.answers || {}), ...answers };
+
+  React.useEffect(() => {
+    if (!data || error || !rental || !qQuestions.length) return;
+    const existing = findRentalQuestionnaireInstance(data.questionnaireInstances, rentalId);
+    if (existing?.questions?.length) return;
+    const snap = existing?.questions?.length
+      ? { questions: existing.questions, sections: existing.sections || qSections }
+      : snapshotQTemplate(qTpl);
+    const instance = existing ? {
+      ...existing,
+      kind: "rental",
+      rentalId,
+      templateId: existing.templateId || qTpl?.id || LED_POSTER_Q_TEMPLATE_ID,
+      questions: existing.questions?.length ? existing.questions : snap.questions,
+      sections: existing.sections?.length ? existing.sections : snap.sections,
+    } : {
+      id: `rq_${Date.now()}`,
+      kind: "rental",
+      rentalId,
+      shareToken: makeQuestionnaireShareToken(),
+      name: `${rental.name || "Rental"} LED Poster form`,
+      client: rental.client || "",
+      templateId: qTpl?.id || LED_POSTER_Q_TEMPLATE_ID,
+      status: "Draft",
+      answers: {},
+      ...snap,
+      createdAt: new Date().toISOString(),
+      sentAt: null,
+      submittedAt: null,
+    };
+    saveInstances([instance]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, error, rental?.id, rentalId, qQuestions.length, qInstance?.id]);
+
+  React.useEffect(() => {
+    if (qInstance?.status === "Completed" || qInstance?.submittedAt) setSubmitted(true);
+  }, [qInstance?.status, qInstance?.submittedAt]);
+
+  const onChangeAnswer = (qid, val) => {
+    setAnswers((prev) => ({ ...prev, [qid]: { answer: val } }));
+  };
+
+  const onSubmit = async () => {
+    setSubmitting(true);
+    try {
+      const nextAnswers = { ...(qInstance?.answers || {}), ...answers };
+      const res = await fetch("/api/rental-questionnaire-data", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          rentalId,
+          token,
+          action: "submitAnswers",
+          instanceId: qInstance?.id,
+          answers: nextAnswers,
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok || !payload.ok) {
+        throw new Error(payload.error || "Submit failed");
+      }
+      const updatedInst = payload.instance;
+      const others = (data?.questionnaireInstances || []).filter((q) => String(q.id) !== String(updatedInst.id));
+      const nextList = [...others, updatedInst];
+      const updated = { ...data, questionnaireInstances: nextList };
+      setData(updated);
+      try { localStorage.setItem(`cuepoint_rental_q_${token}`, JSON.stringify(updated)); } catch { /* ignore */ }
+      setSubmitted(true);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (error) {
+    return (
+      <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", fontFamily: BRAND_FONT, background: "#F7F7F9", padding: 24 }}>
+        <div style={{ textAlign: "center", maxWidth: 400 }}>
+          <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>Link unavailable</div>
+          <div style={{ fontSize: 14, color: "#6B6B76", lineHeight: 1.5 }}>
+            This rental questionnaire link is invalid or expired. Ask your DJ for a new LED Poster form link.
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", fontFamily: BRAND_FONT, background: "#F7F7F9" }}>
+        <div style={{ color: "#6B6B76", fontSize: 13, letterSpacing: "0.08em" }}>LOADING…</div>
+      </div>
+    );
+  }
+
+  return (
+    <ClientRentalQuestionnaire
+      profile={profile}
+      rental={rental}
+      questions={qQuestions}
+      sections={qSections}
+      answers={mergedAnswers}
+      onChangeAnswer={onChangeAnswer}
+      onSubmit={onSubmit}
+      submitting={submitting}
+      submitted={submitted}
+      QuestionAnswerInput={QuestionAnswerInput}
+      normalizeQTypeForFill={normalizeQTypeForFill}
+      parsePhotoAnswer={parsePhotoAnswer}
+    />
+  );
+};
+
 /** Legacy #/q route — unsupported. Clients must use the event portal link. */
 const StandaloneQuestionnaire = () => (
   <div style={{ minHeight: "100vh", background: "#0A0A0F", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: BRAND_FONT, padding: 24 }}>
@@ -29452,7 +30074,7 @@ const TEMPLATE_KIND_META = {
   },
 };
 
-const Q_TYPE_OPTIONS = ["SHORT ANSWER", "LONG ANSWER", "SONG LIST", "SINGLE SELECT", "MULTI SELECT"];
+const Q_TYPE_OPTIONS = ["SHORT ANSWER", "LONG ANSWER", "SONG LIST", "SINGLE SELECT", "MULTI SELECT", "PHOTO"];
 
 const inferQType = (q) => {
   if (q.type) return String(q.type).toUpperCase();
@@ -29512,7 +30134,7 @@ const Templates = ({ setSection, onOpenEventDetail, forceKind = null }) => {
     setMusicTemplates([]);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const contractList = (contractTemplates != null && contractTemplates.length > 0) ? contractTemplates : DEFAULT_TEMPLATES;
-  const qList = (customQuestionnaires && customQuestionnaires.length > 0) ? customQuestionnaires : DEFAULT_Q_TEMPLATES;
+  const qList = ensureLedPosterQuestionnaireTemplate((customQuestionnaires && customQuestionnaires.length > 0) ? customQuestionnaires : DEFAULT_Q_TEMPLATES);
   const packList = (eventPacks != null && eventPacks.length > 0) ? eventPacks : DEFAULT_EVENT_PACKS;
   const invoiceList = (invoiceTemplates != null && invoiceTemplates.length > 0) ? invoiceTemplates : DEFAULT_INVOICE_TEMPLATES;
 
@@ -30910,6 +31532,11 @@ const Templates = ({ setSection, onOpenEventDetail, forceKind = null }) => {
                 )}
                 {(q.type === "SHORT ANSWER" || !q.type) && (
                   <input disabled placeholder="Short answer…" style={{ ...tplField, background: C.surface, color: C.mutedLight }} />
+                )}
+                {q.type === "PHOTO" && (
+                  <div style={{ border: `1.5px dashed ${C.border}`, borderRadius: 12, padding: "18px 14px", textAlign: "center", color: C.mutedLight, fontSize: 13, fontWeight: 700, background: C.surface }}>
+                    Client uploads photos here
+                  </div>
                 )}
                 {q.type === "SONG LIST" && (
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -33070,6 +33697,11 @@ const AppInner = () => {
   const portalToken = portalParsed?.token || null;
   const portalPageRaw = portalParsed?.page ? String(portalParsed.page).trim().toLowerCase() : "";
   const portalPage = PORTAL_PAGE_SLUGS.has(portalPageRaw) ? portalPageRaw : null;
+  // Rental questionnaire (LED Poster): /app/rental-q/handle/rentalId/token — not the event portal
+  const rentalQParsed = parseRentalQLocation(window.location.pathname, hashRoute);
+  const rentalQHandle = rentalQParsed?.handle || null;
+  const rentalQId = rentalQParsed?.rentalId || null;
+  const rentalQToken = rentalQParsed?.token || null;
   const equipmentTagMatch = hashRoute.match(/^#\/equipment-tag\/([a-z0-9]{10})(?:\/(work))?(?:\?[^#]*)?$/);
   const equipmentTagId = equipmentTagMatch ? equipmentTagMatch[1] : null;
   const equipmentTagWork = !!(equipmentTagMatch && equipmentTagMatch[2] === "work");
@@ -33373,6 +34005,10 @@ const AppInner = () => {
             <StandaloneBookingPage djHandle={standaloneBookHandle} presetEventType={standaloneBookEventType} modeOverride={standaloneBookModeOverride} />
           ) : standaloneQId ? (
             <StandaloneQuestionnaire />
+          ) : rentalQId && rentalQToken ? (
+            <ErrorBoundary>
+              <StandaloneRentalQuestionnaire rentalId={rentalQId} token={rentalQToken} djHandle={rentalQHandle} />
+            </ErrorBoundary>
           ) : portalEventId && portalToken ? (
             <ErrorBoundary>
               <StandaloneClientPortal eventId={portalEventId} token={portalToken} djHandle={portalDjHandle} initialPage={portalPage} />

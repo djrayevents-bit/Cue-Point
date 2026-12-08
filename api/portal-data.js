@@ -132,6 +132,7 @@ module.exports = async function handler(req, res) {
     const invoices = arr(blob.invoices).filter(i => recordLinksToEvent(i, id));
     const questionnaireInstances = arr(blob.questionnaireInstances).filter(q =>
       recordLinksToEvent(q, id)
+      && !(q?.kind === "rental" || (q?.rentalId != null && q.rentalId !== ""))
     );
     return {
       // Do not expose internal djUserId to portal clients.
@@ -442,9 +443,11 @@ module.exports = async function handler(req, res) {
       merged = { ...existing, [id]: incoming };
     } else {
       const existing = Array.isArray(cur?.value) ? cur.value : [];
-      const others = existing.filter(r => !sameEvent(r, id));
+      const isRentalQ = (r) => !!(r && (r.kind === "rental" || (r.rentalId != null && r.rentalId !== "")));
+      // Keep rental questionnaire instances untouched when event portal writes.
+      const others = existing.filter(r => isRentalQ(r) || !sameEvent(r, id));
       const incoming = (Array.isArray(value) ? value : [])
-        .filter(r => sameEvent(r, id) || r?.eventId == null)
+        .filter(r => !isRentalQ(r) && (sameEvent(r, id) || r?.eventId == null))
         .map(r => ({ ...r, eventId: r?.eventId ?? eventId }));
       merged = [...others, ...incoming];
     }
