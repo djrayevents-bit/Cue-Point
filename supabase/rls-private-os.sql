@@ -75,6 +75,26 @@ create table if not exists public.stripe_webhook_events (
 alter table public.stripe_webhook_events enable row level security;
 -- No policies for authenticated/anon — service role only.
 
+-- ========== launch_notify_signups (if present) ==========
+-- Public signup list is written only by the Vercel service role.
+alter table if exists public.launch_notify_signups enable row level security;
+-- No policies for authenticated/anon — service role only.
+
+-- Explicitly revoke broad grants if they were previously opened (safe no-op when absent).
+revoke all on table public.user_data from anon;
+revoke all on table public.ical_feeds from anon;
+do $$
+begin
+  if to_regclass('public.launch_notify_signups') is not null then
+    execute 'revoke all on table public.launch_notify_signups from anon';
+  end if;
+  if to_regclass('public.stripe_webhook_events') is not null then
+    execute 'revoke all on table public.stripe_webhook_events from anon';
+  end if;
+exception when others then
+  raise notice 'revoke skipped: %', SQLERRM;
+end $$;
+
 -- ========== Auth note (dashboard / hooks — cannot fully express in SQL) ==========
 -- Prefer storing plan/role in auth.users.raw_app_meta_data (app_metadata),
 -- not raw_user_meta_data. Block client updates to privileged claims via Auth Hook.

@@ -35,6 +35,7 @@ Private / single-owner CuePoint. CRM syncs from the browser with the Supabase an
 ## Follow-ups (non-blocking)
 
 - Sync phone notification read-state to Supabase (`notifications` key already used for event log).
-- Distributed rate limits (Upstash) — in-memory OK for solo.
-- Tighten meeting join-token so clients cannot freely update `meetLink` / delete (owner-only).
+- Distributed rate limits (Upstash) — in-memory OK for solo; wire env for multi-instance.
+- Meeting join-token Meet-link / delete: **fixed** (owner Bearer only + host allowlist).
 - Real iOS push (APNs) — ask before building; in-app Notify tab is P0.
+- **Blocking ops:** apply `supabase/rls-private-os.sql` and set `CRON_SECRET` + `ADMIN_NOTIFY_EMAIL`.

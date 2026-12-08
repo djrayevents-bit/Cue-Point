@@ -1,6 +1,7 @@
 const { createClient } = require("@supabase/supabase-js");
 const { handleCueImportTimeline, isImportTimelineRequest } = require("../_lib/cueImportTimeline");
 const { isRateLimited } = require("../_lib/rateLimit");
+const { applyCors } = require("../_lib/cors");
 
 const WINDOW_MS = 60 * 1000;
 const MAX_REQUESTS = 20;
@@ -229,9 +230,10 @@ async function assertCueSpendAllowed(userId, estimatedTokens) {
 }
 
 module.exports = async (req, res) => {
-  res.setHeader("Access-Control-Allow-Origin", "https://cuepointplanning.com");
-  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  applyCors(req, res, {
+    methods: "POST, OPTIONS",
+    headers: "Content-Type, Authorization",
+  });
   if (req.method === "OPTIONS") return res.status(200).end();
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
