@@ -2491,6 +2491,7 @@ const NAV_GROUPS = [
   ]},
   { label: "Events", key: "events", color: BRAND_ACCENT, items: [
       { label: "Events", section: "events" },
+      { label: "Client Portal", section: "clientportal" },
   ]},
   { label: "Rentals", key: "rentals", color: BRAND_ACCENT, items: [
       { label: "Rentals", section: "rentals" },
@@ -2502,7 +2503,6 @@ const NAV_GROUPS = [
   { label: "Clients", key: "clients", color: BRAND_ACCENT, items: [
       { label: "Leads", section: "leads" },
       { label: "Clients", section: "clients" },
-      { label: "Client Portal", section: "clientportal" },
       { label: "Scheduling", section: "meetings" },
       { label: "Quick Texts", section: "quicktexts" },
       { label: "Automations", section: "automations" },
