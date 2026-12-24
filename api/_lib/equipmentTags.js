@@ -212,18 +212,13 @@ function decideTap({ tag, operatorUserId, asVisitor, origin }) {
       },
     };
   }
-  const useInApp = Boolean(operatorUserId) && operatorUserId === tag.userId && !asVisitor;
-  // A normal tap always opens the item page. The page itself uses the signed-in
-  // CuePoint session, so Safari on iPhone still works when the operator cookie
-  // was never set. ?as=visitor keeps the public destination.
-  const destination = asVisitor ? tag.publicDestination : tag.inApp;
-  const hash = asVisitor
-    ? `#/equipment-tag/${encodeURIComponent(tag.id)}`
-    : `#/equipment-tag/${encodeURIComponent(tag.id)}/work`;
+  // Every tap lands on the public contact page. The page itself decides whether
+  // a signed-in owner should see scan progress or a Manage this item link.
+  const hash = `#/equipment-tag/${encodeURIComponent(tag.id)}`;
   const internalUrl = appUrl(origin, hash);
-  const location = asVisitor
-    ? resolveDestination(destination, internalUrl, origin)
-    : (useInApp ? resolveDestination(tag.inApp, internalUrl, origin) : internalUrl);
+  const location = asVisitor && tag.publicDestination?.kind === "external"
+    ? resolveDestination(tag.publicDestination, internalUrl, origin)
+    : internalUrl;
   if (!/^https?:\/\//i.test(location)) {
     throw new Error("Redirect location must be an absolute http(s) URL.");
   }

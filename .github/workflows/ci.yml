@@ -60,6 +60,8 @@ jobs:
           node src/gearInventory.test.js
           node src/gearTagPage.test.js
           node src/nfcScan.test.js
+          node src/equipmentScanSession.test.js
+          node src/equipmentPublicContact.test.js
       - name: Build
         run: npm run build
         env:

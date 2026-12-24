@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { groupEquipmentByCategory, idsInclude } from "../gearPack";
-import { listEquipmentTags, tagWriteUrl } from "../equipmentTagsApi";
+import { fetchEquipmentTag, listEquipmentTags, tagWriteUrl } from "../equipmentTagsApi";
 import { canUseNativeNfc, startNativeNfcScan } from "../nfcScan";
 import { GearQrScanSheet } from "./GearQrScan";
+import { evaluateScan, makeScanSession } from "../equipmentScanSession";
+import { saveScanSession } from "../equipmentScanSessionApi";
+import { supabase } from "../supabase";
 
 const EVENT_LEGS = [
   {
@@ -72,6 +75,11 @@ export function GearPackChecklist({
   onToggle,
   variant = "event",
   onAddItem,
+  event = null,
+  events = [],
+  rentals = [],
+  equipment = [],
+  onApplyScan,
 }) {
   const LEGS = variant === "rental" ? RENTAL_LEGS : EVENT_LEGS;
   const list = items || [];
@@ -84,10 +92,59 @@ export function GearPackChecklist({
 
   const [scanOpen, setScanOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const [scanNotice, setScanNotice] = useState(null);
   const [scanStatus, setScanStatus] = useState("idle"); // idle | listening | got | unsupported | error
   const [scanMessage, setScanMessage] = useState("");
   const [tagByEquipmentId, setTagByEquipmentId] = useState({});
   const ndefRef = useRef(null);
+
+  useEffect(() => {
+    if (!event?.id || !leg || variant !== "event") return undefined;
+    let cancelled = false;
+    (async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.user || cancelled) return;
+      try {
+        await saveScanSession(session.user.id, makeScanSession({ eventId: event.id, mode: leg }));
+      } catch { /* session write is best-effort in local dev */ }
+    })();
+    return () => { cancelled = true; };
+  }, [event?.id, leg, variant]);
+
+  async function handleScannedTag(tagId) {
+    setQrOpen(false);
+    setScanOpen(false);
+    try {
+      const tag = await fetchEquipmentTag(tagId, { owner: true });
+      const item = (equipment.length ? equipment : list).find((row) => String(row.id) === String(tag?.equipmentId || ""));
+      if (!item) {
+        setScanNotice({ message: "That tag is not assigned to a piece of gear." });
+        return;
+      }
+      if (!event) {
+        if (!idsInclude(loadedIds, item.id)) onToggle?.(item.id);
+        setScanNotice({ message: `${item.name} checked off.` });
+        return;
+      }
+      const session = makeScanSession({ eventId: event.id, mode: leg });
+      const verdict = evaluateScan({ item, event, events, rentals, session });
+      if (verdict.warnings.length) {
+        setScanNotice({
+          item,
+          verdict,
+          message: verdict.duplicate
+            ? `${item.name} is already checked off.`
+            : `${item.name} needs a decision before it is checked off.`,
+        });
+        return;
+      }
+      if (onApplyScan) onApplyScan(item, { addToList: false });
+      else if (!idsInclude(loadedIds, item.id)) onToggle?.(item.id);
+      setScanNotice({ message: `${item.name} checked off.` });
+    } catch (err) {
+      setScanNotice({ message: err.message || "Could not read that tag." });
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -131,7 +188,7 @@ export function GearPackChecklist({
               if (cancelled) return;
               setScanStatus("got");
               setScanMessage("Tag read — checking it off…");
-              window.location.hash = `#/equipment-tag/${id}/work`;
+              handleScannedTag(id);
               setScanOpen(false);
             },
             onError: (err) => {
@@ -208,7 +265,7 @@ export function GearPackChecklist({
           }
           setScanStatus("got");
           setScanMessage("Tag read — checking it off…");
-          window.location.hash = `#/equipment-tag/${match[1]}/work`;
+          handleScannedTag(match[1]);
         };
         reader.onreadingerror = () => {
           setScanStatus("error");
@@ -305,7 +362,7 @@ export function GearPackChecklist({
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
           <span style={{ fontSize: 12, fontWeight: 800, color: "rgba(255,255,255,0.75)" }}>
-            Packed {packedCount} of {totalCount}
+            {leg === "toHome" ? "Returned" : "Packed"} {packedCount} of {totalCount}
           </span>
           <span style={{ fontSize: 12, fontWeight: 800, color: packedCount === totalCount && totalCount ? "#4ADE80" : "#C4B5FD" }}>
             {pct}%
@@ -330,7 +387,7 @@ export function GearPackChecklist({
             minHeight: 48,
           }}
         >
-          <PhoneGlyph /> Scan tag
+          <PhoneGlyph /> Scan equipment
         </button>
         <button
           type="button"
@@ -428,6 +485,43 @@ export function GearPackChecklist({
         })
       )}
 
+      {scanNotice ? (
+        <div style={{
+          marginBottom: 14, padding: "14px 16px", borderRadius: 14,
+          background: C.surface, border: `1px solid ${C.border}`,
+        }}>
+          <div style={{ fontWeight: 800, marginBottom: 6 }}>{scanNotice.message}</div>
+          {scanNotice.verdict?.warnings?.includes("not_on_list") ? <div style={{ fontSize: 13, color: C.muted }}>This item is not on the event list.</div> : null}
+          {scanNotice.verdict?.warnings?.includes("duplicate") ? <div style={{ fontSize: 13, color: C.muted }}>This item was already scanned.</div> : null}
+          {scanNotice.verdict?.warnings?.includes("reserved_elsewhere") ? <div style={{ fontSize: 13, color: C.muted }}>This item is reserved somewhere else today.</div> : null}
+          {scanNotice.item && !scanNotice.verdict?.duplicate ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (onApplyScan) onApplyScan(scanNotice.item, { addToList: Boolean(scanNotice.verdict?.notOnList) });
+                else if (!idsInclude(loadedIds, scanNotice.item.id)) onToggle?.(scanNotice.item.id);
+                setScanNotice({ message: `${scanNotice.item.name} checked off.` });
+              }}
+              style={{
+                marginTop: 10, background: C.accent, color: "#fff", border: "none", borderRadius: 99,
+                minHeight: 40, padding: "8px 14px", fontWeight: 800, cursor: "pointer", fontFamily: "inherit",
+              }}
+            >
+              Add anyway
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {still.length > 0 ? (
+        <div style={{ marginBottom: 14 }}>
+          <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 6 }}>Still missing</div>
+          {still.map((item) => (
+            <div key={item.id} style={{ fontSize: 13, color: C.muted, padding: "3px 0" }}>{item.name}</div>
+          ))}
+        </div>
+      ) : null}
+
       {still.length === 0 && list.length > 0 && (
         <div style={{
           marginTop: 4, padding: "14px 16px", borderRadius: 14,
@@ -441,10 +535,7 @@ export function GearPackChecklist({
       {qrOpen && (
         <GearQrScanSheet
           onClose={() => setQrOpen(false)}
-          onTagId={(id) => {
-            setQrOpen(false);
-            window.location.hash = `#/equipment-tag/${id}/work`;
-          }}
+          onTagId={(id) => handleScannedTag(id)}
         />
       )}
 

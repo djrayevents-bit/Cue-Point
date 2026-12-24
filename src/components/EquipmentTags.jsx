@@ -687,35 +687,7 @@ export function EquipmentNfcModal({ item, onClose }) {
   );
 }
 
-export function EquipmentTagPublicPage({ id }) {
-  const [tag, setTag] = useState(null);
-  const [missing, setMissing] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchEquipmentTag(id, { owner: false })
-      .then((next) => { if (!cancelled) setTag(next); })
-      .catch((error) => { if (!cancelled && error.status === 404) setMissing(true); });
-    return () => { cancelled = true; };
-  }, [id]);
-
-  return (
-    <PageShell>
-      <p style={{ letterSpacing: "0.16em", textTransform: "uppercase", fontSize: 12, fontWeight: 800, color: C.muted, margin: 0 }}>Public page</p>
-      {missing ? <h1 style={{ fontSize: 32, margin: 0 }}>No tag uses this address</h1> : null}
-      {!missing && !tag ? <p style={{ color: C.muted }}>Loading this equipment…</p> : null}
-      {tag ? (
-        <>
-          <h1 style={{ fontSize: 36, lineHeight: 1.15, margin: 0 }}>{tag.name}</h1>
-          <p style={{ margin: 0, color: C.muted, fontSize: 16, lineHeight: 1.5, maxWidth: 520 }}>
-            This is the visitor page for this equipment. It shows the name only. Notes and destinations are not on this page.
-          </p>
-        </>
-      ) : null}
-      <a href="#equipment" style={{ color: BRAND_ACCENT, fontWeight: 800 }}>Back to CuePoint</a>
-    </PageShell>
-  );
-}
+export { EquipmentTagPublicPage } from "./EquipmentPublicContact";
 
 export function EquipmentTagWorkPage({
   id,
@@ -818,6 +790,7 @@ export function EquipmentTagWorkPage({
             </p>
           ) : null}
           <p style={{ margin: 0, whiteSpace: "pre-wrap", fontSize: 16, lineHeight: 1.5 }}>{tag.note || item?.notes || "No note on this tag."}</p>
+          <a href={`#/equipment-tag/${id}`} style={{ color: BRAND_ACCENT, fontWeight: 800 }}>Public contact page</a>
           <a href="#equipment" style={{ color: BRAND_ACCENT, fontWeight: 800 }}>All equipment</a>
           {item ? (
             <section style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 18, padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
