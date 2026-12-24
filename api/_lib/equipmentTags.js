@@ -212,13 +212,13 @@ function decideTap({ tag, operatorUserId, asVisitor, origin }) {
       },
     };
   }
-  const useInApp = Boolean(operatorUserId) && operatorUserId === tag.userId && !asVisitor;
-  const destination = useInApp ? tag.inApp : tag.publicDestination;
-  const hash = useInApp
-    ? `#/equipment-tag/${encodeURIComponent(tag.id)}/work`
-    : `#/equipment-tag/${encodeURIComponent(tag.id)}`;
+  // Every tap lands on the public contact page. The page itself decides whether
+  // a signed-in owner should see scan progress or a Manage this item link.
+  const hash = `#/equipment-tag/${encodeURIComponent(tag.id)}`;
   const internalUrl = appUrl(origin, hash);
-  const location = resolveDestination(destination, internalUrl, origin);
+  const location = asVisitor && tag.publicDestination?.kind === "external"
+    ? resolveDestination(tag.publicDestination, internalUrl, origin)
+    : internalUrl;
   if (!/^https?:\/\//i.test(location)) {
     throw new Error("Redirect location must be an absolute http(s) URL.");
   }

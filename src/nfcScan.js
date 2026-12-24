@@ -88,8 +88,9 @@ export function decodeNdefUri(record) {
 export function extractEquipmentTagId(urlOrText) {
   const s = String(urlOrText || "");
   const match = s.match(/\/t\/([a-z0-9]{10})/i)
+    || s.match(/cuepoint:\/\/t\/([a-z0-9]{10})/i)
     || s.match(/equipment-tag\/([a-z0-9]{10})/i);
-  return match ? match[1] : null;
+  return match ? match[1].toLowerCase() : null;
 }
 
 export function extractEquipmentTagIdFromNfcEvent(event) {
@@ -116,7 +117,7 @@ export function canUseNativeNfc() {
  */
 export async function startNativeNfcScan({ onTagId, onError, alertMessage } = {}) {
   if (!canUseNativeNfc()) {
-    const err = new Error("Open Gear pack in the CuePoint iPhone app to scan tags.");
+    const err = new Error("Open CuePoint on this iPhone to scan a QR code, or tap the gear tag from the lock screen.");
     onError?.(err);
     throw err;
   }
@@ -196,4 +197,52 @@ export async function startNativeNfcScan({ onTagId, onError, alertMessage } = {}
   }
 
   return stop;
+}
+
+function uriRecordForHttps(url) {
+  const trimmed = String(url || "").trim();
+  const prefix = /^https:\/\//i.test(trimmed) ? 0x04 : 0x00;
+  const rest = prefix === 0x04 ? trimmed.replace(/^https:\/\//i, "") : trimmed;
+  const payload = [prefix, ...Array.from(new TextEncoder().encode(rest))];
+  return { tnf: 0x01, type: [0x55], id: [], payload };
+}
+
+/**
+ * Write a CuePoint HTTPS URL onto a tag. Needs Apple's paid NFC Tag Reading
+ * capability. Free Personal Team installs cannot start this session.
+ */
+export async function writeNativeNfcUrl(url, { alertMessage } = {}) {
+  if (!canUseNativeNfc()) {
+    throw new Error("Writing from CuePoint needs the iPhone app with NFC Tag Reading. On a free Apple ID, write the URL with the NFC Tools app instead.");
+  }
+  const { CapacitorNfc } = await import("@capgo/capacitor-nfc");
+  let listener;
+  try {
+    const written = await new Promise(async (resolve, reject) => {
+      listener = await CapacitorNfc.addListener("nfcEvent", async () => {
+        try {
+          await CapacitorNfc.write({
+            allowFormat: true,
+            records: [uriRecordForHttps(url)],
+          });
+          resolve(true);
+        } catch (err) {
+          reject(err instanceof Error ? err : new Error(errMessage(err)));
+        }
+      });
+      try {
+        await CapacitorNfc.startScanning({
+          invalidateAfterFirstRead: false,
+          alertMessage: alertMessage || "Hold the top of your iPhone near the blank gear tag.",
+          iosSessionType: "ndef",
+        });
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error(errMessage(err)));
+      }
+    });
+    return written;
+  } finally {
+    try { await listener?.remove?.(); } catch { /* ignore */ }
+    try { await CapacitorNfc.stopScanning(); } catch { /* ignore */ }
+  }
 }

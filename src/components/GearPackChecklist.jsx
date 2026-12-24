@@ -1,7 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { groupEquipmentByCategory, idsInclude } from "../gearPack";
-import { listEquipmentTags, tagAppTapUrl } from "../equipmentTagsApi";
+import { fetchEquipmentTag, listEquipmentTags, tagWriteUrl } from "../equipmentTagsApi";
 import { canUseNativeNfc, startNativeNfcScan } from "../nfcScan";
+import { GearQrScanSheet } from "./GearQrScan";
+import { evaluateScan, makeScanSession } from "../equipmentScanSession";
+import { saveScanSession } from "../equipmentScanSessionApi";
+import { supabase } from "../supabase";
 
 const EVENT_LEGS = [
   {
@@ -71,6 +75,11 @@ export function GearPackChecklist({
   onToggle,
   variant = "event",
   onAddItem,
+  event = null,
+  events = [],
+  rentals = [],
+  equipment = [],
+  onApplyScan,
 }) {
   const LEGS = variant === "rental" ? RENTAL_LEGS : EVENT_LEGS;
   const list = items || [];
@@ -82,10 +91,60 @@ export function GearPackChecklist({
   const pct = totalCount ? Math.round((packedCount / totalCount) * 100) : 0;
 
   const [scanOpen, setScanOpen] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [scanNotice, setScanNotice] = useState(null);
   const [scanStatus, setScanStatus] = useState("idle"); // idle | listening | got | unsupported | error
   const [scanMessage, setScanMessage] = useState("");
   const [tagByEquipmentId, setTagByEquipmentId] = useState({});
   const ndefRef = useRef(null);
+
+  useEffect(() => {
+    if (!event?.id || !leg || variant !== "event") return undefined;
+    let cancelled = false;
+    (async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.user || cancelled) return;
+      try {
+        await saveScanSession(session.user.id, makeScanSession({ eventId: event.id, mode: leg }));
+      } catch { /* session write is best-effort in local dev */ }
+    })();
+    return () => { cancelled = true; };
+  }, [event?.id, leg, variant]);
+
+  async function handleScannedTag(tagId) {
+    setQrOpen(false);
+    setScanOpen(false);
+    try {
+      const tag = await fetchEquipmentTag(tagId, { owner: true });
+      const item = (equipment.length ? equipment : list).find((row) => String(row.id) === String(tag?.equipmentId || ""));
+      if (!item) {
+        setScanNotice({ message: "That tag is not assigned to a piece of gear." });
+        return;
+      }
+      if (!event) {
+        if (!idsInclude(loadedIds, item.id)) onToggle?.(item.id);
+        setScanNotice({ message: `${item.name} checked off.` });
+        return;
+      }
+      const session = makeScanSession({ eventId: event.id, mode: leg });
+      const verdict = evaluateScan({ item, event, events, rentals, session });
+      if (verdict.warnings.length) {
+        setScanNotice({
+          item,
+          verdict,
+          message: verdict.duplicate
+            ? `${item.name} is already checked off.`
+            : `${item.name} needs a decision before it is checked off.`,
+        });
+        return;
+      }
+      if (onApplyScan) onApplyScan(item, { addToList: false });
+      else if (!idsInclude(loadedIds, item.id)) onToggle?.(item.id);
+      setScanNotice({ message: `${item.name} checked off.` });
+    } catch (err) {
+      setScanNotice({ message: err.message || "Could not read that tag." });
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -118,9 +177,8 @@ export function GearPackChecklist({
 
     let cancelled = false;
 
-    // Prefer Core NFC when the Apple NFC entitlement is available.
-    // If not (common until NFC Tag Reading is on the App ID), fall back to
-    // holding a cuepoint:// tag — iOS opens CuePoint and checks the item off.
+    // Native NFC needs Apple's paid NFC Tag Reading capability.
+    // On a free Apple ID, fall back to a lock-screen https tap or the QR code.
     if (canUseNativeNfc()) {
       (async () => {
         try {
@@ -130,7 +188,7 @@ export function GearPackChecklist({
               if (cancelled) return;
               setScanStatus("got");
               setScanMessage("Tag read — checking it off…");
-              window.location.hash = `#/equipment-tag/${id}/work`;
+              handleScannedTag(id);
               setScanOpen(false);
             },
             onError: (err) => {
@@ -143,7 +201,7 @@ export function GearPackChecklist({
               }
               // Soft fallback — URL-scheme tags still work without Core NFC.
               setScanStatus("listening");
-              setScanMessage("Hold the tag to your iPhone. Use the App URL (cuepoint://…) on the tag so CuePoint opens — not Safari.");
+              setScanMessage("This install cannot read NFC itself. Tap the tag from the lock screen, or scan the QR code on the case.");
             },
           });
           if (cancelled) {
@@ -156,7 +214,7 @@ export function GearPackChecklist({
         } catch (err) {
           if (cancelled) return;
           setScanStatus("listening");
-          setScanMessage("Hold the tag to your iPhone. Tags must use the App URL (cuepoint://…) so CuePoint opens instead of Safari.");
+          setScanMessage("This install cannot read NFC itself. Tap the https tag from the lock screen, or scan the QR code.");
         }
       })();
 
@@ -174,7 +232,7 @@ export function GearPackChecklist({
     const NDEF = typeof window !== "undefined" ? window.NDEFReader : null;
     if (!NDEF) {
       setScanStatus("listening");
-      setScanMessage("Hold the tag to your phone. Write the App URL (cuepoint://…) on gear tags so CuePoint opens instead of Safari.");
+      setScanMessage("Tap the gear tag, or scan the QR code on the case.");
       return undefined;
     }
 
@@ -207,7 +265,7 @@ export function GearPackChecklist({
           }
           setScanStatus("got");
           setScanMessage("Tag read — checking it off…");
-          window.location.hash = `#/equipment-tag/${match[1]}/work`;
+          handleScannedTag(match[1]);
         };
         reader.onreadingerror = () => {
           setScanStatus("error");
@@ -304,7 +362,7 @@ export function GearPackChecklist({
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
           <span style={{ fontSize: 12, fontWeight: 800, color: "rgba(255,255,255,0.75)" }}>
-            Packed {packedCount} of {totalCount}
+            {leg === "toHome" ? "Returned" : "Packed"} {packedCount} of {totalCount}
           </span>
           <span style={{ fontSize: 12, fontWeight: 800, color: packedCount === totalCount && totalCount ? "#4ADE80" : "#C4B5FD" }}>
             {pct}%
@@ -329,7 +387,19 @@ export function GearPackChecklist({
             minHeight: 48,
           }}
         >
-          <PhoneGlyph /> Scan tag
+          <PhoneGlyph /> Scan equipment
+        </button>
+        <button
+          type="button"
+          onClick={() => setQrOpen(true)}
+          style={{
+            width: "100%", marginTop: 10, display: "flex", alignItems: "center", justifyContent: "center",
+            padding: "12px 16px", borderRadius: 14, border: "1px solid rgba(255,255,255,0.2)", cursor: "pointer",
+            background: "transparent", color: "#fff", fontWeight: 800, fontSize: 15, fontFamily: "inherit",
+            minHeight: 48,
+          }}
+        >
+          Scan QR code
         </button>
       </div>
 
@@ -415,6 +485,43 @@ export function GearPackChecklist({
         })
       )}
 
+      {scanNotice ? (
+        <div style={{
+          marginBottom: 14, padding: "14px 16px", borderRadius: 14,
+          background: C.surface, border: `1px solid ${C.border}`,
+        }}>
+          <div style={{ fontWeight: 800, marginBottom: 6 }}>{scanNotice.message}</div>
+          {scanNotice.verdict?.warnings?.includes("not_on_list") ? <div style={{ fontSize: 13, color: C.muted }}>This item is not on the event list.</div> : null}
+          {scanNotice.verdict?.warnings?.includes("duplicate") ? <div style={{ fontSize: 13, color: C.muted }}>This item was already scanned.</div> : null}
+          {scanNotice.verdict?.warnings?.includes("reserved_elsewhere") ? <div style={{ fontSize: 13, color: C.muted }}>This item is reserved somewhere else today.</div> : null}
+          {scanNotice.item && !scanNotice.verdict?.duplicate ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (onApplyScan) onApplyScan(scanNotice.item, { addToList: Boolean(scanNotice.verdict?.notOnList) });
+                else if (!idsInclude(loadedIds, scanNotice.item.id)) onToggle?.(scanNotice.item.id);
+                setScanNotice({ message: `${scanNotice.item.name} checked off.` });
+              }}
+              style={{
+                marginTop: 10, background: C.accent, color: "#fff", border: "none", borderRadius: 99,
+                minHeight: 40, padding: "8px 14px", fontWeight: 800, cursor: "pointer", fontFamily: "inherit",
+              }}
+            >
+              Add anyway
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {still.length > 0 ? (
+        <div style={{ marginBottom: 14 }}>
+          <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 6 }}>Still missing</div>
+          {still.map((item) => (
+            <div key={item.id} style={{ fontSize: 13, color: C.muted, padding: "3px 0" }}>{item.name}</div>
+          ))}
+        </div>
+      ) : null}
+
       {still.length === 0 && list.length > 0 && (
         <div style={{
           marginTop: 4, padding: "14px 16px", borderRadius: 14,
@@ -423,6 +530,13 @@ export function GearPackChecklist({
         }}>
           Everything on this list is packed.
         </div>
+      )}
+
+      {qrOpen && (
+        <GearQrScanSheet
+          onClose={() => setQrOpen(false)}
+          onTagId={(id) => handleScannedTag(id)}
+        />
       )}
 
       {scanOpen && (
@@ -434,7 +548,7 @@ export function GearPackChecklist({
             const tag = tagByEquipmentId[String(item.id)];
             return {
               name: item.name || "Gear",
-              url: tag?.id ? tagAppTapUrl(tag.id) : null,
+              url: tag?.id ? tagWriteUrl(tag.id) : null,
             };
           })}
           onClose={() => setScanOpen(false)}
@@ -445,7 +559,7 @@ export function GearPackChecklist({
 }
 
 function ScanSheet({ C, status, message, rewriteRows = [], onClose }) {
-  const needsRewrite = /cuepoint:\/\//i.test(String(message || ""));
+  const needsRewrite = /cannot read NFC|Scan QR|lock screen/i.test(String(message || ""));
   return (
     <div
       role="dialog"
@@ -494,7 +608,7 @@ function ScanSheet({ C, status, message, rewriteRows = [], onClose }) {
         </div>
         <div style={{ fontSize: 14, color: C.muted, lineHeight: 1.5, marginBottom: 16, textAlign: "left" }}>
           {needsRewrite
-            ? "That banner means the tag still has the old website URL. Open NFC Tools (or any NFC writer), erase the tag, and write one of these App URLs as a URL/URI record:"
+            ? "Write one of these https URLs onto the tag as a URL/URI record, or scan the matching QR code:"
             : (message || "Hold the top of your iPhone near the gear tag.")}
         </div>
         {needsRewrite && rewriteRows.some((row) => row.url) ? (

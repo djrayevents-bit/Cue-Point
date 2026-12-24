@@ -30,10 +30,13 @@ import { applyTimelineToStore, applyMcScriptsToStore, applyTimelineNoteToStore }
 import { runAutomationScan, mergeAutomationText, seedBaselineAutomationRuns } from './automationEngine';
 import { AutomationsPage, ensureAutomationsSeeded, shouldClearPrebuiltAutomations, markPrebuiltAutomationsCleared } from './AutomationsPage';
 import { PhoneApp, useIsPhoneViewport } from './components/PhoneApp';
-import { EquipmentNfcModal, EquipmentTagPublicPage, EquipmentTagWorkPage, GearNfcUrlPanel } from './components/EquipmentTags';
+import { EquipmentNfcModal, EquipmentTagWorkPage, GearNfcUrlPanel } from './components/EquipmentTags';
+import { EquipmentPublicContactEditor, EquipmentTagPublicPage } from './components/EquipmentPublicContact';
+import { GearQrScanSheet } from './components/GearQrScan';
 import { GearPackChecklist } from './components/GearPackChecklist';
 import { syncOperatorCookie, clearOperatorCookie, fetchEquipmentTag } from './equipmentTagsApi';
 import { clearPackListen, gearPackLists, groupEquipmentByCategory, packReceiveFromHash, readPackListen, withItemLoaded, writePackListen } from './gearPack';
+import { applyScanToEvent } from './equipmentScanSession';
 import {
   DEFAULT_GEAR_BUSINESSES, INVENTORY_STATUSES, availabilityOnDate, businessTag,
   eventReservedQty, inventoryStatus, inventoryStatusLabel, minAvailabilityInRange,
@@ -16238,6 +16241,18 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                 loadedIds={packLeg === "toHome" ? gearLists.toHome : gearLists.toEvent}
                 onToggle={togglePackItem}
                 onAddItem={() => setShowGearPicker(true)}
+                event={ev}
+                events={events}
+                rentals={rentals}
+                equipment={equipment}
+                onApplyScan={(item, opts) => {
+                  setEvents((prev) => prev.map((row) => String(row.id) === String(ev.id) ? applyScanToEvent(row, item.id, packLeg, opts) : row));
+                  if (opts?.addToList) {
+                    setEquipment((prev) => prev.map((row) => String(row.id) === String(item.id)
+                      ? { ...row, assignedEventIds: Array.from(new Set([...(row.assignedEventIds || []), ev.id])) }
+                      : row));
+                  }
+                }}
               />
               {packLeg && (
                 <button type="button" onClick={() => setShowGearPicker(true)} style={{
@@ -18498,6 +18513,18 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                       loadedIds={packLeg === "toHome" ? gearLists.toHome : gearLists.toEvent}
                       onToggle={togglePackItem}
                       onAddItem={() => setShowGearPicker(true)}
+                      event={ev}
+                      events={events}
+                      rentals={rentals}
+                      equipment={equipment}
+                      onApplyScan={(item, opts) => {
+                        setEvents((prev) => prev.map((row) => String(row.id) === String(ev.id) ? applyScanToEvent(row, item.id, packLeg, opts) : row));
+                        if (opts?.addToList) {
+                          setEquipment((prev) => prev.map((row) => String(row.id) === String(item.id)
+                            ? { ...row, assignedEventIds: Array.from(new Set([...(row.assignedEventIds || []), ev.id])) }
+                            : row));
+                        }
+                      }}
                     />
                   </EDCard>
                 </div>
@@ -23849,6 +23876,7 @@ const Equipment = () => {
   const [showNew, setShowNew] = useState(false);
   const [assignItem, setAssignItem] = useState(null);
   const [nfcItem, setNfcItem] = useState(null);
+  const [scanGearOpen, setScanGearOpen] = useState(false);
   const [repairItem, setRepairItem] = useState(null);
   const [editItem, setEditItem] = useState(null);
   const [viewItemId, setViewItemId] = useState(null);
@@ -23932,12 +23960,26 @@ const Equipment = () => {
       )}
       {assignItem && <AssignToEventModal item={assignItem} itemType="Equipment" onClose={() => setAssignItem(null)} onSave={updated => { applyEquipmentAssignments(updated, setEquipment, setEvents); setToast("Assignments saved!"); setAssignItem(null); }} />}
       {nfcItem && <EquipmentNfcModal item={nfcItem} onClose={() => setNfcItem(null)} />}
+      {scanGearOpen && (
+        <GearQrScanSheet
+          onClose={() => setScanGearOpen(false)}
+          onTagId={(id) => {
+            setScanGearOpen(false);
+            window.location.hash = `#/equipment-tag/${id}/work`;
+          }}
+        />
+      )}
       {repairItem && <RepairDetailModal item={repairItem} onClose={() => setRepairItem(null)} onSave={fields => { setEquipment(prev => prev.map(e => e.id === repairItem.id ? { ...e, ...fields } : e)); setToast("Repair info saved!"); }} />}
       {editItem && <EditEquipmentModal item={editItem} categories={CATEGORIES} locations={LOCATIONS} onClose={() => setEditItem(null)} onSave={ef => { setEquipment(prev => prev.map(e => e.id === editItem.id ? { ...e, ...ef } : e)); setEditItem(null); setToast("Equipment updated!"); }} />}
 
+      <EquipmentPublicContactEditor />
+
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: isPhone ? "stretch" : "center", marginBottom: 20, gap: 12, flexWrap: "wrap" }}>
         <div><h2 style={{ fontSize: isPhone ? 26 : 32, fontWeight: 800, letterSpacing: "-0.03em", marginBottom: 4 }}>Equipment</h2><p style={{ color: C.muted, fontSize: 13 }}>Track rental gear, reserve it for events, and see what is free on a date</p></div>
-        <Btn size="sm" onClick={() => setShowNew(true)}>+ Add Equipment</Btn>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <Btn size="sm" variant="ghost" onClick={() => setScanGearOpen(true)}>Scan gear tag</Btn>
+          <Btn size="sm" onClick={() => setShowNew(true)}>+ Add Equipment</Btn>
+        </div>
       </div>
 
       <div style={{ display: "flex", gap: 14, marginBottom: 20, flexWrap: "wrap" }}>
@@ -34468,6 +34510,7 @@ const AppInner = () => {
   const isPhone = useIsPhoneViewport(768);
   const {
     events, setEvents, leads, invoices, clients, contracts, equipment, setEquipment, wardrobe, setWardrobe,
+    rentals, setRentals,
     dashboardTodos, setDashboardTodos, taskCompletions, setTaskCompletions, taskAlertColors,
     meetings, setMeetings, meetingSettings, setMeetingSettings, blockedDates, timeFormat,
     questionnaireInstances, requests, notifications, setNotifications,
@@ -34927,7 +34970,7 @@ const AppInner = () => {
         if (event === "SIGNED_OUT") clearOperatorCookie().catch(() => {});
         setCurrentUser(null);
         setScreen(s => s === "signup" ? "signup" : "login");
-        setSection("dashboard");
+        if (!String(window.location.hash || "").startsWith("#/equipment-tag/")) setSection("dashboard");
       }
     });
 
@@ -34951,9 +34994,9 @@ const AppInner = () => {
     let remove;
     const openFromUrl = (raw) => {
       const url = String(raw || "");
-      const tag = url.match(/\/t\/([a-z0-9]{10})/i) || url.match(/equipment-tag\/([a-z0-9]{10})/i);
+      const tag = url.match(/\/t\/([a-z0-9]{10})/i) || url.match(/cuepoint:\/\/t\/([a-z0-9]{10})/i) || url.match(/equipment-tag\/([a-z0-9]{10})/i);
       if (!tag) return;
-      const next = `#/equipment-tag/${tag[1]}/work`;
+      const next = `#/equipment-tag/${tag[1]}`;
       if (window.location.hash !== next) window.location.hash = next;
     };
     import("@capacitor/app").then(async ({ App }) => {
@@ -35045,9 +35088,17 @@ const AppInner = () => {
     <ThemeContext.Provider value={{ C: LIGHT_THEME }}>
       <ProfileContext.Provider value={{ profile, setProfile }}>
         <div style={{ fontFamily: BRAND_FONT, background: C.bg, color: C.text, minHeight: "100vh" }}>
-          {equipmentTagId && equipmentTagWork && !packReceive ? (
-            <EquipmentTagWorkPage id={equipmentTagId} />
-          ) : equipmentTagId && !packReceive ? (
+          {equipmentTagId && equipmentTagWork && !(currentUser && isPartnerUser(currentUser)) ? (
+            <EquipmentTagWorkPage
+              id={equipmentTagId}
+              equipment={equipment}
+              setEquipment={setEquipment}
+              events={events}
+              setEvents={setEvents}
+              rentals={rentals}
+              setRentals={setRentals}
+            />
+          ) : equipmentTagId ? (
             <EquipmentTagPublicPage id={equipmentTagId} />
           ) : standaloneContractId ? (
             <StandaloneContractSigning />
