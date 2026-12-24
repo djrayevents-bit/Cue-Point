@@ -96,8 +96,8 @@ async function resolveAuth(req, supabase) {
     }
   }
 
-  const eventId = req.query?.eventId;
-  const portalToken = req.query?.token;
+  const eventId = req.body?.eventId || req.query?.eventId;
+  const portalToken = req.body?.token;
   if (!eventId || !portalToken) {
     return { ok: false, status: 401, error: "Unauthorized" };
   }
@@ -162,10 +162,12 @@ module.exports = async (req, res) => {
     res.setHeader("Access-Control-Allow-Origin", origin);
   }
   res.setHeader("Vary", "Origin");
-  res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
   if (req.method === "OPTIONS") return res.status(200).end();
-  if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
+  if (req.method !== "GET" && req.method !== "POST") {
+    return res.status(405).json({ error: "Method not allowed" });
+  }
 
   const supabase = createClient(
     process.env.SUPABASE_URL,
@@ -179,7 +181,7 @@ module.exports = async (req, res) => {
     return res.status(429).json({ error: "Too many requests. Please wait a moment." });
   }
 
-  const { q } = req.query;
+  const q = req.method === "POST" ? req.body?.q : req.query?.q;
   if (!q || !String(q).trim()) return res.status(400).json({ error: "Query required" });
 
   try {
@@ -188,6 +190,6 @@ module.exports = async (req, res) => {
     return res.status(200).json({ tracks: result.tracks });
   } catch (err) {
     console.error("Spotify search error:", err.message);
-    return res.status(500).json({ error: err.message });
+    return res.status(500).json({ error: "Search failed" });
   }
 };

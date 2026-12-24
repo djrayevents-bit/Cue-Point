@@ -1,15 +1,7 @@
 const { createClient } = require("@supabase/supabase-js");
 const ALLOWED_ORIGINS = require("./_lib/allowedOrigins");
-
-/**
- * Soft-start admin inbox for product/support notifyAdmin sends (server-only).
- * Client email to leads/clients/events is gated by contact lookup below.
- */
-function adminNotifyEmail() {
-  const fromEnv = String(process.env.ADMIN_NOTIFY_EMAIL || "").trim().toLowerCase();
-  if (fromEnv.includes("@")) return fromEnv;
-  return "ivstudiogroup@gmail.com";
-}
+const { adminNotifyEmail } = require("./_lib/adminEmail");
+const { resolveEmailHtml } = require("./_lib/emailHtml");
 
 const rateLimitMap = new Map();
 const WINDOW_MS = 60 * 1000;
@@ -118,22 +110,6 @@ function sanitizeFromName(name) {
   return cleaned || "CuePoint";
 }
 
-function escHtml(s) {
-  return String(s ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-function resolveHtml({ html, text }) {
-  if (html != null && String(html).trim()) return String(html);
-  if (text != null && String(text).trim()) {
-    return `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.65;color:#1A1A2E;white-space:pre-wrap">${escHtml(text).replace(/\n/g, "<br/>")}</div>`;
-  }
-  return null;
-}
-
 module.exports = async (req, res) => {
   const origin = req.headers.origin;
   if (ALLOWED_ORIGINS.has(origin)) {
@@ -165,7 +141,7 @@ module.exports = async (req, res) => {
   const notifyAdmin = body.notifyAdmin === true;
   const to = notifyAdmin ? adminNotifyEmail() : body.to;
   const subject = body.subject;
-  const htmlBody = resolveHtml({ html: body.html, text: body.text });
+  const htmlBody = resolveEmailHtml({ html: body.html, text: body.text });
 
   if (!to || !subject || !htmlBody) {
     return res.status(400).json({ error: "Missing fields (to, subject, and html or text required)" });
@@ -215,6 +191,6 @@ module.exports = async (req, res) => {
     return res.status(200).json({ success: true });
   } catch (err) {
     console.error("send-email error:", err.message);
-    return res.status(500).json({ error: err.message || "Send failed" });
+    return res.status(500).json({ error: "Send failed" });
   }
 };

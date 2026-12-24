@@ -80,7 +80,6 @@ module.exports = async (req, res) => {
     if (!emailOk) return res.status(400).json({ error: "Valid billing email required" });
     const { data: updated, error: linkErr } = await supabase.auth.admin.updateUserById(user.id, {
       email: bodyEmail,
-      email_confirm: true,
       user_metadata: {
         ...(user.user_metadata || {}),
         billing_email: bodyEmail,
@@ -88,7 +87,7 @@ module.exports = async (req, res) => {
     });
     if (linkErr) {
       console.error("stripe link email:", linkErr.message);
-      return res.status(400).json({ error: linkErr.message || "Could not attach email" });
+      return res.status(400).json({ error: "Could not attach email" });
     }
     authEmail = updated?.user?.email || bodyEmail;
   }
@@ -219,6 +218,6 @@ module.exports = async (req, res) => {
     return res.status(200).json({ url: session.url });
   } catch (err) {
     console.error("stripe api error:", err.message);
-    return res.status(500).json({ error: err.message });
+    return res.status(500).json({ error: "Billing request failed" });
   }
 };

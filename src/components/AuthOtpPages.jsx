@@ -10,6 +10,7 @@ import {
   requestAuthOtp,
   verifyEmailOtpOnClient,
 } from '../authOtp';
+import { PUBLIC_SIGNUP_ENABLED } from '../privateOs';
 
 const AUTH_CARD = {
   width: '100%', maxWidth: 420, background: '#fff', borderRadius: 22,
@@ -141,6 +142,8 @@ export function LoginPage({ AuthShell, goToSignup }) {
       setCode('');
       if (data?.deliveredVia === 'email_fallback' && data?.message) {
         setInfo(data.message);
+      } else {
+        setInfo('If that account exists, a code is on the way.');
       }
     } catch (e) {
       setError(mapOtpError(e, { channel, creating: false }));
@@ -157,17 +160,22 @@ export function LoginPage({ AuthShell, goToSignup }) {
     try {
       let emailForVerify = verifyEmail || (channel === 'email' ? email.trim() : '');
       if (!emailForVerify && channel === 'sms') {
-        // Resolve account email without consuming the OTP on the server.
-        const resolved = await requestAuthOtp({
-          action: 'resolve',
-          channel: 'sms',
-          phone: sentTo || normalizePhoneE164(phone),
-        });
-        emailForVerify = String(resolved?.email || '').trim();
-        setVerifyEmail(emailForVerify);
+        try {
+          const resolved = await requestAuthOtp({
+            action: 'resolve',
+            channel: 'sms',
+            phone: sentTo || normalizePhoneE164(phone),
+          });
+          emailForVerify = String(resolved?.email || '').trim();
+          setVerifyEmail(emailForVerify);
+        } catch {
+          setError('That code is invalid or expired. Request a new one.');
+          setLoading(false);
+          return;
+        }
       }
       if (!isValidEmail(emailForVerify)) {
-        setError('Couldn’t match that number to an email. Try email login.');
+        setError('That code is invalid or expired. Request a new one.');
         setLoading(false);
         return;
       }
@@ -181,12 +189,12 @@ export function LoginPage({ AuthShell, goToSignup }) {
 
   return (
     <AuthShell
-      topRight={(
+      topRight={PUBLIC_SIGNUP_ENABLED ? (
         <div style={{ fontSize: 14, color: 'rgba(255,255,255,0.75)' }}>
           New here?{' '}
           <span onClick={goToSignup} style={{ color: '#fff', fontWeight: 800, cursor: 'pointer' }}>Start free →</span>
         </div>
-      )}
+      ) : null}
       footerItems={['Password-free', 'Cloud synced', 'Works everywhere']}
     >
       <div style={AUTH_CARD}>

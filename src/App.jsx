@@ -22,6 +22,7 @@ import {
   timeToMinutes, localeTimeOptions, to24HourString, formatNow,
 } from './timeFormat';
 import { invoiceLinksToEvent, invoicePaidAmount, eventPaidTotals } from './eventMoney';
+import { PUBLIC_SIGNUP_ENABLED } from './privateOs';
 import { buildBusinessContextSnapshot, enrichEventForCue, sanitizeCueHistory } from './cueContext';
 import { applyTimelineToStore, applyMcScriptsToStore, applyTimelineNoteToStore } from './cueActions';
 import { runAutomationScan, mergeAutomationText, seedBaselineAutomationRuns } from './automationEngine';
@@ -1674,10 +1675,11 @@ const makeInvoiceId = () => {
 const getUserBillingState = (user) => {
   if (!user) return { plan: null, status: null, role: null };
   const meta = user.user_metadata || {};
+  const app = user.app_metadata || {};
   return {
-    plan: user.plan || meta.plan || "trial",
-    status: user.subscriptionStatus || meta.subscription_status || null,
-    role: user.role || meta.role || "dj",
+    plan: user.plan || app.plan || meta.plan || "trial",
+    status: user.subscriptionStatus || app.subscription_status || meta.subscription_status || null,
+    role: user.role || app.role || "dj",
   };
 };
 
@@ -28065,18 +28067,20 @@ const PortalSpotifySearch = ({ placeholder, onAdd, brandColor, iStyle, eventId, 
     if (!q.trim()) { setResults([]); return; }
     setLoading(true);
     try {
-      const params = new URLSearchParams({ q });
-      if (eventId && token) {
-        params.set("eventId", String(eventId));
-        params.set("token", String(token));
-      }
-      const headers = (eventId && token) ? { "Content-Type": "application/json" } : await getAuthHeaders();
-      if (!(eventId && token) && !headers.Authorization) {
+      const portal = Boolean(eventId && token);
+      const headers = portal ? { "Content-Type": "application/json" } : await getAuthHeaders();
+      if (!portal && !headers.Authorization) {
         setResults([]);
         setLoading(false);
         return;
       }
-      const res = await fetch(`/api/spotify-search?${params.toString()}`, { headers });
+      const res = portal
+        ? await fetch("/api/spotify-search", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ q, eventId: String(eventId), token: String(token) }),
+          })
+        : await fetch(`/api/spotify-search?q=${encodeURIComponent(q)}`, { headers });
       const data = await res.json();
       setResults(data.tracks || []);
     } catch {}
@@ -34267,7 +34271,7 @@ const AppInner = () => {
     if (isDevAuthBypass()) return "app";
     if (window.location.hash === "#signup") {
       window.history.replaceState({}, "", window.location.pathname);
-      return "signup";
+      return PUBLIC_SIGNUP_ENABLED ? "signup" : "login";
     }
     const hasProfile = !!localStorage.getItem("cuepoint_djProfile");
     const hasEvents = !!localStorage.getItem("cuepoint_events");
@@ -34434,7 +34438,7 @@ const AppInner = () => {
             await supabase.auth.refreshSession();
             const { data: refreshed } = await supabase.auth.getSession();
             const meta = refreshed?.session?.user?.user_metadata || {};
-            const plan = meta.plan || refreshed?.session?.user?.app_metadata?.plan;
+            const plan = refreshed?.session?.user?.app_metadata?.plan || meta.plan;
             if (plan === "solo" || attempts >= 10) {
               setCurrentUser(u => {
                 const next = {
@@ -34498,6 +34502,7 @@ const AppInner = () => {
 
   const applyAuthUser = React.useCallback(async (authUser, doBootstrap = false) => {
     const meta = authUser.user_metadata || {};
+    const app = authUser.app_metadata || {};
     const fallbackName = meta.name
       || (authUser.email ? authUser.email.split("@")[0] : null)
       || authUser.phone
@@ -34508,11 +34513,12 @@ const AppInner = () => {
       email: billingEmail || authUser.email || null,
       phone: authUser.phone || meta.phone || null,
       name: fallbackName,
-      role: meta.role || "dj",
-      plan: meta.plan || "trial",
-      subscriptionStatus: meta.subscription_status || null,
+      role: app.role || "dj",
+      plan: app.plan || meta.plan || "trial",
+      subscriptionStatus: app.subscription_status || meta.subscription_status || null,
       preferredAuth: meta.preferred_auth || null,
       user_metadata: meta,
+      app_metadata: app,
     };
     setCurrentUser(user);
     window.__currentUser = user;
@@ -34572,13 +34578,14 @@ const AppInner = () => {
       const { data: { user }, error } = await supabase.auth.getUser();
       if (error || !user) return;
       const meta = user.user_metadata || {};
+      const app = user.app_metadata || {};
       setCurrentUser(prev => {
         if (!prev || prev.id !== user.id) return prev;
         const next = {
           ...prev,
-          plan: meta.plan || prev.plan,
-          role: meta.role || prev.role,
-          subscriptionStatus: meta.subscription_status || null,
+          plan: app.plan || meta.plan || prev.plan,
+          role: app.role || prev.role,
+          subscriptionStatus: app.subscription_status || meta.subscription_status || null,
           user_metadata: meta,
         };
         window.__currentUser = next;
@@ -34811,8 +34818,10 @@ const AppInner = () => {
                   </div>
                 </div>
               )}
-              {screen === "login" && <LoginPage goToSignup={() => setScreen("signup")} />}
-              {screen === "signup" && <SignupPage goToLogin={() => setScreen("login")} />}
+              {screen === "login" && <LoginPage goToSignup={() => setScreen(PUBLIC_SIGNUP_ENABLED ? "signup" : "login")} />}
+              {screen === "signup" && (PUBLIC_SIGNUP_ENABLED
+                ? <SignupPage goToLogin={() => setScreen("login")} />
+                : <LoginPage goToSignup={() => setScreen("login")} />)}
               {screen === "admin" && <SuperAdmin onLogout={handleLogout} />}
               {screen === "app" && currentUser && userHasCrmAccess(currentUser) && (
                 <div style={{ display: "flex", height: "100vh", overflow: "hidden", flexDirection: "column" }}>

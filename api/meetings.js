@@ -24,7 +24,10 @@ const {
   createZoomMeeting,
 } = require("./_lib/zoom");
 const { runMeetingReminders } = require("./_lib/meetingReminders");
+const { isCronAuthorized, isAllowedMeetLink } = require("./_lib/meetingSecurity");
 const ALLOWED_ORIGINS = require("./_lib/allowedOrigins");
+const { applyCors } = require("./_lib/cors");
+const { clientIp } = require("./_lib/rateLimit");
 
 /** URL-safe token with ≥128 bits of entropy. */
 function makeSecretToken(byteLength = 18) {
@@ -48,12 +51,6 @@ const normalizeHandle = (h) =>
 
 const slugFromProfile = (p) =>
   normalizeHandle(p?.bookingHandle || p?.subdomain || p?.djName || p?.businessName || "");
-
-function clientIp(req) {
-  const xf = req.headers["x-forwarded-for"];
-  if (typeof xf === "string" && xf.length) return xf.split(",")[0].trim();
-  return req.headers["x-real-ip"] || req.socket?.remoteAddress || "unknown";
-}
 
 function isRateLimited(key) {
   const now = Date.now();
@@ -444,8 +441,7 @@ async function findDjByHandle(handle) {
     if (slug === target || normalizeHandle(data.userId) === target) return data;
   }
 
-  const users = Object.values(byUser);
-  return users.length === 1 ? users[0] : null;
+  return null;
 }
 
 function slotTaken(meetings, date, startTime, endTime, excludeId) {
@@ -534,27 +530,20 @@ async function loadMeetingSettings(userId) {
 }
 
 module.exports = async function handler(req, res) {
-  const origin = req.headers.origin;
-  if (ALLOWED_ORIGINS.has(origin)) {
-    res.setHeader("Access-Control-Allow-Origin", origin);
-  } else {
-    res.setHeader("Access-Control-Allow-Origin", "*");
-  }
-  res.setHeader("Vary", "Origin");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  applyCors(req, res, {
+    methods: "GET, POST, PATCH, DELETE, OPTIONS",
+    headers: "Content-Type, Authorization",
+  });
   if (req.method === "OPTIONS") return res.status(200).end();
 
   try {
     // --- Cron: daily meeting reminders (Hobby-safe path on /api/meetings) ---
     if (req.method === "GET" || req.method === "POST") {
-      const secret = process.env.CRON_SECRET || process.env.MEETING_REMINDER_SECRET;
-      const authHeader = req.headers.authorization || "";
-      const isCron =
+      const cronPath =
         req.query.reminders === "1" ||
         req.headers["x-vercel-cron"] === "1" ||
-        (secret && authHeader === `Bearer ${secret}`);
-      if (isCron && !req.query.handle && !req.query.meetingId && !req.query.google && !req.query.zoom && !req.query.code) {
+        isCronAuthorized(req);
+      if (cronPath && !req.query.handle && !req.query.meetingId && !req.query.google && !req.query.zoom && !req.query.code) {
         return runMeetingReminders(req, res);
       }
     }
@@ -1000,7 +989,7 @@ module.exports = async function handler(req, res) {
         },
         { onConflict: "user_id,key" }
       );
-      if (upErr) return res.status(500).json({ error: upErr.message });
+      if (upErr) return res.status(500).json({ error: "Could not save meeting" });
 
       // Fire-and-forget emails — booking already succeeded
       notifyMeetingBooked({
@@ -1077,7 +1066,7 @@ module.exports = async function handler(req, res) {
             },
             { onConflict: "user_id,key" }
           );
-          if (upErr) return res.status(500).json({ error: upErr.message });
+          if (upErr) return res.status(500).json({ error: "Could not save meeting" });
           if (prev.googleEventId) {
             cancelMeetEvent({ userId: row.user_id, eventId: prev.googleEventId }).catch(() => {});
           }
@@ -1145,7 +1134,7 @@ module.exports = async function handler(req, res) {
             },
             { onConflict: "user_id,key" }
           );
-          if (upErr) return res.status(500).json({ error: upErr.message });
+          if (upErr) return res.status(500).json({ error: "Could not save meeting" });
           notifyMeetLinkReady({
             userId: row.user_id,
             profile,
@@ -1218,7 +1207,7 @@ module.exports = async function handler(req, res) {
             },
             { onConflict: "user_id,key" }
           );
-          if (upErr) return res.status(500).json({ error: upErr.message });
+          if (upErr) return res.status(500).json({ error: "Could not save meeting" });
 
           notifyMeetingBooked({
             req,
@@ -1243,6 +1232,9 @@ module.exports = async function handler(req, res) {
           const { data: userData, error: userErr } = await supabase.auth.getUser(bearer);
           if (userErr || !userData?.user?.id || userData.user.id !== row.user_id) {
             return res.status(403).json({ error: "Only the meeting owner can update the Meet link." });
+          }
+          if (wantsMeetLink && !isAllowedMeetLink(meetLink)) {
+            return res.status(400).json({ error: "Meet link must be an https Google Meet, Zoom, or Teams URL." });
           }
         }
 
@@ -1269,7 +1261,7 @@ module.exports = async function handler(req, res) {
           },
           { onConflict: "user_id,key" }
         );
-        if (upErr) return res.status(500).json({ error: upErr.message });
+        if (upErr) return res.status(500).json({ error: "Could not save meeting" });
 
         if (status === "cancelled" && prev.status !== "cancelled") {
           if (prev.googleEventId) {
@@ -1304,6 +1296,6 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ error: "Method not allowed" });
   } catch (e) {
     console.error("meetings API error:", e);
-    return res.status(500).json({ error: e.message || "Server error" });
+    return res.status(500).json({ error: "Server error" });
   }
 };
