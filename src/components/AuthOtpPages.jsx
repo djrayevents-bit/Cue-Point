@@ -340,7 +340,7 @@ export function SignupPage({ AuthShell, goToLogin }) {
         billing_email: email.trim(),
       };
       const e164 = channel === 'sms' ? normalizePhoneE164(phone) : null;
-      await requestAuthOtp({
+      const data = await requestAuthOtp({
         action: 'send',
         channel,
         create: true,
@@ -348,7 +348,7 @@ export function SignupPage({ AuthShell, goToLogin }) {
         email: email.trim(),
         ...(e164 ? { phone: e164 } : {}),
       });
-      setSentTo(channel === 'email' ? email.trim() : e164);
+      setSentTo(data?.deliveredVia === 'email_verify' || channel === 'email' ? email.trim() : e164);
       setStep('code');
       setCode('');
     } catch (e) {
@@ -371,7 +371,6 @@ export function SignupPage({ AuthShell, goToLogin }) {
 
       // Attach billing email / metadata
       await supabase.auth.updateUser({
-        ...(channel === 'sms' && email.trim() ? { email: email.trim() } : {}),
         data: {
           name: name.trim(),
           plan: 'trial',

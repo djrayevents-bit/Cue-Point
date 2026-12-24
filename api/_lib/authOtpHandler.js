@@ -310,7 +310,7 @@ module.exports = async function handler(req, res) {
           };
           const { data: created, error: createErr } = await supabase.auth.admin.createUser({
             email,
-            email_confirm: true,
+            email_confirm: false,
             user_metadata: safeMeta,
           });
           if (createErr) {
@@ -356,14 +356,15 @@ module.exports = async function handler(req, res) {
           });
         }
         const meta = body.meta && typeof body.meta === "object" ? body.meta : {};
+        // Prove email ownership first. Do not bind the caller's phone until that email is verified.
         const { data: created, error: createErr } = await supabase.auth.admin.createUser({
           email,
-          phone: e164,
-          email_confirm: true,
+          email_confirm: false,
           user_metadata: {
             name: typeof meta.name === "string" ? meta.name.slice(0, 120) : undefined,
             preferred_auth: "sms",
             billing_email: email,
+            pending_phone: e164,
           },
         });
         if (createErr) {
@@ -374,6 +375,22 @@ module.exports = async function handler(req, res) {
           throw createErr;
         }
         user = created?.user || null;
+        if (user?.email) {
+          const otp = await issueEmailOtp(supabase, user.email);
+          await sendResendEmail({
+            to: user.email,
+            subject: `${otp} is your CuePoint sign-in code`,
+            text: `Verify this email to finish creating your CuePoint account. Your code is ${otp}.`,
+            html: otpEmailHtml(otp),
+          });
+          return res.status(200).json({
+            ok: true,
+            channel: "sms",
+            email: user.email,
+            deliveredVia: "email_verify",
+            message: "Check your email for a code. We’ll add this phone after the email is verified.",
+          });
+        }
       }
       if (!user) {
         return res.status(200).json({ ...GENERIC_SEND_OK, channel: "sms" });

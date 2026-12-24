@@ -74,12 +74,12 @@ module.exports = async (req, res) => {
   let authEmail = user.email || user.user_metadata?.billing_email || null;
   const bodyEmail = req.body?.email ? String(req.body.email).trim() : "";
 
-  // Phone-OTP signup: attach billing email once (service role) so Stripe can check out
+  // Phone-only accounts may supply a billing email for Stripe receipts.
+  // Never write that address onto auth.users.email without proving ownership.
   if (!user.email && bodyEmail && user.phone) {
     const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(bodyEmail);
     if (!emailOk) return res.status(400).json({ error: "Valid billing email required" });
-    const { data: updated, error: linkErr } = await supabase.auth.admin.updateUserById(user.id, {
-      email: bodyEmail,
+    const { error: linkErr } = await supabase.auth.admin.updateUserById(user.id, {
       user_metadata: {
         ...(user.user_metadata || {}),
         billing_email: bodyEmail,
@@ -89,7 +89,7 @@ module.exports = async (req, res) => {
       console.error("stripe link email:", linkErr.message);
       return res.status(400).json({ error: "Could not attach email" });
     }
-    authEmail = updated?.user?.email || bodyEmail;
+    authEmail = bodyEmail;
   }
 
   if (!authEmail) {
