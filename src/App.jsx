@@ -22,7 +22,7 @@ import {
   timeToMinutes, localeTimeOptions, to24HourString, formatNow,
 } from './timeFormat';
 import { invoiceLinksToEvent, invoicePaidAmount, eventPaidTotals } from './eventMoney';
-import { PUBLIC_SIGNUP_ENABLED } from './privateOs';
+import { CUEPOINT_PRIVATE_OS, PUBLIC_SIGNUP_ENABLED } from './privateOs';
 import { buildBusinessContextSnapshot, enrichEventForCue, sanitizeCueHistory } from './cueContext';
 import { applyTimelineToStore, applyMcScriptsToStore, applyTimelineNoteToStore } from './cueActions';
 import { runAutomationScan, mergeAutomationText, seedBaselineAutomationRuns } from './automationEngine';
@@ -34563,11 +34563,12 @@ const AppInner = () => {
         phone: base.phone || authUser.phone || base.phone || "",
       };
     });
-    if (user.role === "superadmin") {
+    if (!CUEPOINT_PRIVATE_OS && user.role === "superadmin") {
       setScreen("admin");
     } else {
-      // Solo use: skip onboarding wizard — login goes straight to the app.
-      setScreen(s => (s === "loading" || s === "login" || s === "signup" ? "app" : s));
+      // Private OS / solo use: owner always lands in the business app.
+      // Super-admin is a leftover SaaS screen and must never lock the owner out.
+      setScreen(s => (s === "loading" || s === "login" || s === "signup" || s === "admin" ? "app" : s));
     }
   }, []);
 
@@ -34597,7 +34598,8 @@ const AppInner = () => {
   }, []);
 
   useEffect(() => {
-    if (screen !== "app" || !currentUser || currentUser.role === "superadmin") return undefined;
+    if (screen !== "app" || !currentUser) return undefined;
+    if (!CUEPOINT_PRIVATE_OS && currentUser.role === "superadmin") return undefined;
     const userId = currentUser.id;
     const onResume = () => {
       refreshBillingFromAuth();
