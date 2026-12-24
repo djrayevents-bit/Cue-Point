@@ -28,6 +28,7 @@ const { isCronAuthorized, isAllowedMeetLink } = require("./_lib/meetingSecurity"
 const ALLOWED_ORIGINS = require("./_lib/allowedOrigins");
 const { applyCors } = require("./_lib/cors");
 const { clientIp } = require("./_lib/rateLimit");
+const { rejectPartner } = require("./_lib/partnerAccess");
 
 /** URL-safe token with ≥128 bits of entropy. */
 function makeSecretToken(byteLength = 18) {
@@ -537,6 +538,12 @@ module.exports = async function handler(req, res) {
   if (req.method === "OPTIONS") return res.status(200).end();
 
   try {
+    const bearer = String(req.headers.authorization || "");
+    if (bearer.startsWith("Bearer ") && process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      const gate = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
+      const { data } = await gate.auth.getUser(bearer.slice(7));
+      if (data?.user && rejectPartner(res, data.user)) return;
+    }
     // --- Cron: daily meeting reminders (Hobby-safe path on /api/meetings) ---
     if (req.method === "GET" || req.method === "POST") {
       const cronPath =

@@ -54,6 +54,7 @@ const TABS = [
 
 /** More menu — matches iOS mock: Clients · Templates · Money · Operations · Settings */
 export const PHONE_MORE_ITEMS = [
+  { label: "Partner desk", blurb: "Approvals and partner submissions", section: "partner", group: "Clients", tint: "#EDE9FE", ink: "#6C4DF6", mark: "🤝" },
   { label: "Clients", blurb: "Everyone you have booked", section: "clients", group: "Clients", tint: "#DBEAFE", ink: "#2563EB", mark: "👤" },
   { label: "Scheduling", blurb: "Share a booking link", section: "meetings", group: "Clients", tint: "#EDE9FE", ink: "#6C4DF6", mark: "📅" },
   { label: "Quick Texts", blurb: "Saved replies", section: "quicktexts", group: "Clients", tint: "#EDE9FE", ink: "#6C4DF6", mark: "💬" },

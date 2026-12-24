@@ -61,7 +61,7 @@ async function updateUserPlan(userId, plan, stripeCustomerId, subscriptionId, st
       app_metadata: {
         ...prevApp,
         plan,
-        role: prevApp.role === "superadmin" ? "superadmin" : "dj",
+        role: prevApp.role === "superadmin" ? "superadmin" : prevApp.role === "partner" ? "partner" : "dj",
         stripe_customer_id: stripeCustomerId,
         stripe_subscription_id: subscriptionId,
         subscription_status: status,

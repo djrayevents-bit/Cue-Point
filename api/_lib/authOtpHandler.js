@@ -72,6 +72,41 @@ function signupAllowed(body) {
   return true;
 }
 
+async function allowlistRole(supabase, email) {
+  const cleaned = String(email || "").trim().toLowerCase();
+  if (!cleaned) return null;
+  try {
+    const { data, error } = await supabase.rpc("cuepoint_allowlist_role", { p_email: cleaned });
+    if (error) {
+      console.warn("allowlist lookup failed:", error.message);
+      return null;
+    }
+    return data || null;
+  } catch (err) {
+    console.warn("allowlist lookup error:", err?.message || err);
+    return null;
+  }
+}
+
+async function createAllowlistedPartner(supabase, email) {
+  const role = await allowlistRole(supabase, email);
+  if (role !== "partner") return null;
+  const { data: created, error: createErr } = await supabase.auth.admin.createUser({
+    email,
+    email_confirm: false,
+    app_metadata: { role: "partner" },
+    user_metadata: { preferred_auth: "email", billing_email: email },
+  });
+  if (createErr) {
+    const msg = String(createErr.message || "");
+    if (/already|registered|exists/i.test(msg)) {
+      return findUserByEmail(supabase, email);
+    }
+    throw createErr;
+  }
+  return created?.user || null;
+}
+
 async function sendResendEmail({ to, subject, html, text }) {
   if (!process.env.RESEND_API_KEY) {
     throw new Error("Email provider is not configured (RESEND_API_KEY).");
@@ -267,6 +302,9 @@ module.exports = async function handler(req, res) {
         }
 
         let user = await findUserByEmail(supabase, email);
+        if (!user && isPrivateOs()) {
+          user = await createAllowlistedPartner(supabase, email);
+        }
         if (!user && signupAllowed(body)) {
           const meta = body.meta && typeof body.meta === "object" ? body.meta : {};
           const safeMeta = {
@@ -492,3 +530,4 @@ module.exports.signupAllowed = signupAllowed;
 module.exports.GENERIC_LOGIN_FAIL = GENERIC_LOGIN_FAIL;
 module.exports.phonesMatch = phonesMatch;
 module.exports.normalizePhoneE164 = normalizePhoneE164;
+module.exports.allowlistRole = allowlistRole;

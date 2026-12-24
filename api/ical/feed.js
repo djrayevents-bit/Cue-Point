@@ -90,6 +90,7 @@ module.exports = async function handler(req, res) {
   const accessToken = authHeader.split(" ")[1];
   const { data: { user }, error: authError } = await supabase.auth.getUser(accessToken);
   if (authError || !user) return res.status(401).json({ error: "Invalid session" });
+  if (require("../_lib/partnerAccess").rejectPartner(res, user)) return;
 
   const body = req.body || {};
   const { token, ics, rotate, previousToken } = body;

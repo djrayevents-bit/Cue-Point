@@ -204,7 +204,7 @@ export function LoginPage({ AuthShell, goToSignup }) {
         <div style={{ fontSize: 28, fontWeight: 900, letterSpacing: '-0.03em', color: BRAND_INK, marginBottom: 6 }}>Welcome back</div>
         <div style={{ fontSize: 14, color: '#8E8E93', marginBottom: 22 }}>
           {step === 'identify'
-            ? 'We’ll text or email you a one-time code — no password.'
+            ? 'We’ll text or email you a one-time code — no password. Invited partners can sign in with their own email.'
             : `Enter the code we sent to ${maskDestination(channel, sentTo)}.`}
         </div>
 
