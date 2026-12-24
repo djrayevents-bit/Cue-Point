@@ -62,6 +62,7 @@ jobs:
           node src/nfcScan.test.js
           node src/equipmentScanSession.test.js
           node src/equipmentPublicContact.test.js
+          node src/businesses.test.js
       - name: Build
         run: npm run build
         env:

@@ -30,6 +30,7 @@ class PhoneHubBoundary extends Component {
   }
 }
 import { BRAND_ACCENT, BRAND_ACCENT_SOFT, BRAND_FONT, BRAND_GRADIENT } from "../brand";
+import { BusinessSwitcher } from "./BusinessSwitcher";
 import { eventPaidTotals } from "../eventMoney";
 import {
   NOTIF_CATALOG,
@@ -2025,6 +2026,9 @@ export function PhoneApp({
   setSection,
   profile,
   setProfile,
+  businesses,
+  activeBusinessId,
+  setActiveBusinessId,
   events,
   leads,
   invoices,
@@ -2181,6 +2185,14 @@ export function PhoneApp({
         }
       `}</style>
       <div className="cuepoint-phone-scroll" style={{ flex: 1, overflow: "auto", WebkitOverflowScrolling: "touch", width: "100%" }}>
+        <div style={{ padding: "10px 16px 0" }}>
+          <BusinessSwitcher
+            businesses={businesses}
+            activeBusinessId={activeBusinessId}
+            onChange={setActiveBusinessId}
+            compact
+          />
+        </div>
         {showHome && (
           <PhoneHome
             C={C}

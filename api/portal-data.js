@@ -2,6 +2,7 @@ const { createClient } = require("@supabase/supabase-js");
 const { resolvePortalAccess } = require("./_lib/portalTokens");
 const { isRateLimited, clientIp } = require("./_lib/rateLimit");
 const { applyCors } = require("./_lib/cors");
+const { brandingProfileForRecord } = require("./_lib/businesses");
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -101,7 +102,7 @@ module.exports = async function handler(req, res) {
   // 2. Load ONLY this DJ's rows.
   const readKeys = ["djProfile","events","contracts","invoices","requests",
                     "timelines","djTimelines","questionnaireInstances","customQuestionnaires","portalSettings",
-                    "pricingPackages","pricingAddOns"];
+                    "pricingPackages","pricingAddOns","businesses"];
   const { data: rows, error } = await supabase
     .from("user_data").select("key, value").eq("user_id", djUserId).in("key", readKeys);
   if (error) return res.status(500).json({ error: "DB error" });
@@ -136,7 +137,7 @@ module.exports = async function handler(req, res) {
     );
     return {
       // Do not expose internal djUserId to portal clients.
-      djProfile: publicDjProfile(blob.djProfile),
+      djProfile: publicDjProfile(brandingProfileForRecord(blob.djProfile, blob.businesses, thisEvent, { events: blob.events })),
       customQuestionnaires: blob.customQuestionnaires ?? [],
       events: thisEvent ? [thisEvent] : [],
       contracts,
