@@ -203,7 +203,7 @@ module.exports = async function handler(req, res) {
         { user_id: djUserId, key: "events", value: updatedEvents, updated_at: new Date().toISOString() },
         { onConflict: "user_id,key" }
       );
-      if (writeErr) return res.status(500).json({ error: writeErr.message });
+      if (writeErr) return res.status(500).json({ error: "Could not save" });
 
       return res.status(200).json({ ok: true, music: mergedMusic });
     }
@@ -303,7 +303,7 @@ module.exports = async function handler(req, res) {
         { user_id: djUserId, key: "djTimelines", value: nextTimelines, updated_at: new Date().toISOString() },
         { onConflict: "user_id,key" }
       );
-      if (tlErr) return res.status(500).json({ error: tlErr.message });
+      if (tlErr) return res.status(500).json({ error: "Could not save" });
 
       const events = Array.isArray(blob.events) ? blob.events : [];
       const evIdx = events.findIndex((e) => String(e.id) === id);
@@ -351,7 +351,7 @@ module.exports = async function handler(req, res) {
         { user_id: djUserId, key: "djTimelines", value: nextTimelines, updated_at: new Date().toISOString() },
         { onConflict: "user_id,key" }
       );
-      if (tlErr) return res.status(500).json({ error: tlErr.message });
+      if (tlErr) return res.status(500).json({ error: "Could not save" });
       return res.status(200).json({ ok: true, items: nextItems, moment: nextItem, comment });
     }
 
@@ -384,7 +384,7 @@ module.exports = async function handler(req, res) {
         { user_id: djUserId, key: "djTimelines", value: nextTimelines, updated_at: new Date().toISOString() },
         { onConflict: "user_id,key" }
       );
-      if (tlErr) return res.status(500).json({ error: tlErr.message });
+      if (tlErr) return res.status(500).json({ error: "Could not save" });
       return res.status(200).json({ ok: true, items: nextItems });
     }
 
@@ -422,7 +422,7 @@ module.exports = async function handler(req, res) {
         { user_id: djUserId, key: "contracts", value: merged, updated_at: new Date().toISOString() },
         { onConflict: "user_id,key" }
       );
-      if (writeErr) return res.status(500).json({ error: writeErr.message });
+      if (writeErr) return res.status(500).json({ error: "Could not save" });
 
       return res.status(200).json({ ok: true, contract: updated });
     }
@@ -434,7 +434,7 @@ module.exports = async function handler(req, res) {
     const dbKey = key === "timelines" ? "djTimelines" : key;
     const { data: cur, error: curErr } = await supabase
       .from("user_data").select("value").eq("user_id", djUserId).eq("key", dbKey).maybeSingle();
-    if (curErr) return res.status(500).json({ error: curErr.message });
+    if (curErr) return res.status(500).json({ error: "DB error" });
 
     let merged;
     if (key === "timelines") {
@@ -456,7 +456,7 @@ module.exports = async function handler(req, res) {
       { user_id: djUserId, key: dbKey, value: merged, updated_at: new Date().toISOString() },
       { onConflict: "user_id,key" }
     );
-    if (writeErr) return res.status(500).json({ error: writeErr.message });
+    if (writeErr) return res.status(500).json({ error: "Could not save" });
     return res.status(200).json({ ok: true });
   }
 

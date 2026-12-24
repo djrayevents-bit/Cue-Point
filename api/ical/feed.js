@@ -124,7 +124,7 @@ module.exports = async function handler(req, res) {
     .eq("token", feedToken)
     .maybeSingle();
   if (feedLookupErr && !/user_id|column/i.test(feedLookupErr.message || "")) {
-    return res.status(500).json({ error: feedLookupErr.message });
+    return res.status(500).json({ error: "Could not publish calendar" });
   }
 
   if (existingFeed?.user_id && existingFeed.user_id !== user.id) {
@@ -176,7 +176,7 @@ module.exports = async function handler(req, res) {
         .upsert(slim, { onConflict: "token" });
       if (err2) {
         console.error("iCal publish error:", err2.message);
-        return res.status(500).json({ error: err2.message });
+        return res.status(500).json({ error: "Could not publish calendar" });
       }
       return res.status(200).json({
         ok: true,
@@ -184,7 +184,7 @@ module.exports = async function handler(req, res) {
       });
     }
     console.error("iCal publish error:", error.message);
-    return res.status(500).json({ error: error.message });
+    return res.status(500).json({ error: "Could not publish calendar" });
   }
 
   return res.status(200).json({ ok: true });

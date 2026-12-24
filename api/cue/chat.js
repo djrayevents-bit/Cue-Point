@@ -1,6 +1,15 @@
 const { createClient } = require("@supabase/supabase-js");
 const { handleCueImportTimeline, isImportTimelineRequest } = require("../_lib/cueImportTimeline");
 const { isRateLimited } = require("../_lib/rateLimit");
+const { applyCors } = require("../_lib/cors");
+
+function isDisabledAnthropicProxy(req) {
+  if (String(req.query?.anthropic || "") === "disabled") return true;
+  const raw = [req.url, req.headers?.["x-forwarded-uri"], req.headers?.["x-vercel-original-url"]]
+    .filter(Boolean)
+    .join(" ");
+  return /\/api\/anthropic\/v1\/messages(?:\?|$|\s)/.test(raw);
+}
 
 const WINDOW_MS = 60 * 1000;
 const MAX_REQUESTS = 20;
@@ -229,10 +238,14 @@ async function assertCueSpendAllowed(userId, estimatedTokens) {
 }
 
 module.exports = async (req, res) => {
-  res.setHeader("Access-Control-Allow-Origin", "https://cuepointplanning.com");
-  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  applyCors(req, res, { methods: "POST, OPTIONS", headers: "Content-Type, Authorization" });
   if (req.method === "OPTIONS") return res.status(200).end();
+  if (isDisabledAnthropicProxy(req)) {
+    return res.status(410).json({
+      error: "This Anthropic proxy has been disabled. Use /api/cue/chat instead.",
+      code: "ANTHROPIC_PROXY_DISABLED",
+    });
+  }
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
   const authHeader = req.headers.authorization;
@@ -421,6 +434,6 @@ module.exports = async (req, res) => {
     return res.status(200).json({ reply: text, actions: [] });
   } catch (err) {
     console.error("CUE chat error:", err.message);
-    return res.status(500).json({ error: err.message });
+    return res.status(500).json({ error: "Could not complete that CUE request." });
   }
 };

@@ -22,6 +22,16 @@ function tint(hex, a) {
 function dollars(n) {
   return `$${Math.max(0, Math.round(Number(n) || 0)).toLocaleString()}`;
 }
+function escapeHtml(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+function contractBodyHtml(raw) {
+  return escapeHtml(raw).replace(/\n/g, "<br/>");
+}
 function initials(name) {
   const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
   if (parts.length >= 2) return ((parts[0][0] || "") + (parts[1][0] || "")).toUpperCase();
@@ -437,7 +447,7 @@ export default function ClientRentalPortalUI({
               fontSize: 14, lineHeight: 1.7, color: "#18181B", fontFamily: "Georgia, serif",
               maxHeight: 420, overflow: "auto", borderTop: "1px solid #EEEEF2", paddingTop: 14,
             }}
-              dangerouslySetInnerHTML={{ __html: String(contract.filledBody).replace(/\n/g, "<br/>") }}
+              dangerouslySetInnerHTML={{ __html: contractBodyHtml(contract.filledBody) }}
             />
           )}
         </Card>
@@ -454,7 +464,7 @@ export default function ClientRentalPortalUI({
               maxHeight: 320, overflow: "auto", border: "1px solid #EEEEF2", borderRadius: 12,
               padding: 14, marginBottom: 16, background: "#FAFAFB",
             }}
-              dangerouslySetInnerHTML={{ __html: String(contract.filledBody).replace(/\n/g, "<br/>") }}
+              dangerouslySetInnerHTML={{ __html: contractBodyHtml(contract.filledBody) }}
             />
           )}
           <div style={{ fontSize: 11, fontWeight: 700, color: "#8E8E93", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>Full legal name</div>

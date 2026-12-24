@@ -336,7 +336,7 @@ async function handleCueImportTimeline(req, res, { user, supabase, apiKey }) {
   } catch (err) {
     console.error("import-timeline anthropic:", err.message);
     return res.status(err.status && err.status < 500 ? err.status : 502).json({
-      error: err.message || "Could not extract timeline from this file",
+      error: "Could not extract timeline from this file",
     });
   }
 

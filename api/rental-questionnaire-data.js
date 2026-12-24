@@ -310,7 +310,7 @@ module.exports = async function handler(req, res) {
       { user_id: djUserId, key: "questionnaireInstances", value: merged, updated_at: new Date().toISOString() },
       { onConflict: "user_id,key" }
     );
-    if (writeErr) return res.status(500).json({ error: writeErr.message });
+    if (writeErr) return res.status(500).json({ error: "Could not save" });
     return res.status(200).json({ ok: true, instance, created: true });
   }
 
@@ -353,7 +353,7 @@ module.exports = async function handler(req, res) {
       { user_id: djUserId, key: "questionnaireInstances", value: merged, updated_at: new Date().toISOString() },
       { onConflict: "user_id,key" }
     );
-    if (writeErr) return res.status(500).json({ error: writeErr.message });
+    if (writeErr) return res.status(500).json({ error: "Could not save" });
     return res.status(200).json({ ok: true, instance: updated });
   }
 
@@ -383,7 +383,7 @@ module.exports = async function handler(req, res) {
       { user_id: djUserId, key: "contracts", value: merged, updated_at: new Date().toISOString() },
       { onConflict: "user_id,key" }
     );
-    if (writeErr) return res.status(500).json({ error: writeErr.message });
+    if (writeErr) return res.status(500).json({ error: "Could not save" });
     return res.status(200).json({ ok: true, contract: publicContract(updated) });
   }
 

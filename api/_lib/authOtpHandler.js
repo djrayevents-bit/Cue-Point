@@ -4,14 +4,16 @@
  * reached via /api/auth-otp rewrite in vercel.json.
  * Email codes go through Resend (bypasses broken Supabase magic-link mailer).
  * SMS codes use the same OTP, delivered via Twilio when configured,
- * after resolving the account by auth phone or djProfile.phone.
+ * after resolving the account by a confirmed auth phone.
  */
 const { createClient } = require("@supabase/supabase-js");
 const ALLOWED_ORIGINS = require("./allowedOrigins");
+const { isPrivateOs } = require("./privateOs");
+const { isRateLimited, clientIp } = require("./rateLimit");
 
-const rateLimitMap = new Map();
-const WINDOW_MS = 60 * 1000;
-const MAX_SENDS = 5;
+const GENERIC_SEND_OK = { ok: true };
+const GENERIC_LOGIN_FAIL = "Could not send a sign-in code. Check the details and try again.";
+const GENERIC_VERIFY_FAIL = "That code is invalid or expired. Request a new one.";
 
 function admin() {
   return createClient(
@@ -21,31 +23,10 @@ function admin() {
 }
 
 function authClient() {
-  // Prefer anon for verifyOtp; service role also works as apikey on GoTrue.
-  const key =
-    process.env.SUPABASE_ANON_KEY ||
-    process.env.VITE_SUPABASE_ANON_KEY ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY;
+  // Verify OTP with the public anon key only — never the service role.
+  const key = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
+  if (!key) return null;
   return createClient(process.env.SUPABASE_URL, key);
-}
-
-function clientIp(req) {
-  const xf = req.headers["x-forwarded-for"];
-  if (typeof xf === "string" && xf.length) return xf.split(",")[0].trim();
-  return req.headers["x-real-ip"] || req.socket?.remoteAddress || "unknown";
-}
-
-function isRateLimited(key) {
-  const now = Date.now();
-  const entry = rateLimitMap.get(key) || { count: 0, start: now };
-  if (now - entry.start > WINDOW_MS) {
-    rateLimitMap.set(key, { count: 1, start: now });
-    return false;
-  }
-  if (entry.count >= MAX_SENDS) return true;
-  entry.count += 1;
-  rateLimitMap.set(key, entry);
-  return false;
 }
 
 function digitsOnly(raw) {
@@ -68,18 +49,27 @@ function normalizePhoneE164(raw) {
   return null;
 }
 
+function canonicalPhoneDigits(value) {
+  const e164 = normalizePhoneE164(String(value || ""));
+  if (e164) return digitsOnly(e164);
+  const digits = digitsOnly(value);
+  return digits.length >= 10 ? digits : "";
+}
+
 function phonesMatch(a, b) {
-  const da = digitsOnly(a);
-  const db = digitsOnly(b);
-  if (!da || !db) return false;
-  if (da === db) return true;
-  const ta = da.length === 11 && da.startsWith("1") ? da.slice(1) : da;
-  const tb = db.length === 11 && db.startsWith("1") ? db.slice(1) : db;
-  return ta === tb && ta.length >= 10;
+  const da = canonicalPhoneDigits(a);
+  const db = canonicalPhoneDigits(b);
+  return !!da && da === db;
 }
 
 function isValidEmail(email) {
   return typeof email === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+}
+
+function signupAllowed(body) {
+  if (!body?.create) return false;
+  if (isPrivateOs()) return false;
+  return true;
 }
 
 async function sendResendEmail({ to, subject, html, text }) {
@@ -164,7 +154,6 @@ async function findUserByEmail(supabase, email) {
     }
   }
 
-  // Direct admin REST filter (substring match) — exact-check locally.
   try {
     const url = new URL(`${process.env.SUPABASE_URL}/auth/v1/admin/users`);
     url.searchParams.set("page", "1");
@@ -186,11 +175,13 @@ async function findUserByEmail(supabase, email) {
     console.warn("auth-otp email filter lookup failed:", e?.message || e);
   }
 
-  // Paginate full list as last resort. Stop only when a page is empty.
   const perPage = 100;
   for (let page = 1; page <= 50; page += 1) {
     const { data, error } = await supabase.auth.admin.listUsers({ page, perPage });
-    if (error) break;
+    if (error) {
+      console.warn("auth-otp listUsers failed:", error.message);
+      throw new Error("lookup_failed");
+    }
     const users = data?.users || [];
     if (!users.length) break;
     const hit = users.find((u) => emailMatchesUser(u, normalized));
@@ -201,52 +192,20 @@ async function findUserByEmail(supabase, email) {
 }
 
 async function findUserByPhone(supabase, e164) {
-  // Auth users with phone set
   const perPage = 100;
   for (let page = 1; page <= 50; page += 1) {
     const { data, error } = await supabase.auth.admin.listUsers({ page, perPage });
-    if (error) break;
+    if (error) {
+      console.warn("auth-otp listUsers phone failed:", error.message);
+      throw new Error("lookup_failed");
+    }
     const users = data?.users || [];
     if (!users.length) break;
-    const hit = users.find((u) => phonesMatch(u.phone, e164));
+    const hit = users.find((u) => phonesMatch(u.phone, e164) && u.phone_confirmed_at);
     if (hit) return hit;
     if (users.length < perPage) break;
   }
-
-  // Match CuePoint profile phone in user_data
-  const { data: rows, error: qErr } = await supabase
-    .from("user_data")
-    .select("user_id, value")
-    .eq("key", "djProfile");
-  if (qErr || !Array.isArray(rows)) return null;
-
-  for (const row of rows) {
-    let value = row?.value;
-    if (typeof value === "string") {
-      try {
-        value = JSON.parse(value);
-      } catch {
-        value = null;
-      }
-    }
-    const profilePhone = value?.phone;
-    if (!phonesMatch(profilePhone, e164)) continue;
-    const { data, error } = await supabase.auth.admin.getUserById(row.user_id);
-    if (!error && data?.user) return data.user;
-  }
   return null;
-}
-
-async function ensurePhoneOnUser(supabase, user, e164) {
-  if (phonesMatch(user.phone, e164)) return user;
-  const { data, error } = await supabase.auth.admin.updateUserById(user.id, {
-    phone: e164,
-  });
-  if (error) {
-    console.warn("auth-otp phone link failed:", error.message);
-    return user;
-  }
-  return data?.user || user;
 }
 
 async function issueEmailOtp(supabase, email) {
@@ -258,6 +217,14 @@ async function issueEmailOtp(supabase, email) {
   const otp = data?.properties?.email_otp;
   if (!otp) throw new Error("Could not generate login code.");
   return String(otp);
+}
+
+function otpEmailHtml(otp) {
+  return `<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;line-height:1.5;color:#16161A">
+            <p style="font-size:16px;margin:0 0 12px">Your CuePoint sign-in code:</p>
+            <p style="font-size:32px;font-weight:800;letter-spacing:0.2em;margin:0 0 16px">${otp}</p>
+            <p style="font-size:13px;color:#8E8E93;margin:0">Expires in about an hour. If you didn’t request this, ignore this email.</p>
+          </div>`;
 }
 
 module.exports = async function handler(req, res) {
@@ -284,21 +251,33 @@ module.exports = async function handler(req, res) {
     const supabase = admin();
 
     if (action === "send") {
-      if (isRateLimited(`send:${ip}`)) {
-        return res.status(429).json({ error: "Too many codes requested. Wait a minute and try again." });
+      if (await isRateLimited(`otp-send-ip:${ip}`, { limit: 5, windowMs: 15 * 60 * 1000 })) {
+        return res.status(429).json({ error: "Too many codes requested. Wait a few minutes and try again." });
+      }
+
+      if (body.create && !signupAllowed(body)) {
+        return res.status(403).json({ error: "New accounts are closed." });
       }
 
       if (channel === "email") {
         const email = String(body.email || "").trim().toLowerCase();
         if (!isValidEmail(email)) return res.status(400).json({ error: "Enter a valid email address." });
+        if (await isRateLimited(`otp-send-email:${email}`, { limit: 3, windowMs: 15 * 60 * 1000 })) {
+          return res.status(429).json({ error: "Too many codes requested. Wait a few minutes and try again." });
+        }
 
         let user = await findUserByEmail(supabase, email);
-        if (!user && body.create) {
+        if (!user && signupAllowed(body)) {
           const meta = body.meta && typeof body.meta === "object" ? body.meta : {};
+          const safeMeta = {
+            name: typeof meta.name === "string" ? meta.name.slice(0, 120) : undefined,
+            preferred_auth: meta.preferred_auth === "sms" ? "sms" : "email",
+            billing_email: email,
+          };
           const { data: created, error: createErr } = await supabase.auth.admin.createUser({
             email,
-            email_confirm: true,
-            user_metadata: meta,
+            email_confirm: false,
+            user_metadata: safeMeta,
           });
           if (createErr) {
             const msg = String(createErr.message || "");
@@ -310,11 +289,8 @@ module.exports = async function handler(req, res) {
           user = created?.user || null;
         }
         if (!user) {
-          return res.status(404).json({
-            error: body.create
-              ? "Couldn’t create that account. Try again."
-              : "No account found for that email. Start free to create one.",
-          });
+          // Same success shape as a real send — do not reveal whether the account exists.
+          return res.status(200).json({ ...GENERIC_SEND_OK, channel: "email" });
         }
 
         const otp = await issueEmailOtp(supabase, email);
@@ -322,21 +298,19 @@ module.exports = async function handler(req, res) {
           to: email,
           subject: `${otp} is your CuePoint sign-in code`,
           text: `Your CuePoint sign-in code is ${otp}. It expires in about an hour.\n\nIf you didn’t request this, you can ignore this email.`,
-          html: `<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;line-height:1.5;color:#16161A">
-            <p style="font-size:16px;margin:0 0 12px">Your CuePoint sign-in code:</p>
-            <p style="font-size:32px;font-weight:800;letter-spacing:0.2em;margin:0 0 16px">${otp}</p>
-            <p style="font-size:13px;color:#8E8E93;margin:0">Expires in about an hour. If you didn’t request this, ignore this email.</p>
-          </div>`,
+          html: otpEmailHtml(otp),
         });
-        return res.status(200).json({ ok: true, channel: "email", email });
+        return res.status(200).json({ ok: true, channel: "email" });
       }
 
-      // SMS
       const e164 = normalizePhoneE164(body.phone);
       if (!e164) return res.status(400).json({ error: "Enter a valid mobile number, like (555) 123-4567." });
+      if (await isRateLimited(`otp-send-sms:${e164}`, { limit: 3, windowMs: 15 * 60 * 1000 })) {
+        return res.status(429).json({ error: "Too many codes requested. Wait a few minutes and try again." });
+      }
 
       let user = await findUserByPhone(supabase, e164);
-      if (!user && body.create) {
+      if (!user && signupAllowed(body)) {
         const email = String(body.email || "").trim().toLowerCase();
         if (!isValidEmail(email)) {
           return res.status(400).json({ error: "Enter a valid email (needed for billing & receipts)." });
@@ -348,11 +322,16 @@ module.exports = async function handler(req, res) {
           });
         }
         const meta = body.meta && typeof body.meta === "object" ? body.meta : {};
+        // Prove email ownership first. Do not bind the caller's phone until that email is verified.
         const { data: created, error: createErr } = await supabase.auth.admin.createUser({
           email,
-          phone: e164,
-          email_confirm: true,
-          user_metadata: meta,
+          email_confirm: false,
+          user_metadata: {
+            name: typeof meta.name === "string" ? meta.name.slice(0, 120) : undefined,
+            preferred_auth: "sms",
+            billing_email: email,
+            pending_phone: e164,
+          },
         });
         if (createErr) {
           const msg = String(createErr.message || "");
@@ -362,21 +341,33 @@ module.exports = async function handler(req, res) {
           throw createErr;
         }
         user = created?.user || null;
+        if (user?.email) {
+          const otp = await issueEmailOtp(supabase, user.email);
+          await sendResendEmail({
+            to: user.email,
+            subject: `${otp} is your CuePoint sign-in code`,
+            text: `Verify this email to finish creating your CuePoint account. Your code is ${otp}.`,
+            html: otpEmailHtml(otp),
+          });
+          return res.status(200).json({
+            ok: true,
+            channel: "sms",
+            email: user.email,
+            deliveredVia: "email_verify",
+            message: "Check your email for a code. We’ll add this phone after the email is verified.",
+          });
+        }
       }
       if (!user) {
-        return res.status(404).json({
-          error: body.create
-            ? "Couldn’t create that account. Try again."
-            : "No account found for that number. Sign in with email once, then add this phone under Account & Brand → Text message login.",
-        });
+        return res.status(200).json({ ...GENERIC_SEND_OK, channel: "sms" });
       }
       if (!user.email) {
-        return res.status(400).json({
-          error: "This account has no email on file. Sign in with email first, then add your phone.",
-        });
+        return res.status(200).json({ ...GENERIC_SEND_OK, channel: "sms" });
       }
 
-      user = await ensurePhoneOnUser(supabase, user, e164);
+      if (!phonesMatch(user.phone, e164) || !user.phone_confirmed_at) {
+        return res.status(200).json({ ...GENERIC_SEND_OK, channel: "sms" });
+      }
       const otp = await issueEmailOtp(supabase, user.email);
 
       const twilioReady = !!(
@@ -390,53 +381,40 @@ module.exports = async function handler(req, res) {
           to: e164,
           body: `Your CuePoint code is ${otp}. It expires soon.`,
         });
-        return res.status(200).json({ ok: true, channel: "sms", email: user.email });
+        return res.status(200).json({ ok: true, channel: "sms" });
       }
 
-      // Fallback: still deliver the code by email if Twilio isn't set up yet
       await sendResendEmail({
         to: user.email,
         subject: `${otp} is your CuePoint sign-in code`,
-        text: `You asked for a text code for ${e164}. SMS isn’t configured on the server yet, so here’s your CuePoint code: ${otp}`,
-        html: `<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;line-height:1.5;color:#16161A">
-          <p style="font-size:15px;margin:0 0 12px">You requested a text code for <strong>${e164}</strong>.</p>
-          <p style="font-size:14px;color:#8E8E93;margin:0 0 12px">SMS delivery isn’t configured yet, so we emailed your code instead:</p>
-          <p style="font-size:32px;font-weight:800;letter-spacing:0.2em;margin:0">${otp}</p>
-        </div>`,
+        text: `You asked for a text code. SMS isn’t configured on the server yet, so here’s your CuePoint code: ${otp}`,
+        html: otpEmailHtml(otp),
       });
       return res.status(200).json({
         ok: true,
         channel: "sms",
-        email: user.email,
         deliveredVia: "email_fallback",
         message: "SMS isn’t configured yet — we emailed the code to your account email.",
       });
     }
 
     if (action === "resolve") {
+      if (await isRateLimited(`otp-resolve-ip:${ip}`, { limit: 8, windowMs: 15 * 60 * 1000 })) {
+        return res.status(429).json({ error: "Too many attempts. Wait a few minutes and try again." });
+      }
       if (channel === "sms") {
         const e164 = normalizePhoneE164(body.phone);
         if (!e164) return res.status(400).json({ error: "Missing phone number." });
-        const user = await findUserByPhone(supabase, e164);
-        if (!user?.email) {
-          return res.status(404).json({
-            error: "No account found for that number. Sign in with email once, then add this phone under Account & Brand → Text message login.",
-          });
-        }
-        return res.status(200).json({ ok: true, email: String(user.email).toLowerCase() });
+      } else {
+        const email = String(body.email || "").trim().toLowerCase();
+        if (!isValidEmail(email)) return res.status(400).json({ error: "Enter a valid email address." });
       }
-      const email = String(body.email || "").trim().toLowerCase();
-      if (!isValidEmail(email)) return res.status(400).json({ error: "Enter a valid email address." });
-      const user = await findUserByEmail(supabase, email);
-      if (!user) {
-        return res.status(404).json({ error: "No account found for that email. Start free to create one." });
-      }
-      return res.status(200).json({ ok: true, email });
+      return res.status(200).json({ ok: true });
     }
 
     if (action === "verify") {
-      if (isRateLimited(`verify:${ip}`)) {
-        return res.status(429).json({ error: "Too many attempts. Wait a minute and try again." });
+      if (await isRateLimited(`otp-verify-ip:${ip}`, { limit: 8, windowMs: 15 * 60 * 1000 })) {
+        return res.status(429).json({ error: "Too many attempts. Wait a few minutes and try again." });
       }
       const token = String(body.token || "").replace(/\s/g, "");
       if (!token || token.length < 6) {
@@ -447,24 +425,34 @@ module.exports = async function handler(req, res) {
       if (channel === "sms") {
         const e164 = normalizePhoneE164(body.phone);
         if (!e164) return res.status(400).json({ error: "Missing phone number." });
+        if (await isRateLimited(`otp-verify-sms:${e164}`, { limit: 5, windowMs: 15 * 60 * 1000 })) {
+          return res.status(429).json({ error: "Too many attempts. Wait a few minutes and try again." });
+        }
         const user = await findUserByPhone(supabase, e164);
         if (!user?.email) {
-          return res.status(404).json({ error: "No account found for that number." });
+          return res.status(400).json({ error: GENERIC_VERIFY_FAIL });
         }
         email = String(user.email).toLowerCase();
+      } else if (email) {
+        if (await isRateLimited(`otp-verify-email:${email}`, { limit: 5, windowMs: 15 * 60 * 1000 })) {
+          return res.status(429).json({ error: "Too many attempts. Wait a few minutes and try again." });
+        }
       }
       if (!isValidEmail(email)) {
         return res.status(400).json({ error: "Missing email for verification." });
       }
 
       const client = authClient();
+      if (!client) {
+        return res.status(500).json({ error: "Auth server is not configured." });
+      }
       const { data, error } = await client.auth.verifyOtp({
         email,
         token,
         type: "email",
       });
       if (error) {
-        return res.status(400).json({ error: error.message || "Invalid or expired code." });
+        return res.status(400).json({ error: GENERIC_VERIFY_FAIL });
       }
       const session = data?.session;
       if (!session?.access_token || !session?.refresh_token) {
@@ -486,14 +474,21 @@ module.exports = async function handler(req, res) {
     return res.status(400).json({ error: "Unknown action." });
   } catch (err) {
     console.error("auth-otp error:", err?.message || err);
-    const msg = String(err?.message || "Could not process login code.");
-    // Soften provider noise
+    const msg = String(err?.message || "");
     if (/RESEND|email provider/i.test(msg)) {
       return res.status(500).json({ error: "Couldn’t send the email code. Try again in a minute." });
     }
     if (/SMS provider|Twilio/i.test(msg)) {
       return res.status(500).json({ error: "Couldn’t send the text. Try email login, or try again shortly." });
     }
-    return res.status(500).json({ error: msg });
+    if (action === "send") {
+      return res.status(500).json({ error: GENERIC_LOGIN_FAIL });
+    }
+    return res.status(500).json({ error: "Could not process login code." });
   }
 };
+
+module.exports.signupAllowed = signupAllowed;
+module.exports.GENERIC_LOGIN_FAIL = GENERIC_LOGIN_FAIL;
+module.exports.phonesMatch = phonesMatch;
+module.exports.normalizePhoneE164 = normalizePhoneE164;

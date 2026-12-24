@@ -10,6 +10,7 @@ import {
   requestAuthOtp,
   verifyEmailOtpOnClient,
 } from '../authOtp';
+import { PUBLIC_SIGNUP_ENABLED } from '../privateOs';
 
 const AUTH_CARD = {
   width: '100%', maxWidth: 420, background: '#fff', borderRadius: 22,
@@ -141,6 +142,8 @@ export function LoginPage({ AuthShell, goToSignup }) {
       setCode('');
       if (data?.deliveredVia === 'email_fallback' && data?.message) {
         setInfo(data.message);
+      } else {
+        setInfo('If that account exists, a code is on the way.');
       }
     } catch (e) {
       setError(mapOtpError(e, { channel, creating: false }));
@@ -155,23 +158,31 @@ export function LoginPage({ AuthShell, goToSignup }) {
     if (!token || token.length < 6) { setError('Enter the 6-digit code we sent.'); return; }
     setLoading(true);
     try {
-      let emailForVerify = verifyEmail || (channel === 'email' ? email.trim() : '');
-      if (!emailForVerify && channel === 'sms') {
-        // Resolve account email without consuming the OTP on the server.
-        const resolved = await requestAuthOtp({
-          action: 'resolve',
+      if (channel === 'sms') {
+        const verified = await requestAuthOtp({
+          action: 'verify',
           channel: 'sms',
           phone: sentTo || normalizePhoneE164(phone),
+          token,
         });
-        emailForVerify = String(resolved?.email || '').trim();
-        setVerifyEmail(emailForVerify);
+        const session = verified?.session;
+        if (!session?.access_token || !session?.refresh_token) {
+          throw new Error('That code is invalid or expired. Request a new one.');
+        }
+        const { error: sessionErr } = await supabase.auth.setSession({
+          access_token: session.access_token,
+          refresh_token: session.refresh_token,
+        });
+        if (sessionErr) throw sessionErr;
+      } else {
+        const emailForVerify = verifyEmail || email.trim();
+        if (!isValidEmail(emailForVerify)) {
+          setError('That code is invalid or expired. Request a new one.');
+          setLoading(false);
+          return;
+        }
+        await verifyEmailOtpOnClient(supabase, { email: emailForVerify, token });
       }
-      if (!isValidEmail(emailForVerify)) {
-        setError('Couldn’t match that number to an email. Try email login.');
-        setLoading(false);
-        return;
-      }
-      await verifyEmailOtpOnClient(supabase, { email: emailForVerify, token });
       // onAuthStateChange will route into the app
     } catch (e) {
       setError(mapOtpError(e, { channel }));
@@ -181,12 +192,12 @@ export function LoginPage({ AuthShell, goToSignup }) {
 
   return (
     <AuthShell
-      topRight={(
+      topRight={PUBLIC_SIGNUP_ENABLED ? (
         <div style={{ fontSize: 14, color: 'rgba(255,255,255,0.75)' }}>
           New here?{' '}
           <span onClick={goToSignup} style={{ color: '#fff', fontWeight: 800, cursor: 'pointer' }}>Start free →</span>
         </div>
-      )}
+      ) : null}
       footerItems={['Password-free', 'Cloud synced', 'Works everywhere']}
     >
       <div style={AUTH_CARD}>
@@ -332,7 +343,7 @@ export function SignupPage({ AuthShell, goToLogin }) {
         billing_email: email.trim(),
       };
       const e164 = channel === 'sms' ? normalizePhoneE164(phone) : null;
-      await requestAuthOtp({
+      const data = await requestAuthOtp({
         action: 'send',
         channel,
         create: true,
@@ -340,7 +351,7 @@ export function SignupPage({ AuthShell, goToLogin }) {
         email: email.trim(),
         ...(e164 ? { phone: e164 } : {}),
       });
-      setSentTo(channel === 'email' ? email.trim() : e164);
+      setSentTo(data?.deliveredVia === 'email_verify' || channel === 'email' ? email.trim() : e164);
       setStep('code');
       setCode('');
     } catch (e) {
@@ -363,7 +374,6 @@ export function SignupPage({ AuthShell, goToLogin }) {
 
       // Attach billing email / metadata
       await supabase.auth.updateUser({
-        ...(channel === 'sms' && email.trim() ? { email: email.trim() } : {}),
         data: {
           name: name.trim(),
           plan: 'trial',

@@ -65,6 +65,15 @@ create policy "ical_feeds_delete_own"
   to authenticated
   using (user_id = auth.uid());
 
+-- ========== launch_notify_signups (public form writes via service role only) ==========
+alter table if exists public.launch_notify_signups enable row level security;
+-- No anon/authenticated policies: inserts happen from /api/notify-launch with the service role.
+
+-- Revoke direct anon table access where grants still exist (policies already deny by default).
+revoke all on table public.user_data from anon;
+revoke all on table public.ical_feeds from anon;
+revoke all on table public.launch_notify_signups from anon;
+
 -- ========== Stripe webhook idempotency (optional) ==========
 create table if not exists public.stripe_webhook_events (
   id text primary key,

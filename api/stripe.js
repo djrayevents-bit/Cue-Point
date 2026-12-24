@@ -74,13 +74,12 @@ module.exports = async (req, res) => {
   let authEmail = user.email || user.user_metadata?.billing_email || null;
   const bodyEmail = req.body?.email ? String(req.body.email).trim() : "";
 
-  // Phone-OTP signup: attach billing email once (service role) so Stripe can check out
+  // Phone-only accounts may supply a billing email for Stripe receipts.
+  // Never write that address onto auth.users.email without proving ownership.
   if (!user.email && bodyEmail && user.phone) {
     const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(bodyEmail);
     if (!emailOk) return res.status(400).json({ error: "Valid billing email required" });
-    const { data: updated, error: linkErr } = await supabase.auth.admin.updateUserById(user.id, {
-      email: bodyEmail,
-      email_confirm: true,
+    const { error: linkErr } = await supabase.auth.admin.updateUserById(user.id, {
       user_metadata: {
         ...(user.user_metadata || {}),
         billing_email: bodyEmail,
@@ -88,9 +87,9 @@ module.exports = async (req, res) => {
     });
     if (linkErr) {
       console.error("stripe link email:", linkErr.message);
-      return res.status(400).json({ error: linkErr.message || "Could not attach email" });
+      return res.status(400).json({ error: "Could not attach email" });
     }
-    authEmail = updated?.user?.email || bodyEmail;
+    authEmail = bodyEmail;
   }
 
   if (!authEmail) {
@@ -219,6 +218,6 @@ module.exports = async (req, res) => {
     return res.status(200).json({ url: session.url });
   } catch (err) {
     console.error("stripe api error:", err.message);
-    return res.status(500).json({ error: err.message });
+    return res.status(500).json({ error: "Billing request failed" });
   }
 };
