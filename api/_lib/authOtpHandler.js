@@ -49,14 +49,17 @@ function normalizePhoneE164(raw) {
   return null;
 }
 
+function canonicalPhoneDigits(value) {
+  const e164 = normalizePhoneE164(String(value || ""));
+  if (e164) return digitsOnly(e164);
+  const digits = digitsOnly(value);
+  return digits.length >= 10 ? digits : "";
+}
+
 function phonesMatch(a, b) {
-  const da = digitsOnly(a);
-  const db = digitsOnly(b);
-  if (!da || !db) return false;
-  if (da === db) return true;
-  const ta = da.length === 11 && da.startsWith("1") ? da.slice(1) : da;
-  const tb = db.length === 11 && db.startsWith("1") ? db.slice(1) : db;
-  return ta === tb && ta.length >= 10;
+  const da = canonicalPhoneDigits(a);
+  const db = canonicalPhoneDigits(b);
+  return !!da && da === db;
 }
 
 function isValidEmail(email) {
@@ -487,3 +490,5 @@ module.exports = async function handler(req, res) {
 
 module.exports.signupAllowed = signupAllowed;
 module.exports.GENERIC_LOGIN_FAIL = GENERIC_LOGIN_FAIL;
+module.exports.phonesMatch = phonesMatch;
+module.exports.normalizePhoneE164 = normalizePhoneE164;
