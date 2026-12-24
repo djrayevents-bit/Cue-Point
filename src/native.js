@@ -1,7 +1,9 @@
 /**
  * Capacitor / native shell bootstrap.
- * No-op on the web (Vercel). On iOS/Android, rewrites /api calls to production
- * via native HTTP (bypasses WebView CORS) and tunes status bar / splash / back.
+ * No-op on the web (Vercel). The iOS shell loads the live site, so this still
+ * runs there: rewrite /api calls through native HTTP when needed, and tune
+ * status bar / splash / back. Local capacitor:// fallbacks stay for the
+ * bundled offline page.
  */
 import { Capacitor, CapacitorHttp } from "@capacitor/core";
 

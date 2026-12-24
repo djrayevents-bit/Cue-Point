@@ -7,7 +7,8 @@ const require = createRequire(import.meta.url);
 // Web (Vercel) needs absolute asset URLs (`base: "/"`) so deep links like
 // /app/portal/:handle/:eventId/:token can load JS. Relative `./` resolves
 // assets under /app/portal/.../assets/ → 404 → blank white page.
-// Capacitor still needs relative base under capacitor://localhost.
+// Capacitor iOS now loads the live site. Relative base remains for optional
+// local Capacitor web builds; the native shell uses native-www instead.
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
   for (const [key, value] of Object.entries(env)) {
