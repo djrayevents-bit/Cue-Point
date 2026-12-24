@@ -7,10 +7,25 @@ import {
   listEquipmentTags,
   saveEquipmentTag,
   syncOperatorCookie,
-  tagAppTapUrl,
   tagTapUrl,
+  tagWriteUrl,
   tagUrlHostWarning,
 } from "../equipmentTagsApi";
+import {
+  currentAndNextReservation,
+  findEquipmentForTag,
+  flagItemForRepair,
+  itemStatusSummary,
+  markItemAvailable,
+  markPackedOnEvent,
+  markRentalReturned,
+  markReturnedOnEvent,
+  packedState,
+} from "../gearTagPage";
+import { inventoryStatusLabel, todayYmd } from "../gearInventory";
+import { canUseNativeNfc, writeNativeNfcUrl } from "../nfcScan";
+import { qrSvgForUrl } from "../qrTag";
+import { GearQrScanSheet } from "./GearQrScan";
 
 const fieldStyle = {
   width: "100%",
@@ -223,6 +238,57 @@ function TagForm({ mode, tag, gear = [], onSaved }) {
   );
 }
 
+function TagQr({ url }) {
+  const [svg, setSvg] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    if (!url) return undefined;
+    qrSvgForUrl(url).then((next) => { if (!cancelled) setSvg(next); }).catch(() => { if (!cancelled) setSvg(""); });
+    return () => { cancelled = true; };
+  }, [url]);
+  if (!svg) return null;
+  return (
+    <div
+      aria-label="QR code for this gear tag"
+      style={{ width: 180, height: 180, margin: "0 auto", background: "#fff", borderRadius: 12, padding: 8 }}
+      dangerouslySetInnerHTML={{ __html: svg }}
+    />
+  );
+}
+
+function WriteTagHelp({ url }) {
+  const [writeNote, setWriteNote] = useState("");
+  const [writing, setWriting] = useState(false);
+
+  async function writeFromApp() {
+    setWriting(true);
+    setWriteNote("");
+    try {
+      await writeNativeNfcUrl(url);
+      setWriteNote("Wrote the gear URL onto the tag.");
+    } catch (err) {
+      setWriteNote(err.message || "This install cannot write NFC tags. Use NFC Tools with the URL above.");
+    } finally {
+      setWriting(false);
+    }
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <TagQr url={url} />
+      <p style={{ margin: 0, color: C.muted, fontSize: 13, lineHeight: 1.5 }}>
+        Buy NTAG215 or NTAG216. Write this URL with NFC Tools as a URL/URI record. A lock-screen tap opens the item. The QR uses the same link.
+      </p>
+      {canUseNativeNfc() ? (
+        <TextButton variant="outline" disabled={writing} onClick={writeFromApp}>
+          {writing ? "Hold near the tag…" : "Write tag from CuePoint"}
+        </TextButton>
+      ) : null}
+      {writeNote ? <p style={{ margin: 0, fontSize: 13, color: C.text }}>{writeNote}</p> : null}
+    </div>
+  );
+}
+
 function CopyUrl({ url }) {
   const [copied, setCopied] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -290,14 +356,14 @@ export function EquipmentTagsPanel({ gear = [] }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 18, padding: 16 }}>
-        <div style={{ fontWeight: 800, fontSize: 18, marginBottom: 6 }}>One NFC URL per item</div>
+        <div style={{ fontWeight: 800, fontSize: 18, marginBottom: 6 }}>Tap a tag to open the item</div>
         <p style={{ margin: 0, color: C.muted, fontSize: 14, lineHeight: 1.55 }}>
-          The tag stores only <strong style={{ color: C.text }}>/t/…</strong>. In the Safari window where this CuePoint account is signed in, a tap opens the in-app destination. Every other phone opens the public destination. An iPhone tap opens Safari, so sign in with Safari on the phone you use at the gig — not a different browser on that phone.
+          Write <strong style={{ color: C.text }}>https://cuepointplanning.com/t/…</strong> on an NTAG215 or NTAG216 sticker. An iPhone tap opens that item. Sign in to CuePoint in Safari on this phone once, because a lock-screen tap opens Safari. You can also scan the QR code from Equipment.
         </p>
         <p style={{ margin: "10px 0 0", fontSize: 14, fontWeight: 700, color: browserReady ? C.green : C.orange }}>
           {browserReady
-            ? "This browser will open in-app destinations for your tags."
-            : (browserNote || "This browser still opens the public destination.")}
+            ? "This browser is signed in for tag taps."
+            : (browserNote || "Sign in here so a tag tap opens the item page.")}
         </p>
       </div>
 
@@ -388,7 +454,7 @@ export async function ensureEquipmentTag(item) {
     note: "",
     equipmentId,
     inApp: { kind: "internal" },
-    publicDestination: { kind: "external", url: DEFAULT_PUBLIC_SITE },
+    publicDestination: { kind: "internal" },
   });
 }
 
@@ -416,7 +482,7 @@ export function GearNfcUrlPanel({ item }) {
     return () => { cancelled = true; };
   }, [item.id, item.name]);
 
-  const appUrl = tag ? tagAppTapUrl(tag.id) : "";
+  const writeUrl = tag ? tagWriteUrl(tag.id) : "";
   const webUrl = tag ? tagTapUrl(tag.id) : "";
 
   async function copy(value) {
@@ -440,17 +506,17 @@ export function GearNfcUrlPanel({ item }) {
         NFC tag URL
       </div>
       <div style={{ fontSize: 13, color: C.muted, lineHeight: 1.45, marginBottom: 10 }}>
-        Write the <strong style={{ color: C.text }}>App URL</strong> onto gear tags you pack with. Holding the tag opens CuePoint (not Safari) and can check the item off in Gear pack.
+        Write this <strong style={{ color: C.text }}>https</strong> URL onto the tag. An iPhone tap opens the item page. The QR code is the same link.
       </div>
       {loading ? <div style={{ fontSize: 13, color: C.muted }}>Creating URL…</div> : null}
       {error ? <div style={{ fontSize: 13, color: C.red }}>{error}</div> : null}
-      {appUrl ? (
+      {writeUrl ? (
         <>
-          <div style={{ fontSize: 11, fontWeight: 800, color: C.muted, marginBottom: 4 }}>App URL (write this on the tag)</div>
+          <div style={{ fontSize: 11, fontWeight: 800, color: C.muted, marginBottom: 4 }}>URL to write on the tag</div>
           <input
             readOnly
-            value={appUrl}
-            aria-label="App NFC URL to write on tag"
+            value={writeUrl}
+            aria-label="NFC URL to write on tag"
             onFocus={(event) => event.target.select()}
             style={{
               ...fieldStyle,
@@ -460,22 +526,12 @@ export function GearNfcUrlPanel({ item }) {
             }}
           />
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
-            <TextButton variant="outline" onClick={() => copy(appUrl)}>{copied ? "Copied" : "Copy App URL"}</TextButton>
+            <TextButton variant="outline" onClick={() => copy(writeUrl)}>{copied ? "Copied" : "Copy URL"}</TextButton>
           </div>
-          <div style={{ fontSize: 11, fontWeight: 800, color: C.muted, marginBottom: 4 }}>Web URL (optional / public)</div>
-          <input
-            readOnly
-            value={webUrl}
-            aria-label="Web NFC URL"
-            onFocus={(event) => event.target.select()}
-            style={{
-              ...fieldStyle,
-              fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-              fontSize: 12,
-              marginBottom: 0,
-              opacity: 0.85,
-            }}
-          />
+          <WriteTagHelp url={writeUrl} />
+          {webUrl !== writeUrl ? (
+            <p style={{ color: C.muted, fontSize: 12, margin: "10px 0 0" }}>Testing address: {webUrl}</p>
+          ) : null}
           {tagUrlHostWarning() ? (
             <p style={{ color: C.orange, fontSize: 12, lineHeight: 1.45, margin: "8px 0 0" }}>{tagUrlHostWarning()}</p>
           ) : null}
@@ -505,7 +561,7 @@ export function EquipmentNfcModal({ item, onClose }) {
         if (cancelled) return;
         setTag(match);
         setInAppUrl(destinationUrl(match.inApp) || "");
-        setPublicUrl(destinationUrl(match.publicDestination) || DEFAULT_PUBLIC_SITE);
+        setPublicUrl(destinationUrl(match.publicDestination) || "");
       } catch (err) {
         if (!cancelled) setError(err.message || "Could not open NFC for this equipment.");
       } finally {
@@ -523,17 +579,17 @@ export function EquipmentNfcModal({ item, onClose }) {
     setFieldErrors({});
     try {
       const inAppTrimmed = inAppUrl.trim();
-      const publicTrimmed = publicUrl.trim() || DEFAULT_PUBLIC_SITE;
+      const publicTrimmed = publicUrl.trim();
       const saved = await saveEquipmentTag({
         name: item.name || tag.name,
         note: tag.note || "",
         equipmentId: String(item.id),
         inApp: !inAppTrimmed ? { kind: "internal" } : { kind: "external", url: inAppTrimmed },
-        publicDestination: { kind: "external", url: publicTrimmed },
+        publicDestination: publicTrimmed ? { kind: "external", url: publicTrimmed } : { kind: "internal" },
       }, tag.id);
       setTag(saved);
       setInAppUrl(destinationUrl(saved.inApp) || "");
-      setPublicUrl(destinationUrl(saved.publicDestination) || DEFAULT_PUBLIC_SITE);
+      setPublicUrl(destinationUrl(saved.publicDestination) || "");
       onClose();
     } catch (err) {
       setFieldErrors(err.fieldErrors || {});
@@ -543,8 +599,7 @@ export function EquipmentNfcModal({ item, onClose }) {
     }
   }
 
-  const nfcUrl = tag ? tagAppTapUrl(tag.id) : "";
-  const webUrl = tag ? tagTapUrl(tag.id) : "";
+  const nfcUrl = tag ? tagWriteUrl(tag.id) : "";
   const hostWarning = tagUrlHostWarning();
 
   async function copyNfc() {
@@ -580,10 +635,10 @@ export function EquipmentNfcModal({ item, onClose }) {
               background: "#0B0B10", color: "#fff", borderRadius: 16, padding: "16px 16px",
             }}>
               <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", opacity: 0.7, marginBottom: 6 }}>
-                Write this App URL on the NFC tag
+                Write this URL on the NFC tag
               </div>
               <div style={{ fontSize: 13, lineHeight: 1.45, opacity: 0.8, marginBottom: 12 }}>
-                Opens CuePoint (not Safari). On Gear pack, a tap checks this item off. Web URL: {webUrl}
+                An iPhone tap opens this item. Use NTAG215 or NTAG216 and the NFC Tools app if CuePoint cannot write the tag.
               </div>
               <input
                 readOnly
@@ -602,13 +657,14 @@ export function EquipmentNfcModal({ item, onClose }) {
                 {copiedNfc ? "Copied" : "Copy NFC URL"}
               </TextButton>
             </div>
+            <WriteTagHelp url={nfcUrl} />
 
             <LinkField
-              label="Public destination (normal tap)"
-              help="Where phones go when CuePoint isn’t packing — usually your site."
+              label="Public destination (visitor tap)"
+              help="Leave blank to show the visitor page with the equipment name. A normal tap still opens the item page."
               value={publicUrl}
               onChange={setPublicUrl}
-              copyValue={publicUrl.trim() || DEFAULT_PUBLIC_SITE}
+              copyValue={publicUrl.trim()}
               error={fieldErrors.publicUrl}
             />
             <LinkField
@@ -661,13 +717,23 @@ export function EquipmentTagPublicPage({ id }) {
   );
 }
 
-export function EquipmentTagWorkPage({ id }) {
+export function EquipmentTagWorkPage({
+  id,
+  equipment = [],
+  setEquipment,
+  events = [],
+  setEvents,
+  rentals = [],
+  setRentals,
+}) {
   const [tag, setTag] = useState(null);
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState("");
   const [banner, setBanner] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pendingDelete, setPendingDelete] = useState(false);
+  const [actionNote, setActionNote] = useState("");
+  const [scanOpen, setScanOpen] = useState(false);
 
   function load() {
     return fetchEquipmentTag(id, { owner: true })
@@ -690,7 +756,18 @@ export function EquipmentTagWorkPage({ id }) {
   }, [id]);
 
   const owner = tag && Object.prototype.hasOwnProperty.call(tag, "note");
-  const nfcUrl = tag ? tagTapUrl(tag.id) : "";
+  const nfcUrl = tag ? tagWriteUrl(tag.id) : "";
+  const item = owner ? findEquipmentForTag(tag, equipment) : null;
+  const today = todayYmd();
+  const holds = item ? currentAndNextReservation(item, { events, rentals }, today) : { current: [], next: null };
+  const currentEvent = holds.current.find((row) => row.kind === "event") || null;
+  const currentRental = holds.current.find((row) => row.kind === "rental") || null;
+  const packed = item && currentEvent ? packedState(item, currentEvent, events) : null;
+
+  function updateItem(nextItem) {
+    if (!setEquipment || !item) return;
+    setEquipment((prev) => (prev || []).map((row) => (String(row.id) === String(item.id) ? nextItem : row)));
+  }
 
   async function remove() {
     setPendingDelete(true);
@@ -731,9 +808,66 @@ export function EquipmentTagWorkPage({ id }) {
       ) : null}
       {owner ? (
         <>
-          <h1 style={{ fontSize: 36, lineHeight: 1.15, margin: 0 }}>{tag.name}</h1>
-          <p style={{ margin: 0, whiteSpace: "pre-wrap", fontSize: 16, lineHeight: 1.5 }}>{tag.note || "No note on this tag."}</p>
+          <h1 style={{ fontSize: 36, lineHeight: 1.15, margin: 0 }}>{item?.name || tag.name}</h1>
+          <p style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>{item ? itemStatusSummary(item, { events, rentals }, today) : "Tag is not assigned to a gear item yet."}</p>
+          {item ? (
+            <p style={{ margin: 0, color: C.muted, fontSize: 14 }}>
+              {inventoryStatusLabel(item)}
+              {item.location ? ` · ${item.location}` : ""}
+              {packed?.toEvent ? " · Packed for the event" : ""}
+            </p>
+          ) : null}
+          <p style={{ margin: 0, whiteSpace: "pre-wrap", fontSize: 16, lineHeight: 1.5 }}>{tag.note || item?.notes || "No note on this tag."}</p>
           <a href="#equipment" style={{ color: BRAND_ACCENT, fontWeight: 800 }}>All equipment</a>
+          {item ? (
+            <section style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 18, padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
+              <h2 style={{ margin: 0, fontSize: 18 }}>Reservations</h2>
+              {holds.current.length === 0 ? <p style={{ margin: 0, color: C.muted, fontSize: 14 }}>Nothing is reserved for today.</p> : null}
+              {holds.current.map((row) => (
+                <p key={`${row.kind}-${row.id}`} style={{ margin: 0, fontSize: 15 }}>Today: {row.label} · {row.kind} · qty {row.qty}</p>
+              ))}
+              {holds.next ? <p style={{ margin: 0, fontSize: 15 }}>Next: {holds.next.label} on {holds.next.date}</p> : <p style={{ margin: 0, color: C.muted, fontSize: 14 }}>No later reservation.</p>}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                {currentEvent ? (
+                  <TextButton onClick={() => {
+                    setEvents?.((prev) => markPackedOnEvent(prev, currentEvent.id, item.id));
+                    setActionNote(`${item.name} marked packed for ${currentEvent.label}.`);
+                  }}>Mark packed</TextButton>
+                ) : null}
+                {currentEvent ? (
+                  <TextButton variant="outline" onClick={() => {
+                    setEvents?.((prev) => markReturnedOnEvent(prev, currentEvent.id, item.id));
+                    setActionNote(`${item.name} marked returned from ${currentEvent.label}.`);
+                  }}>Returned from event</TextButton>
+                ) : null}
+                {currentRental ? (
+                  <TextButton variant="outline" onClick={() => {
+                    setRentals?.((prev) => markRentalReturned(prev, currentRental.id));
+                    setActionNote(`${currentRental.label} marked returned.`);
+                  }}>Rental returned</TextButton>
+                ) : null}
+                <TextButton variant="outline" onClick={() => {
+                  updateItem(markItemAvailable(item));
+                  setActionNote(`${item.name} marked available.`);
+                }}>Mark available</TextButton>
+                <TextButton variant="danger" onClick={() => {
+                  updateItem(flagItemForRepair(item));
+                  setActionNote(`${item.name} flagged for repair.`);
+                }}>Flag for repair</TextButton>
+                <TextButton variant="outline" onClick={() => setScanOpen(true)}>Scan another tag</TextButton>
+              </div>
+              {actionNote ? <p style={{ margin: 0, color: C.green, fontWeight: 700, fontSize: 14 }}>{actionNote}</p> : null}
+            </section>
+          ) : null}
+          {scanOpen ? (
+            <GearQrScanSheet
+              onClose={() => setScanOpen(false)}
+              onTagId={(nextId) => {
+                setScanOpen(false);
+                window.location.hash = `#/equipment-tag/${nextId}/work`;
+              }}
+            />
+          ) : null}
           {banner === "created" ? (
             <Banner title="Tag created">Copy the NFC URL below and write that full address onto the tag as a URI record.</Banner>
           ) : null}
@@ -749,11 +883,12 @@ export function EquipmentTagWorkPage({ id }) {
             <p style={{ margin: "4px 0", wordBreak: "break-all", fontSize: 14 }}><span style={{ color: C.muted }}>Public: </span>{describeDestination(tag.publicDestination, "public")}</p>
           </section>
           <section style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 18, padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
-            <h2 style={{ margin: 0, fontSize: 18 }}>NFC URL</h2>
+            <h2 style={{ margin: 0, fontSize: 18 }}>NFC URL and QR</h2>
             <p style={{ margin: 0, color: C.muted, fontSize: 14, lineHeight: 1.5 }}>
-              Write this full URL to the tag as an NDEF URI record. It is the only address the tag should open.
+              Write this full URL to the tag as an NDEF URI record. Print the QR code on the same case.
             </p>
             <CopyUrl url={nfcUrl} />
+            <WriteTagHelp url={nfcUrl} />
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
               <a href={tagTapUrl(tag.id)} style={{ textDecoration: "none", background: BRAND_ACCENT, color: "#fff", fontWeight: 800, fontSize: 15, minHeight: 44, padding: "10px 16px", borderRadius: BRAND_RADIUS.pill, display: "inline-flex", alignItems: "center" }}>Open as me</a>
               <a href={tagTapUrl(tag.id, true)} style={{ textDecoration: "none", background: C.surfaceAlt, color: BRAND_INK, border: `1px solid ${C.border}`, fontWeight: 800, fontSize: 15, minHeight: 44, padding: "10px 16px", borderRadius: BRAND_RADIUS.pill, display: "inline-flex", alignItems: "center" }}>Open as a visitor</a>

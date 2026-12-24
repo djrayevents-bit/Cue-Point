@@ -165,14 +165,14 @@ test("redirect targets are absolute and ?as=visitor forces the public path", asy
     url: `/t/${tag.id}`,
     headers: { host: "192.168.1.20:5173", cookie: strangerCookie },
   }, stranger);
-  assert.equal(stranger.headers.Location, "https://example.com/manual");
+  assert.equal(stranger.headers.Location, `http://192.168.1.20:5173/#/equipment-tag/${tag.id}/work`);
 
   const anon = mockRes();
   await handleTap({
     ...httpReq(),
     url: `/t/${tag.id}`,
   }, anon);
-  assert.equal(anon.headers.Location, "https://example.com/manual");
+  assert.equal(anon.headers.Location, `http://192.168.1.20:5173/#/equipment-tag/${tag.id}/work`);
 
   const missing = mockRes();
   await handleTap({ ...httpReq(), url: "/t/abcdefghjk" }, missing);
@@ -208,7 +208,7 @@ test("redirect targets are absolute and ?as=visitor forces the public path", asy
     asVisitor: false,
     origin: "http://192.168.1.20:5173",
   });
-  assert.equal(internalPublic.location, `http://192.168.1.20:5173/#/equipment-tag/${tag.id}`);
+  assert.equal(internalPublic.location, `http://192.168.1.20:5173/#/equipment-tag/${tag.id}/work`);
 });
 
 test("https operator cookie is marked Secure", async () => {

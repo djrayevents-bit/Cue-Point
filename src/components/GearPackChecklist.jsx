@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { groupEquipmentByCategory, idsInclude } from "../gearPack";
-import { listEquipmentTags, tagAppTapUrl } from "../equipmentTagsApi";
+import { listEquipmentTags, tagWriteUrl } from "../equipmentTagsApi";
 import { canUseNativeNfc, startNativeNfcScan } from "../nfcScan";
+import { GearQrScanSheet } from "./GearQrScan";
 
 const EVENT_LEGS = [
   {
@@ -82,6 +83,7 @@ export function GearPackChecklist({
   const pct = totalCount ? Math.round((packedCount / totalCount) * 100) : 0;
 
   const [scanOpen, setScanOpen] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
   const [scanStatus, setScanStatus] = useState("idle"); // idle | listening | got | unsupported | error
   const [scanMessage, setScanMessage] = useState("");
   const [tagByEquipmentId, setTagByEquipmentId] = useState({});
@@ -118,9 +120,8 @@ export function GearPackChecklist({
 
     let cancelled = false;
 
-    // Prefer Core NFC when the Apple NFC entitlement is available.
-    // If not (common until NFC Tag Reading is on the App ID), fall back to
-    // holding a cuepoint:// tag — iOS opens CuePoint and checks the item off.
+    // Native NFC needs Apple's paid NFC Tag Reading capability.
+    // On a free Apple ID, fall back to a lock-screen https tap or the QR code.
     if (canUseNativeNfc()) {
       (async () => {
         try {
@@ -143,7 +144,7 @@ export function GearPackChecklist({
               }
               // Soft fallback — URL-scheme tags still work without Core NFC.
               setScanStatus("listening");
-              setScanMessage("Hold the tag to your iPhone. Use the App URL (cuepoint://…) on the tag so CuePoint opens — not Safari.");
+              setScanMessage("This install cannot read NFC itself. Tap the tag from the lock screen, or scan the QR code on the case.");
             },
           });
           if (cancelled) {
@@ -156,7 +157,7 @@ export function GearPackChecklist({
         } catch (err) {
           if (cancelled) return;
           setScanStatus("listening");
-          setScanMessage("Hold the tag to your iPhone. Tags must use the App URL (cuepoint://…) so CuePoint opens instead of Safari.");
+          setScanMessage("This install cannot read NFC itself. Tap the https tag from the lock screen, or scan the QR code.");
         }
       })();
 
@@ -174,7 +175,7 @@ export function GearPackChecklist({
     const NDEF = typeof window !== "undefined" ? window.NDEFReader : null;
     if (!NDEF) {
       setScanStatus("listening");
-      setScanMessage("Hold the tag to your phone. Write the App URL (cuepoint://…) on gear tags so CuePoint opens instead of Safari.");
+      setScanMessage("Tap the gear tag, or scan the QR code on the case.");
       return undefined;
     }
 
@@ -331,6 +332,18 @@ export function GearPackChecklist({
         >
           <PhoneGlyph /> Scan tag
         </button>
+        <button
+          type="button"
+          onClick={() => setQrOpen(true)}
+          style={{
+            width: "100%", marginTop: 10, display: "flex", alignItems: "center", justifyContent: "center",
+            padding: "12px 16px", borderRadius: 14, border: "1px solid rgba(255,255,255,0.2)", cursor: "pointer",
+            background: "transparent", color: "#fff", fontWeight: 800, fontSize: 15, fontFamily: "inherit",
+            minHeight: 48,
+          }}
+        >
+          Scan QR code
+        </button>
       </div>
 
       {list.length === 0 ? (
@@ -425,6 +438,16 @@ export function GearPackChecklist({
         </div>
       )}
 
+      {qrOpen && (
+        <GearQrScanSheet
+          onClose={() => setQrOpen(false)}
+          onTagId={(id) => {
+            setQrOpen(false);
+            window.location.hash = `#/equipment-tag/${id}/work`;
+          }}
+        />
+      )}
+
       {scanOpen && (
         <ScanSheet
           C={C}
@@ -434,7 +457,7 @@ export function GearPackChecklist({
             const tag = tagByEquipmentId[String(item.id)];
             return {
               name: item.name || "Gear",
-              url: tag?.id ? tagAppTapUrl(tag.id) : null,
+              url: tag?.id ? tagWriteUrl(tag.id) : null,
             };
           })}
           onClose={() => setScanOpen(false)}
@@ -445,7 +468,7 @@ export function GearPackChecklist({
 }
 
 function ScanSheet({ C, status, message, rewriteRows = [], onClose }) {
-  const needsRewrite = /cuepoint:\/\//i.test(String(message || ""));
+  const needsRewrite = /cannot read NFC|Scan QR|lock screen/i.test(String(message || ""));
   return (
     <div
       role="dialog"
@@ -494,7 +517,7 @@ function ScanSheet({ C, status, message, rewriteRows = [], onClose }) {
         </div>
         <div style={{ fontSize: 14, color: C.muted, lineHeight: 1.5, marginBottom: 16, textAlign: "left" }}>
           {needsRewrite
-            ? "That banner means the tag still has the old website URL. Open NFC Tools (or any NFC writer), erase the tag, and write one of these App URLs as a URL/URI record:"
+            ? "Write one of these https URLs onto the tag as a URL/URI record, or scan the matching QR code:"
             : (message || "Hold the top of your iPhone near the gear tag.")}
         </div>
         {needsRewrite && rewriteRows.some((row) => row.url) ? (
