@@ -2,6 +2,7 @@ const { createClient } = require("@supabase/supabase-js");
 const ALLOWED_ORIGINS = require("./_lib/allowedOrigins");
 const { adminNotifyEmail } = require("./_lib/adminEmail");
 const { resolveEmailHtml } = require("./_lib/emailHtml");
+const { isPartnerUser } = require("./_lib/partnerAccess");
 
 const rateLimitMap = new Map();
 const WINDOW_MS = 60 * 1000;
@@ -63,11 +64,25 @@ function collectContactEmails(rows) {
   return emails;
 }
 
+async function partnerNotifyEmails(supabase) {
+  try {
+    const { data, error } = await supabase.rpc("cuepoint_partner_emails");
+    if (error || !Array.isArray(data)) return [];
+    return data.map(normEmail).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 async function isAllowedRecipient(supabase, user, toRaw, { allowAdmin = false } = {}) {
   const to = normEmail(toRaw);
   if (!to || !to.includes("@")) return false;
   if (allowAdmin && to === adminNotifyEmail()) return true;
   if (normEmail(user.email) === to) return true;
+  if (!isPartnerUser(user)) {
+    const partners = await partnerNotifyEmails(supabase);
+    if (partners.includes(to)) return true;
+  }
 
   try {
     const { data: rows, error } = await supabase
@@ -139,6 +154,9 @@ module.exports = async (req, res) => {
 
   const body = req.body || {};
   const notifyAdmin = body.notifyAdmin === true;
+  if (isPartnerUser(user) && !notifyAdmin) {
+    return res.status(403).json({ error: "This account cannot send that email." });
+  }
   const to = notifyAdmin ? adminNotifyEmail() : body.to;
   const subject = body.subject;
   const htmlBody = resolveEmailHtml({ html: body.html, text: body.text });

@@ -430,6 +430,7 @@ async function userFromAccessToken(token) {
   if (!client || !token) return null;
   const { data, error } = await client.auth.getUser(token);
   if (error || !data || !data.user) return null;
+  if (require("./partnerAccess").isPartnerUser(data.user)) return null;
   return { id: data.user.id };
 }
 

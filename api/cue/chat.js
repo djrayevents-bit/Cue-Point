@@ -259,6 +259,7 @@ module.exports = async (req, res) => {
   );
   const { data: { user }, error: authError } = await supabase.auth.getUser(token);
   if (authError || !user) return res.status(401).json({ error: "Invalid session" });
+  if (require("../_lib/partnerAccess").rejectPartner(res, user)) return;
 
   if (await isRateLimited(`cue-chat:${user.id}`, { limit: MAX_REQUESTS, windowMs: WINDOW_MS })) {
     return res.status(429).json({ error: "Too many requests. Please wait a moment." });

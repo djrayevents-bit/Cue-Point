@@ -25,6 +25,9 @@ async function resolveAuth(req, supabase) {
     const accessToken = authHeader.split(" ")[1];
     const { data: { user }, error } = await supabase.auth.getUser(accessToken);
     if (!error && user) {
+      if (require("./_lib/partnerAccess").isPartnerUser(user)) {
+        return { ok: false, status: 403, error: "This account cannot use that CuePoint tool." };
+      }
       return { ok: true, rateKey: `user:${user.id}` };
     }
   }

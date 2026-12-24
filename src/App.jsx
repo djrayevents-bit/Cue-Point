@@ -23,6 +23,8 @@ import {
 } from './timeFormat';
 import { invoiceLinksToEvent, invoicePaidAmount, eventPaidTotals } from './eventMoney';
 import { CUEPOINT_PRIVATE_OS, PUBLIC_SIGNUP_ENABLED } from './privateOs';
+import { isPartnerUser } from './partnerAccess';
+import { PartnerApp, OwnerPartnerDesk, useOwnerPartnerWaiting } from './components/PartnerPortal';
 import { buildBusinessContextSnapshot, enrichEventForCue, sanitizeCueHistory } from './cueContext';
 import { applyTimelineToStore, applyMcScriptsToStore, applyTimelineNoteToStore } from './cueActions';
 import { runAutomationScan, mergeAutomationText, seedBaselineAutomationRuns } from './automationEngine';
@@ -457,6 +459,7 @@ const applyRemoteStorageUpdate = (key, value, updatedAt) => {
 };
 
 const persistStorageKeyToSupabase = async (userId, key, value, localUpdatedAt) => {
+  if (isPartnerUser(window.__currentUser)) return;
   const localAt = localUpdatedAt || new Date().toISOString();
   noteOutgoingStorageWrite(key, value, localAt);
   try {
@@ -504,6 +507,7 @@ const persistStorageKeyToSupabase = async (userId, key, value, localUpdatedAt) =
 };
 
 const schedulePersistStorageKey = (userId, key, value) => {
+  if (isPartnerUser(window.__currentUser)) return;
   const updated_at = new Date().toISOString();
   noteOutgoingStorageWrite(key, value, updated_at);
   clearTimeout(persistDebounceTimers[key]);
@@ -552,6 +556,7 @@ const CLOUD_PULL_MIN_MS = 12000;
 /** Pull user_data from Supabase into localStorage (+ React via sync events). */
 const pullUserDataFromCloud = async (userId, { force = false } = {}) => {
   if (!userId) return false;
+  if (isPartnerUser(window.__currentUser)) return false;
   try {
     const { data, error } = await supabase
       .from("user_data")
@@ -2493,6 +2498,7 @@ const NAV_GROUPS = [
   ]},
   { label: "Events", key: "events", color: BRAND_ACCENT, items: [
       { label: "Events", section: "events" },
+      { label: "Partner desk", section: "partner" },
   ]},
   { label: "Rentals", key: "rentals", color: BRAND_ACCENT, items: [
       { label: "Rentals", section: "rentals" },
@@ -2563,6 +2569,7 @@ const Sidebar = ({ active, setActive, setView, currentUser, onOpenCue }) => {
   const displayName = profile?.djName || profile?.businessName || currentUser?.name || "DJ";
   const openLeadsCount = (leads || []).filter(l => l.status !== "Booked" && l.status !== "Lost").length;
   const newBookingRequests = (leads || []).filter(l => l.source === "Booking Form" && l.stage === "New Inquiry").length;
+  const partnerWaiting = useOwnerPartnerWaiting();
 
   const getDefaultOpen = () => { const obj = {}; NAV_GROUPS.forEach(g => { obj[g.key] = false; }); return obj; };
   const [openGroups, setOpenGroups] = useState(getDefaultOpen);
@@ -2604,6 +2611,9 @@ const Sidebar = ({ active, setActive, setView, currentUser, onOpenCue }) => {
         )}
         {item.section === "leads" && newBookingRequests > 0 && (
           <span style={{ background: C.accent+"25", color: C.accent, borderRadius: 10, padding: "1px 6px", fontSize: 10, fontWeight: 700 }}> {newBookingRequests}</span>
+        )}
+        {item.section === "partner" && partnerWaiting > 0 && (
+          <span style={{ background: C.orange+"25", color: C.orange, borderRadius: 10, padding: "1px 6px", fontSize: 10, fontWeight: 700 }}>{partnerWaiting}</span>
         )}
         {item.wip && (
           <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: "0.04em", color: C.orange, background: C.orange+"18", borderRadius: 6, padding: "1px 5px", flexShrink: 0 }}>WIP</span>
@@ -19176,6 +19186,7 @@ const Events = ({ setSection, onOpenCue, onCueEventContext, initialDetailEventId
           </p>
         </div>
         <div style={{ display:"flex", flexWrap:"wrap", gap:8, alignItems:"center" }}>
+          <Btn size="sm" variant="ghost" onClick={()=>setSection("partner")}>Partner desk</Btn>
           <Btn size="sm" onClick={()=>setShowModal(true)}>+ New Event</Btn>
         </div>
       </div>
@@ -33844,6 +33855,11 @@ const MeetingsSection = ({ onOpenEventDetail }) => {
   );
 };
 
+const OwnerPartnerDeskSection = () => {
+  const { events, setEvents } = useApp();
+  return <OwnerPartnerDesk events={events} setEvents={setEvents} />;
+};
+
 const SECTION_COMPONENTS = {
   dayof: DayOfMode,
   debrief: PostEventDebrief,
@@ -33868,6 +33884,7 @@ const SECTION_COMPONENTS = {
   rentalportal: RentalClientPortal,
   equipment: Equipment,
   rentals: EquipmentRentals,
+  partner: OwnerPartnerDeskSection,
   wardrobe: Wardrobe,
   changelog: Changelog,
   staff: Staff,
@@ -34288,7 +34305,7 @@ const AppInner = () => {
   const [section, setSectionRaw] = useState(() => {
     const hash = window.location.hash.replace("#", "");
     if (hash === "ai") return "dashboard";
-    const valid = ["dashboard","clients","events","venues","contracts","financials","djplanning","templates","music","questionnaires","pricing","analytics","leads","automations","quicktexts","guestrequests","availability","meetings","clientportal","equipment","rentals","wardrobe","staff","settings","dayof","debrief","changelog","preferences","reports"];
+    const valid = ["dashboard","clients","events","venues","contracts","financials","djplanning","templates","music","questionnaires","pricing","analytics","leads","automations","quicktexts","guestrequests","availability","meetings","clientportal","equipment","rentals","partner","wardrobe","staff","settings","dayof","debrief","changelog","preferences","reports"];
     if (!valid.includes(hash)) return "dashboard";
     return resolveSection(hash);
   });
@@ -34523,6 +34540,16 @@ const AppInner = () => {
     setCurrentUser(user);
     window.__currentUser = user;
 
+    if (isPartnerUser(user)) {
+      try {
+        Object.keys(localStorage)
+          .filter((k) => k.startsWith("cuepoint_"))
+          .forEach((k) => localStorage.removeItem(k));
+      } catch { /* ignore */ }
+      setScreen("app");
+      return;
+    }
+
     // Bootstrap: fetch ALL data from Supabase in one shot, populate localStorage
     if (doBootstrap) {
       await bootstrapUserData(user.id);
@@ -34599,6 +34626,7 @@ const AppInner = () => {
 
   useEffect(() => {
     if (screen !== "app" || !currentUser) return undefined;
+    if (isPartnerUser(currentUser)) return undefined;
     if (!CUEPOINT_PRIVATE_OS && currentUser.role === "superadmin") return undefined;
     const userId = currentUser.id;
     const onResume = () => {
@@ -34648,6 +34676,10 @@ const AppInner = () => {
         return;
       }
       if (session?.user) {
+        if (isPartnerUser(session.user)) {
+          applyAuthUser(session.user, false);
+          return;
+        }
         const flagKey = "cp_boot_" + session.user.id;
         const booted = sessionStorage.getItem(flagKey);
         const hasData = !!localStorage.getItem("cuepoint_djProfile");
@@ -34678,7 +34710,7 @@ const AppInner = () => {
   }, []);
 
   useEffect(() => {
-    if (!currentUser) return undefined;
+    if (!currentUser || isPartnerUser(currentUser)) return undefined;
     let cancelled = false;
     const run = () => { if (!cancelled) syncOperatorCookie().catch(() => {}); };
     run();
@@ -34825,7 +34857,10 @@ const AppInner = () => {
                 ? <SignupPage goToLogin={() => setScreen("login")} />
                 : <LoginPage goToSignup={() => setScreen("login")} />)}
               {screen === "admin" && <SuperAdmin onLogout={handleLogout} />}
-              {screen === "app" && currentUser && userHasCrmAccess(currentUser) && (
+              {screen === "app" && currentUser && isPartnerUser(currentUser) && (
+                <PartnerApp user={currentUser} onSignOut={handleLogout} />
+              )}
+              {screen === "app" && currentUser && !isPartnerUser(currentUser) && userHasCrmAccess(currentUser) && (
                 <div style={{ display: "flex", height: "100vh", overflow: "hidden", flexDirection: "column" }}>
                   <ErrorBoundary>
                   <CueAssistantHost
