@@ -34,6 +34,11 @@ import { EquipmentNfcModal, EquipmentTagPublicPage, EquipmentTagWorkPage, GearNf
 import { GearPackChecklist } from './components/GearPackChecklist';
 import { syncOperatorCookie, clearOperatorCookie, fetchEquipmentTag } from './equipmentTagsApi';
 import { clearPackListen, gearPackLists, groupEquipmentByCategory, packReceiveFromHash, readPackListen, withItemLoaded, writePackListen } from './gearPack';
+import {
+  DEFAULT_GEAR_BUSINESSES, INVENTORY_STATUSES, availabilityOnDate, businessTag,
+  eventReservedQty, inventoryStatus, inventoryStatusLabel, minAvailabilityInRange,
+  overbookMessage, reservationsOnDate, todayYmd, usableQty,
+} from './gearInventory';
 import { MUSIC_PRESET_GENRES, splitMusicList, joinMusicList, songRequestLabel, songListKey, mergeMusicGenres, customMusicGenres, isPresetGenre } from './musicPresets';
 // React shim removed - use named imports only
 
@@ -753,7 +758,7 @@ const DEFAULT_VENUE_CONTACT_ROLES = [
 ];
 
 const DEFAULT_EQUIPMENT_CATEGORIES = [
-  "Speakers", "Subwoofers", "Mixers", "Controllers", "Lighting",
+  "Speakers", "Subwoofers", "Mixers", "Controllers", "Lighting", "Staging",
   "Microphones", "Cables & Stands", "Laptops", "DJ Accessories", "Other"
 ];
 
@@ -15313,7 +15318,7 @@ const EventPackageEditorModal = ({ ev, onClose, onSave }) => {
 };
 
 const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTask }) => {
-  const { contracts, setContracts, invoices, setInvoices, staff, equipment, setEquipment, wardrobe, setWardrobe, requests, timelines, setTimelines, questionnaireAnswers, setQuestionnaireAnswers, questionnaireInstances, setQuestionnaireInstances, events, setEvents, customQuestionnaires, pricingPackages, addOns, timeFormat, portalTokens, setPortalTokens, dashboardTodos, timelineTemplates } = useApp();
+  const { contracts, setContracts, invoices, setInvoices, staff, equipment, setEquipment, wardrobe, setWardrobe, requests, timelines, setTimelines, questionnaireAnswers, setQuestionnaireAnswers, questionnaireInstances, setQuestionnaireInstances, events, setEvents, rentals, customQuestionnaires, pricingPackages, addOns, timeFormat, portalTokens, setPortalTokens, dashboardTodos, timelineTemplates } = useApp();
   const { profile } = useProfile();
   const [portalInviteLog, setPortalInviteLog] = useLocalStorage("portalInviteLog", {});
   const isPhone = useIsPhoneViewport(768);
@@ -15755,7 +15760,10 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
     ...(ev.gearIds || []),
     ...(equipment || []).filter(e => (e.assignedEventIds || []).some(eid => eqIdMatch(eid, ev.id))).map(e => e.id),
   ])];
-  const assignedGear = (equipment || []).filter(e => assignedGearIds.some(gid => eqIdMatch(gid, e.id)));
+  const assignedGear = (equipment || []).filter(e => assignedGearIds.some(gid => eqIdMatch(gid, e.id))).map((item) => ({
+    ...item,
+    packQty: eventReservedQty(item, ev.id) || 1,
+  }));
   const gearCats = ["All", ...groupEquipmentByCategory(equipment).map((group) => group.category)];
   const filteredInventory = (equipment || []).filter(e =>
     (gearActiveCat === "All" || (e.category || "Other") === gearActiveCat) &&
@@ -15764,6 +15772,19 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
   const toggleGear = (id) => {
     const isAssigned = assignedGearIds.some(gid => eqIdMatch(gid, id));
     syncGearToEvent(id, ev.id, !isAssigned, setEquipment, setEvents);
+  };
+  const setGearQty = (id, qty) => {
+    const nextQty = Math.max(1, Number(qty) || 1);
+    setEquipment((prev) => prev.map((item) => {
+      if (!eqIdMatch(item.id, id)) return item;
+      return {
+        ...item,
+        eventDetails: {
+          ...(item.eventDetails || {}),
+          [ev.id]: { ...(item.eventDetails?.[ev.id] || item.eventDetails?.[String(ev.id)] || {}), qty: nextQty },
+        },
+      };
+    }));
   };
   const gearLists = gearPackLists(ev);
   const gearPackedCount = assignedGear.filter(g => gearLists.toEvent.some(id => eqIdMatch(id, g.id))).length;
@@ -18544,13 +18565,33 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                   <div style={{ position: "sticky", top: 0, background: C.surface, padding: "12px 0 6px", fontSize: 11, fontWeight: 800, letterSpacing: "0.07em", textTransform: "uppercase", color: C.muted }}>{group.category}</div>
                   {group.items.map(g => {
                     const isOn = assignedGearIds.some(gid => eqIdMatch(gid, g.id));
+                    const reservedQty = eventReservedQty(g, ev.id) || 1;
+                    const snap = availabilityOnDate(g, ev.date, { events, rentals, excludeEventId: ev.id });
+                    const warn = isOn ? overbookMessage(g, reservedQty, snap.free) : "";
                     return (
-                      <div key={g.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "11px 0", borderBottom: "1px solid " + C.border + "40" }}>
-                        <div>
-                          <div style={{ fontSize: 13, fontWeight: 600 }}>{g.name}</div>
-                          <div style={{ fontSize: 11, color: C.muted }}>{g.location || "No location"}{g.quantity ? " · Qty " + g.quantity : ""}</div>
+                      <div key={g.id} style={{ padding: "11px 0", borderBottom: "1px solid " + C.border + "40" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: 13, fontWeight: 600 }}>{g.name}</div>
+                            <div style={{ fontSize: 11, color: C.muted }}>
+                              {g.location || "No location"} · {usableQty(g)} usable · {Math.max(0, snap.free)} free on {ev.date || "this date"}
+                            </div>
+                          </div>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+                            {isOn && (
+                              <input
+                                type="number"
+                                min={1}
+                                value={reservedQty}
+                                onChange={(e) => setGearQty(g.id, e.target.value)}
+                                aria-label={`Quantity of ${g.name}`}
+                                style={{ width: 56, background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 7, padding: "5px 8px", color: C.text, fontSize: 12, fontFamily: "inherit", outline: "none", textAlign: "center" }}
+                              />
+                            )}
+                            <button onClick={() => toggleGear(g.id)} style={{ background: isOn ? C.green + "18" : accentColor + "18", border: "1px solid " + (isOn ? C.green + "50" : accentColor + "50"), color: isOn ? C.green : accentColor, borderRadius: 7, padding: "5px 14px", fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", minWidth: 72, textAlign: "center" }}>{isOn ? " Added" : "+ Add"}</button>
+                          </div>
                         </div>
-                        <button onClick={() => toggleGear(g.id)} style={{ background: isOn ? C.green + "18" : accentColor + "18", border: "1px solid " + (isOn ? C.green + "50" : accentColor + "50"), color: isOn ? C.green : accentColor, borderRadius: 7, padding: "5px 14px", fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", minWidth: 72, textAlign: "center" }}>{isOn ? " Added" : "+ Add"}</button>
+                        {warn ? <div style={{ marginTop: 6, fontSize: 12, fontWeight: 700, color: C.red }}>{warn}</div> : null}
                       </div>
                     );
                   })}
@@ -20479,7 +20520,6 @@ const eqIdMatch = (a, b) => String(a) === String(b);
 
 const applyEquipmentAssignments = (updatedItem, setEquipment, setEvents) => {
   const equipmentId = updatedItem.id;
-  const prevIds = prevItem.assignedEventIds || [];
   const nextIds = updatedItem.assignedEventIds || [];
   setEquipment(prev => prev.map(e => e.id === updatedItem.id ? updatedItem : e));
   setEvents(prev => prev.map(ev => {
@@ -20585,7 +20625,7 @@ const cleanupEventGearAndWardrobe = (eventId, setEquipment, setWardrobe) => {
 
 // --- EQUIPMENT --------------------------------------------
 const AssignToEventModal = ({ item, itemType, onClose, onSave }) => {
-  const { events, timeFormat } = useApp();
+  const { events, rentals, timeFormat } = useApp();
   const isStaff = itemType === "Staff";
 
   // For staff: store per-event details { [eventId]: { startTime, endTime, notes } }
@@ -20637,6 +20677,16 @@ const AssignToEventModal = ({ item, itemType, onClose, onSave }) => {
                   <div style={{ flex: 1 }}>
                     <div style={{ fontWeight: 700, fontSize: 13 }}>{ev.name}</div>
                     <div style={{ fontSize: 11, color: C.muted }}>{ev.date || "No date"}{ev.venue ? " · " + ev.venue : ""}</div>
+                    {!isStaff && ev.date ? (() => {
+                      const snap = availabilityOnDate(item, ev.date, { events, rentals, excludeEventId: ev.id });
+                      const qty = Number(det.qty) || 1;
+                      const warn = isSelected ? overbookMessage(item, qty, snap.free) : "";
+                      return (
+                        <div style={{ fontSize: 11, marginTop: 3, color: warn ? C.red : C.muted, fontWeight: warn ? 700 : 500 }}>
+                          {Math.max(0, snap.free)} free on this date{warn ? ` · ${warn}` : ""}
+                        </div>
+                      );
+                    })() : null}
                   </div>
                   {isSelected && isStaff && (
                     <button onClick={e => { e.stopPropagation(); setExpandedEventId(isExpanded ? null : ev.id); }}
@@ -20648,12 +20698,12 @@ const AssignToEventModal = ({ item, itemType, onClose, onSave }) => {
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       <span style={{ fontSize: 11, color: C.muted, flexShrink: 0 }}>Qty:</span>
                       <input
-                        type="number" min={1} max={item.quantity || 1}
+                        type="number" min={1}
                         value={det.qty || 1}
                         onClick={e => e.stopPropagation()}
                         onChange={e => {
                           e.stopPropagation();
-                          setDetail(ev.id, "qty", Math.min(Math.max(1, Number(e.target.value)), item.quantity || 1));
+                          setDetail(ev.id, "qty", Math.max(1, Number(e.target.value) || 1));
                         }}
                         style={{ width: 52, background: C.surface, border: `1px solid ${C.accent}50`, borderRadius: 6, padding: "3px 8px", color: C.text, fontSize: 12, fontFamily: BRAND_FONT, outline: "none", textAlign: "center" }}
                       />
@@ -20741,13 +20791,19 @@ const EquipmentDetailModal = ({ item, events, onClose, onEdit, onAssign, onNfc }
   );
   return (
     <Modal title={item.name} subtitle="Equipment details" onClose={onClose} width={560}>
+      {item.photo ? (
+        <img src={item.photo} alt="" style={{ width: "100%", maxHeight: 180, objectFit: "cover", borderRadius: 12, marginBottom: 12, border: `1px solid ${C.border}` }} />
+      ) : null}
       <Row label="Category" value={item.category} />
       <Row label="Location" value={item.location} />
       <Row label="Quantity" value={String(qty)} />
+      <Row label="Status" value={inventoryStatusLabel(item)} color={inventoryStatus(item) === "available" ? C.green : C.red} />
       <Row label="Condition" value={item.condition || "Unknown"} color={condColor[item.condition] || C.muted} />
-      <Row label="Cost each" value={each ? `$${each.toLocaleString()}` : ""} />
+      <Row label="Business tag" value={businessTag(item) || "Untagged"} />
+      <Row label="Replacement value" value={each ? `$${each.toLocaleString()}` : ""} />
       <Row label="Total value" value={each ? `$${(each * qty).toLocaleString()}` : ""} />
-      <Row label="Serial number" value={item.serial} />
+      <Row label="Rental price" value={item.rentalRate !== "" && item.rentalRate != null ? `$${Number(item.rentalRate).toLocaleString()}` : ""} />
+      <Row label="Serial or asset tag" value={item.serial} />
       <Row label="Battery" value={item.batteryPowered ? (item.chargeStatus || "Unknown") : "Not tracked"} color={item.batteryPowered ? C.orange : C.muted} />
       <Row label="Available to rent" value={item.availableToRent ? "Yes — shows in rental gear" : "No"} color={item.availableToRent ? C.green : C.muted} />
       {item.batteryPowered && item.lastCharged ? <Row label="Last charged" value={item.lastCharged} /> : null}
@@ -20786,11 +20842,11 @@ const EquipmentDetailModal = ({ item, events, onClose, onEdit, onAssign, onNfc }
   );
 };
 
-const EditEquipmentModal = ({ item, locations, onClose, onSave }) => {
-  const CATEGORIES = ["Speakers", "Subwoofers", "Mixers", "Controllers", "Lighting", "Microphones", "Cables & Stands", "Laptops", "Other"];
+const EditEquipmentModal = ({ item, categories, locations, onClose, onSave }) => {
+  const CATEGORIES = categories || DEFAULT_EQUIPMENT_CATEGORIES;
   const LOCS = locations || DEFAULT_EQUIPMENT_LOCATIONS;
   const CONDITIONS = ["Excellent", "Good", "Fair", "Needs Repair"];
-  const [ef, setEf] = useState({ ...item });
+  const [ef, setEf] = useState({ ...item, inventoryStatus: inventoryStatus(item), businessTag: item.businessTag || "", photo: item.photo || "" });
   const sef = (k, v) => setEf(x => ({ ...x, [k]: v }));
   const iStyle = { width: "100%", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: BRAND_RADIUS.field, padding: "10px 14px", color: C.text, fontSize: 14, fontFamily: BRAND_FONT, outline: "none", boxSizing: "border-box" };
   const lStyle = { fontSize: 12, color: C.muted, fontWeight: 600, marginBottom: 6, display: "block", textTransform: "uppercase", letterSpacing: "0.05em" };
@@ -20817,17 +20873,36 @@ const EditEquipmentModal = ({ item, locations, onClose, onSave }) => {
           <input type="number" min="1" value={ef.quantity} onChange={e => sef("quantity", e.target.value === "" ? "" : Number(e.target.value))} style={iStyle} />
         </div>
         <div>
+          <label style={lStyle}>Status</label>
+          <select value={ef.inventoryStatus || "available"} onChange={e => {
+            const next = e.target.value;
+            setEf(x => ({ ...x, inventoryStatus: next, condition: next === "repair" ? "Needs Repair" : (x.condition === "Needs Repair" ? "Good" : x.condition) }));
+          }} style={iStyle}>
+            {INVENTORY_STATUSES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
+          </select>
+        </div>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
+        <div>
           <label style={lStyle}>Condition</label>
           <select value={ef.condition} onChange={e => sef("condition", e.target.value)} style={iStyle}>
             {CONDITIONS.map(c => <option key={c}>{c}</option>)}
           </select>
         </div>
+        <div>
+          <label style={lStyle}>Business tag (optional)</label>
+          <select value={ef.businessTag || ""} onChange={e => sef("businessTag", e.target.value)} style={iStyle}>
+            <option value="">Untagged</option>
+            {DEFAULT_GEAR_BUSINESSES.map(b => <option key={b}>{b}</option>)}
+          </select>
+        </div>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
-        <Input label="Value ($)" value={ef.value||""} onChange={v => sef("value", v)} placeholder="1200" type="number" />
-        <Input label="Daily rental rate ($)" value={ef.rentalRate ?? ef.dailyRate ?? ""} onChange={v => sef("rentalRate", v)} placeholder="e.g. 75" type="number" />
+        <Input label="Replacement value ($)" value={ef.costPerItem || ef.value || ""} onChange={v => { sef("costPerItem", v); sef("value", v); }} placeholder="1200" type="number" />
+        <Input label="Rental price ($)" value={ef.rentalRate ?? ef.dailyRate ?? ""} onChange={v => sef("rentalRate", v)} placeholder="e.g. 75" type="number" />
       </div>
-      <Input label="Serial Number (optional)" value={ef.serial||""} onChange={v => sef("serial", v)} placeholder="SN123456" />
+      <Input label="Serial or asset tag (optional)" value={ef.serial||""} onChange={v => sef("serial", v)} placeholder="SN123456" />
+      <GearPhotoField value={ef.photo} onChange={v => sef("photo", v)} />
       <div style={{ marginBottom: 0 }}>
         <label style={lStyle}>Notes</label>
         <textarea value={ef.notes||""} onChange={e => sef("notes", e.target.value)} rows={2}
@@ -20853,7 +20928,7 @@ const EditEquipmentModal = ({ item, locations, onClose, onSave }) => {
           <div style={{ fontSize: 11, color: C.muted }}>Show this item in New Rental → Gear</div>
         </div>
       </div>
-      <ModalFooter onClose={onClose} saveLabel="Save Changes" onSave={() => { if (ef.name) onSave({ ...ef, quantity: Number(ef.quantity) || 1, rentalRate: ef.rentalRate === "" || ef.rentalRate == null ? "" : Number(ef.rentalRate), availableToRent: !!ef.availableToRent }); }} />
+      <ModalFooter onClose={onClose} saveLabel="Save Changes" onSave={() => { if (ef.name) onSave({ ...ef, quantity: Number(ef.quantity) || 1, rentalRate: ef.rentalRate === "" || ef.rentalRate == null ? "" : Number(ef.rentalRate), availableToRent: !!ef.availableToRent, inventoryStatus: ef.inventoryStatus || "available", businessTag: ef.businessTag || "", photo: ef.photo || "" }); }} />
     </Modal>
   );
 };
@@ -21124,11 +21199,48 @@ const CHARGE_STATUSES_GLOBAL = [
   { label: "Unknown",        icon: "", color: "#71717A" },
 ];
 
+const GearPhotoField = ({ value, onChange }) => {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div style={{ marginBottom: 16 }}>
+      <label style={{ fontSize: 12, color: C.muted, fontWeight: 600, marginBottom: 6, display: "block", textTransform: "uppercase", letterSpacing: "0.05em" }}>Photo (optional)</label>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        {value ? (
+          <img src={value} alt="" style={{ width: 72, height: 72, objectFit: "cover", borderRadius: 12, border: `1px solid ${C.border}` }} />
+        ) : (
+          <div style={{ width: 72, height: 72, borderRadius: 12, border: `1px dashed ${C.border}`, background: C.surfaceAlt }} />
+        )}
+        <label style={{ fontSize: 13, fontWeight: 700, color: C.accent, cursor: "pointer" }}>
+          {busy ? "Saving photo…" : (value ? "Replace photo" : "Add photo")}
+          <input
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              setBusy(true);
+              try { onChange(await compressImageFile(file, 720, 0.7)); }
+              catch { /* ignore unreadable files */ }
+              setBusy(false);
+            }}
+          />
+        </label>
+        {value ? (
+          <button type="button" onClick={() => onChange("")} style={{ background: "none", border: "none", color: C.muted, fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT }}>Remove</button>
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
 const AddEquipmentModal = ({ categories, locations, onClose, onSave }) => {
   const CATS = categories || DEFAULT_EQUIPMENT_CATEGORIES;
   const LOCS = locations || DEFAULT_EQUIPMENT_LOCATIONS;
   const [form, setForm] = useState({
-    name: "", category: CATS[0], location: LOCS[0], quantity: 1, condition: "Excellent", costPerItem: "", rentalRate: "", serial: "", notes: "",
+    name: "", category: CATS[0], location: LOCS[0], quantity: 1, condition: "Excellent", inventoryStatus: "available",
+    businessTag: "", costPerItem: "", rentalRate: "", serial: "", notes: "", photo: "",
     batteryPowered: false, chargeStatus: "Unknown", chargeReminderDays: 7, chargeReminderEnabled: false, availableToRent: false,
   });
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
@@ -21156,9 +21268,12 @@ const AddEquipmentModal = ({ categories, locations, onClose, onSave }) => {
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
         <div>
-          <label style={lStyle}>Condition</label>
-          <select value={form.condition} onChange={e => set("condition", e.target.value)} style={iStyle}>
-            {CONDITIONS.map(c => <option key={c}>{c}</option>)}
+          <label style={lStyle}>Status</label>
+          <select value={form.inventoryStatus} onChange={e => {
+            const next = e.target.value;
+            setForm(f => ({ ...f, inventoryStatus: next, condition: next === "repair" ? "Needs Repair" : (f.condition === "Needs Repair" ? "Good" : f.condition) }));
+          }} style={iStyle}>
+            {INVENTORY_STATUSES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
           </select>
         </div>
         <div>
@@ -21166,13 +21281,28 @@ const AddEquipmentModal = ({ categories, locations, onClose, onSave }) => {
           <input type="number" min="1" value={form.quantity} onChange={e => set("quantity", e.target.value === "" ? "" : Number(e.target.value))} style={iStyle} />
         </div>
       </div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
+        <div>
+          <label style={lStyle}>Condition</label>
+          <select value={form.condition} onChange={e => set("condition", e.target.value)} style={iStyle}>
+            {CONDITIONS.map(c => <option key={c}>{c}</option>)}
+          </select>
+        </div>
+        <div>
+          <label style={lStyle}>Business tag (optional)</label>
+          <select value={form.businessTag} onChange={e => set("businessTag", e.target.value)} style={iStyle}>
+            <option value="">Untagged</option>
+            {DEFAULT_GEAR_BUSINESSES.map(b => <option key={b}>{b}</option>)}
+          </select>
+        </div>
+      </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 0 }}>
         <div>
-          <label style={lStyle}>Cost Per Item ($)</label>
+          <label style={lStyle}>Replacement value ($)</label>
           <input type="number" min="0" value={form.costPerItem} onChange={e => set("costPerItem", e.target.value)} placeholder="e.g. 1200" style={iStyle} />
         </div>
         <div>
-          <label style={lStyle}>Daily rental rate ($)</label>
+          <label style={lStyle}>Rental price ($)</label>
           <input type="number" min="0" value={form.rentalRate} onChange={e => set("rentalRate", e.target.value)} placeholder="e.g. 75" style={iStyle} />
         </div>
       </div>
@@ -21185,7 +21315,8 @@ const AddEquipmentModal = ({ categories, locations, onClose, onSave }) => {
       {(Number(form.costPerItem) > 0 && Number(form.quantity) === 1) && (
         <div style={{ marginBottom: 16 }} />
       )}
-      <Input label="Serial Number (optional)" value={form.serial} onChange={v => set("serial", v)} placeholder="SN123456" />
+      <Input label="Serial or asset tag (optional)" value={form.serial} onChange={v => set("serial", v)} placeholder="SN123456" />
+      <GearPhotoField value={form.photo} onChange={v => set("photo", v)} />
 
       {/* Battery tracker */}
       <div style={{ background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 10, padding: 14, marginBottom: 16 }}>
@@ -21260,6 +21391,9 @@ const AddEquipmentModal = ({ categories, locations, onClose, onSave }) => {
             value: form.costPerItem,
             rentalRate: form.rentalRate === "" ? "" : Number(form.rentalRate),
             availableToRent: !!form.availableToRent,
+            inventoryStatus: form.inventoryStatus || "available",
+            businessTag: form.businessTag || "",
+            photo: form.photo || "",
           });
         }
       }} />
@@ -21538,7 +21672,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
   });
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const rentableEquipment = useMemo(
-    () => (equipment || []).filter((item) => !!item.availableToRent),
+    () => (equipment || []).filter((item) => !!item.availableToRent && inventoryStatus(item) !== "retired"),
     [equipment],
   );
   const applyReturnPickupOption = (option, startDate) => {
@@ -22292,6 +22426,18 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
                                   </span>
                                 )}
                               </div>
+                              {(() => {
+                                const snap = minAvailabilityInRange(item, form.startDate, form.endDate || form.startDate, {
+                                  events, rentals, excludeRentalId: initialData?.id,
+                                });
+                                const qty = Number(row.qty) || 1;
+                                const warn = on ? overbookMessage(item, qty, snap.free) : "";
+                                return (
+                                  <div style={{ fontSize: 11, marginTop: 3, color: warn ? C.red : C.muted, fontWeight: warn ? 700 : 500 }}>
+                                    {Math.max(0, snap.free)} free for these dates{warn ? ` · ${warn}` : ""}
+                                  </div>
+                                );
+                              })()}
                             </div>
                             {on ? (
                               <>
@@ -22357,6 +22503,16 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
                     </div>
                   ))}
                 </div>
+                {pickedItems.some((it) => {
+                  const inv = (equipment || []).find((row) => String(row.id) === String(it.equipmentId));
+                  if (!inv) return false;
+                  const snap = minAvailabilityInRange(inv, form.startDate, form.endDate || form.startDate, { events, rentals, excludeRentalId: initialData?.id });
+                  return !!overbookMessage(inv, it.qty, snap.free);
+                }) && (
+                  <div style={{ marginTop: 12, padding: "10px 12px", borderRadius: 10, background: C.red + "12", border: `1px solid ${C.red}40`, color: C.red, fontSize: 13, fontWeight: 700 }}>
+                    One or more items are overbooked for these dates. You can still save, but check availability before confirming.
+                  </div>
+                )}
                 {pickedItems.length > 0 && (
                   <div style={{ marginTop: 12, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
                     <div style={{ fontSize: 13, color: C.muted }}>
@@ -22820,6 +22976,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
       category: item.category || inv?.category || "Other",
       location: inv?.location || "",
       quantity: Number(item.qty) || inv?.quantity || 1,
+      packQty: Number(item.qty) || 1,
     };
   });
   const gearLists = gearPackLists(rental);
@@ -23697,10 +23854,14 @@ const Equipment = () => {
   const [viewItemId, setViewItemId] = useState(null);
   const [activeTab, setActiveTab] = useState("All Gear");
   const [selectedCategory, setSelectedCategory] = useState(null);
-  const { equipment, setEquipment, events, setEvents, equipmentCategories, equipmentLocations } = useApp();
+  const [selectedBusiness, setSelectedBusiness] = useState(null);
+  const [availabilityDate, setAvailabilityDate] = useState(todayYmd());
+  const { equipment, setEquipment, events, setEvents, rentals, equipmentCategories, equipmentLocations } = useApp();
+  const isPhone = useIsPhoneViewport(768);
   const CATEGORIES = equipmentCategories || DEFAULT_EQUIPMENT_CATEGORIES;
   const LOCATIONS = equipmentLocations || DEFAULT_EQUIPMENT_LOCATIONS;
   const condColor = { Excellent: C.green, Good: C.accent, Fair: C.yellow, "Needs Repair": C.red };
+  const visibleEquipment = (equipment || []).filter((item) => !selectedBusiness || (selectedBusiness === "Untagged" ? !businessTag(item) : businessTag(item) === selectedBusiness));
   const viewedItem = viewItemId == null ? null : (equipment || []).find((item) => String(item.id) === String(viewItemId)) || null;
   const openGear = (item) => setViewItemId(item.id);
   const gearNameButton = (item) => (
@@ -23719,37 +23880,17 @@ const Equipment = () => {
   );
   const GEAR_COL = { name: "24%", location: "14%", qty: "7%", cost: "11%", rent: "10%", condition: "12%", actions: "22%" };
 
-  const today = new Date();
-  const repairCount = equipment.filter(e => e.condition === "Needs Repair").length;
-  const getAvailability = (item) => {
-    const total = Number(item.quantity) || 1;
-    // Sum qty assigned to upcoming events
-    const assignedCount = (item.assignedEventIds || []).reduce((sum, eid) => {
-      const ev = (events || []).find(x => String(x.id) === String(eid));
-      if (!ev || !ev.date) return sum;
-      if (new Date(ev.date + "T00:00:00") < today) return sum;
-      const qty = Number((item.eventDetails || {})[eid]?.qty) || 1;
-      return sum + qty;
-    }, 0);
-    // Count how many are in repair
-    const inRepair = item.condition === "Needs Repair" ? (Number(item.repairQty) || 1) : 0;
-    return Math.max(0, total - assignedCount - inRepair);
-  };
+  const repairCount = equipment.filter(e => e.condition === "Needs Repair" || inventoryStatus(e) === "repair").length;
+  const getAvailability = (item) => Math.max(0, availabilityOnDate(item, availabilityDate, { events, rentals }).free);
 
-  const totalAvailable = equipment.reduce((sum, item) => sum + getAvailability(item), 0);
-  const totalAssigned  = equipment.reduce((sum, item) => {
-    return sum + (item.assignedEventIds || []).reduce((s, eid) => {
-      const ev = (events || []).find(x => String(x.id) === String(eid));
-      if (!ev || !ev.date || new Date(ev.date + "T00:00:00") < today) return s;
-      return s + (Number((item.eventDetails || {})[eid]?.qty) || 1);
-    }, 0);
-  }, 0);
-  const totalInRepair  = equipment.filter(e => e.condition === "Needs Repair").reduce((sum, e) => sum + (Number(e.repairQty) || 1), 0);
-  const batteryItems = groupEquipmentByCategory(equipment.filter(e => e.batteryPowered)).flatMap((group) => group.items);
+  const totalAvailable = visibleEquipment.reduce((sum, item) => sum + getAvailability(item), 0);
+  const totalAssigned  = visibleEquipment.reduce((sum, item) => sum + availabilityOnDate(item, availabilityDate, { events, rentals }).reserved, 0);
+  const totalInRepair  = visibleEquipment.filter(e => inventoryStatus(e) === "repair").reduce((sum, e) => sum + (Number(e.repairQty) || 1), 0);
+  const batteryItems = groupEquipmentByCategory(visibleEquipment.filter(e => e.batteryPowered)).flatMap((group) => group.items);
   const needsChargeCount = batteryItems.filter(e => e.chargeStatus === "Needs Charge").length;
-  const allCategories = groupEquipmentByCategory(equipment).map((group) => group.category);
+  const allCategories = groupEquipmentByCategory(visibleEquipment).map((group) => group.category);
   const gearSections = groupEquipmentByCategory(
-    selectedCategory ? equipment.filter(e => e.category === selectedCategory) : equipment
+    selectedCategory ? visibleEquipment.filter(e => e.category === selectedCategory) : visibleEquipment
   );
 
   const REPAIR_STATUS_COLORS = { "Dropped Off": C.muted, "Diagnosed": C.yellow, "Awaiting Parts": C.orange, "In Repair": C.accent, "Ready for Pickup": C.green, "Returned": C.purple };
@@ -23763,10 +23904,10 @@ const Equipment = () => {
   };
 
   const displayItems = activeTab === "Repairs"
-    ? groupEquipmentByCategory(equipment.filter(e => e.condition === "Needs Repair")).flatMap((group) => group.items)
+    ? groupEquipmentByCategory(visibleEquipment.filter(e => e.condition === "Needs Repair" || inventoryStatus(e) === "repair")).flatMap((group) => group.items)
     : activeTab === "All Gear" && selectedCategory
-    ? equipment.filter(e => e.category === selectedCategory)
-    : equipment;
+    ? visibleEquipment.filter(e => e.category === selectedCategory)
+    : visibleEquipment;
 
   return (
     <div>
@@ -23792,18 +23933,30 @@ const Equipment = () => {
       {assignItem && <AssignToEventModal item={assignItem} itemType="Equipment" onClose={() => setAssignItem(null)} onSave={updated => { applyEquipmentAssignments(updated, setEquipment, setEvents); setToast("Assignments saved!"); setAssignItem(null); }} />}
       {nfcItem && <EquipmentNfcModal item={nfcItem} onClose={() => setNfcItem(null)} />}
       {repairItem && <RepairDetailModal item={repairItem} onClose={() => setRepairItem(null)} onSave={fields => { setEquipment(prev => prev.map(e => e.id === repairItem.id ? { ...e, ...fields } : e)); setToast("Repair info saved!"); }} />}
-      {editItem && <EditEquipmentModal item={editItem} locations={LOCATIONS} onClose={() => setEditItem(null)} onSave={ef => { setEquipment(prev => prev.map(e => e.id === editItem.id ? { ...e, ...ef } : e)); setEditItem(null); setToast("Equipment updated!"); }} />}
+      {editItem && <EditEquipmentModal item={editItem} categories={CATEGORIES} locations={LOCATIONS} onClose={() => setEditItem(null)} onSave={ef => { setEquipment(prev => prev.map(e => e.id === editItem.id ? { ...e, ...ef } : e)); setEditItem(null); setToast("Equipment updated!"); }} />}
 
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-        <div><h2 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", marginBottom: 4 }}>Equipment</h2><p style={{ color: C.muted, fontSize: 13 }}>Track your gear, avoid double-bookings, and monitor condition</p></div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: isPhone ? "stretch" : "center", marginBottom: 20, gap: 12, flexWrap: "wrap" }}>
+        <div><h2 style={{ fontSize: isPhone ? 26 : 32, fontWeight: 800, letterSpacing: "-0.03em", marginBottom: 4 }}>Equipment</h2><p style={{ color: C.muted, fontSize: 13 }}>Track rental gear, reserve it for events, and see what is free on a date</p></div>
         <Btn size="sm" onClick={() => setShowNew(true)}>+ Add Equipment</Btn>
       </div>
 
       <div style={{ display: "flex", gap: 14, marginBottom: 20, flexWrap: "wrap" }}>
-        <Stat label="Total Items" value={equipment.length.toString()} color={C.accent} />
-        <Stat label="Total Value" value={`$${equipment.reduce((a,b) => a + (Number(b.costPerItem || b.value)||0)*b.quantity, 0).toLocaleString()}`} color={C.green} />
+        <Stat label="Total Items" value={visibleEquipment.length.toString()} color={C.accent} />
+        <Stat label="Total Value" value={`$${visibleEquipment.reduce((a,b) => a + (Number(b.costPerItem || b.value)||0)*b.quantity, 0).toLocaleString()}`} color={C.green} />
         <Stat label="Needs Repair" value={repairCount.toString()} color={C.red} />
         <Stat label="Categories" value={allCategories.length.toString()} color={C.purple} />
+      </div>
+
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
+        {["All", ...DEFAULT_GEAR_BUSINESSES, "Untagged"].map((label) => {
+          const active = label === "All" ? !selectedBusiness : selectedBusiness === label;
+          return (
+            <button key={label} type="button" onClick={() => setSelectedBusiness(label === "All" ? null : label)}
+              style={{ padding: "6px 12px", borderRadius: 20, border: `1px solid ${active ? C.accent : C.border}`, background: active ? C.accent + "18" : C.surfaceAlt, color: active ? C.accent : C.muted, fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT }}>
+              {label}
+            </button>
+          );
+        })}
       </div>
 
       {/* Tabs */}
@@ -23824,6 +23977,41 @@ const Equipment = () => {
 
       {equipment.length === 0 ? (
         <Card style={{ textAlign: "center", padding: 48 }}><div style={{ fontWeight: 700, fontSize: 16, marginBottom: 8 }}>No equipment yet</div><div style={{ color: C.muted, fontSize: 13, marginBottom: 20 }}>Start building your gear inventory to track what you own and avoid double-bookings</div><Btn onClick={() => setShowNew(true)}>+ Add Your First Piece of Gear</Btn></Card>
+      ) : activeTab === "All Gear" && isPhone ? (
+        <div>
+          <div style={{ marginBottom: 14 }}>
+            <div style={{ fontSize: 11, fontWeight: 800, color: C.muted, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 8 }}>By Category</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              <button onClick={() => setSelectedCategory(null)} style={{ padding: "6px 12px", borderRadius: 20, border: `1px solid ${!selectedCategory ? C.accent : C.border}`, background: !selectedCategory ? C.accent + "18" : C.surfaceAlt, color: !selectedCategory ? C.accent : C.muted, fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT }}>All</button>
+              {allCategories.map(cat => (
+                <button key={cat} onClick={() => setSelectedCategory(cat)} style={{ padding: "6px 12px", borderRadius: 20, border: `1px solid ${selectedCategory === cat ? C.accent : C.border}`, background: selectedCategory === cat ? C.accent + "18" : C.surfaceAlt, color: selectedCategory === cat ? C.accent : C.muted, fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT }}>{cat}</button>
+              ))}
+            </div>
+          </div>
+          {gearSections.map((group) => (
+            <div key={group.category} style={{ marginBottom: 16 }}>
+              <div style={{ fontWeight: 800, fontSize: 13, color: C.muted, marginBottom: 8, textTransform: "uppercase", letterSpacing: "0.06em" }}>{group.category}</div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {group.items.map((item) => (
+                  <Card key={item.id} style={{ padding: 14 }}>
+                    <div style={{ display: "flex", gap: 12 }}>
+                      {item.photo ? <img src={item.photo} alt="" style={{ width: 56, height: 56, borderRadius: 10, objectFit: "cover", flexShrink: 0 }} /> : null}
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <button type="button" onClick={() => openGear(item)} style={{ background: "none", border: "none", padding: 0, fontWeight: 800, fontSize: 15, color: C.text, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>{item.name}</button>
+                        <div style={{ fontSize: 12, color: C.muted, marginTop: 4 }}>{item.quantity || 1} owned · {inventoryStatusLabel(item)}{businessTag(item) ? ` · ${businessTag(item)}` : ""}</div>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
+                          <Btn size="sm" variant="ghost" onClick={() => setEditItem(item)}>Edit</Btn>
+                          <Btn size="sm" variant="ghost" onClick={() => setAssignItem(item)}>Reserve</Btn>
+                          <Btn size="sm" variant="danger" onClick={() => { setEquipment(prev => prev.filter(e => e.id !== item.id)); setToast("Removed."); }}>Remove</Btn>
+                        </div>
+                      </div>
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
       ) : activeTab === "All Gear" ? (
         <div>
           <div style={{ marginBottom: 14 }}>
@@ -23976,13 +24164,56 @@ const Equipment = () => {
             </div>
           )}
         </div>
+      ) : activeTab === "Availability" && isPhone ? (
+        <div>
+          <div style={{ marginBottom: 16 }}>
+            <label style={{ fontSize: 11, color: C.muted, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", display: "block", marginBottom: 6 }}>Check date</label>
+            <input type="date" value={availabilityDate} onChange={(e) => setAvailabilityDate(e.target.value || todayYmd())}
+              style={{ width: "100%", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 10, padding: "12px", color: C.text, fontSize: 16, fontFamily: BRAND_FONT, boxSizing: "border-box" }} />
+            <div style={{ fontSize: 13, color: C.muted, marginTop: 8 }}>Free units after events and rentals on this date.</div>
+          </div>
+          {groupEquipmentByCategory(visibleEquipment).map((group) => (
+            <div key={group.category} style={{ marginBottom: 16 }}>
+              <div style={{ fontWeight: 800, fontSize: 13, color: C.muted, marginBottom: 8, textTransform: "uppercase", letterSpacing: "0.06em" }}>{group.category}</div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {group.items.map((item) => {
+                  const snap = availabilityOnDate(item, availabilityDate, { events, rentals });
+                  const holds = reservationsOnDate(item, availabilityDate, { events, rentals });
+                  const color = snap.overbooked || snap.free <= 0 ? C.red : snap.free < snap.usable ? C.yellow : C.green;
+                  return (
+                    <Card key={item.id} style={{ padding: 14 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start" }}>
+                        <div style={{ minWidth: 0 }}>
+                          <button type="button" onClick={() => openGear(item)} style={{ background: "none", border: "none", padding: 0, fontWeight: 800, fontSize: 15, color: C.text, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>{item.name}</button>
+                          <div style={{ fontSize: 12, color: C.muted, marginTop: 4 }}>{snap.owned} owned · {snap.reserved} reserved</div>
+                          {holds.length > 0 && <div style={{ fontSize: 12, color: snap.overbooked ? C.red : C.accent, marginTop: 4 }}>{holds.map((row) => `${row.label} ×${row.qty}`).join(", ")}</div>}
+                        </div>
+                        <div style={{ fontWeight: 800, fontSize: 13, color, background: color + "18", padding: "6px 10px", borderRadius: 99, whiteSpace: "nowrap" }}>
+                          {snap.overbooked ? `Overbooked` : `${Math.max(0, snap.free)} free`}
+                        </div>
+                      </div>
+                    </Card>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
       ) : activeTab === "Availability" ? (
         <div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-end", marginBottom: 16 }}>
+            <div>
+              <label style={{ fontSize: 11, color: C.muted, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", display: "block", marginBottom: 6 }}>Check date</label>
+              <input type="date" value={availabilityDate} onChange={(e) => setAvailabilityDate(e.target.value || todayYmd())}
+                style={{ background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 10, padding: "10px 12px", color: C.text, fontSize: 14, fontFamily: BRAND_FONT }} />
+            </div>
+            <div style={{ fontSize: 13, color: C.muted, paddingBottom: 10 }}>Free units after events and rentals on this date.</div>
+          </div>
           {/* Summary stats */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12, marginBottom: 20 }}>
+          <div style={{ display: "grid", gridTemplateColumns: isPhone ? "1fr" : "repeat(3, 1fr)", gap: 12, marginBottom: 20 }}>
             {[
-              { label: "Available",   value: totalAvailable, color: C.green,  icon: "" },
-              { label: "Assigned",    value: totalAssigned,  color: C.accent,  icon: "" },
+              { label: "Free on date",   value: totalAvailable, color: C.green,  icon: "" },
+              { label: "Reserved",    value: totalAssigned,  color: C.accent,  icon: "" },
               { label: "In Repair",   value: totalInRepair,  color: C.red,     icon: "" },
             ].map(s => (
               <div key={s.label} style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, padding: "16px", textAlign: "center" }}>
@@ -23992,35 +24223,28 @@ const Equipment = () => {
             ))}
           </div>
 
-          <Card style={{ padding: 0, overflow: "hidden" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+          <Card style={{ padding: 0, overflowX: "auto" }}>
+            <table style={{ width: "100%", minWidth: 720, borderCollapse: "collapse", fontSize: 13 }}>
               <thead>
                 <tr style={{ background: C.surfaceAlt }}>
-                  {["Item", "Category", "Location", "Total Qty", "Assigned", "In Repair", "Available"].map(h => (
+                  {["Item", "Category", "Location", "Total Qty", "Reserved", "In Repair", "Free on date"].map(h => (
                     <th key={h} style={{ padding: "10px 16px", textAlign: "left", color: C.muted, fontWeight: 600, fontSize: 11, textTransform: "uppercase" }}>{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {groupEquipmentByCategory(equipment).flatMap((group) => [
+                {groupEquipmentByCategory(visibleEquipment).flatMap((group) => [
                   <tr key={"avail-" + group.category}>
                     <td colSpan={7} style={{ padding: "10px 16px", background: C.surfaceAlt, fontWeight: 800, fontSize: 12, letterSpacing: "0.06em", textTransform: "uppercase", color: C.muted, borderTop: `1px solid ${C.border}` }}>{group.category}</td>
                   </tr>,
                   ...group.items.map(item => {
-                  const total = Number(item.quantity) || 1;
-                  const assigned = (item.assignedEventIds || []).reduce((sum, eid) => {
-                    const ev = (events || []).find(x => String(x.id) === String(eid));
-                    if (!ev || !ev.date || new Date(ev.date + "T00:00:00") < today) return sum;
-                    return sum + (Number((item.eventDetails || {})[eid]?.qty) || 1);
-                  }, 0);
-                  const inRepair = item.condition === "Needs Repair" ? (Number(item.repairQty) || 1) : 0;
-                  const available = Math.max(0, total - assigned - inRepair);
-                  const availColor = available === 0 ? C.red : available < total ? C.yellow : C.green;
-
-                  // Find which upcoming events it's assigned to
-                  const assignedEvents = (item.assignedEventIds || [])
-                    .map(eid => (events || []).find(x => String(x.id) === String(eid)))
-                    .filter(ev => ev && ev.date && new Date(ev.date + "T00:00:00") >= today);
+                  const snap = availabilityOnDate(item, availabilityDate, { events, rentals });
+                  const total = snap.owned;
+                  const assigned = snap.reserved;
+                  const inRepair = inventoryStatus(item) === "repair" ? (Number(item.repairQty) || 1) : 0;
+                  const available = snap.free;
+                  const availColor = snap.overbooked || available <= 0 ? C.red : available < snap.usable ? C.yellow : C.green;
+                  const holds = reservationsOnDate(item, availabilityDate, { events, rentals });
 
                   return (
                     <tr key={item.id} style={{ borderTop: `1px solid ${C.border}` }}
@@ -24028,9 +24252,9 @@ const Equipment = () => {
                       onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
                       <td style={{ padding: "12px 16px" }}>
                         <div>{gearNameButton(item)}</div>
-                        {assignedEvents.length > 0 && (
-                          <div style={{ fontSize: 10, color: C.accent, marginTop: 2 }}>
-                             {assignedEvents.map(e => e.name || e.client || "Event").join(", ")}
+                        {holds.length > 0 && (
+                          <div style={{ fontSize: 10, color: snap.overbooked ? C.red : C.accent, marginTop: 2 }}>
+                             {holds.map(e => `${e.label} ×${e.qty}`).join(", ")}
                           </div>
                         )}
                       </td>
@@ -24041,7 +24265,7 @@ const Equipment = () => {
                       <td style={{ padding: "12px 16px", fontWeight: 700, color: inRepair > 0 ? C.red : C.border }}>{inRepair > 0 ? inRepair : "—"}</td>
                       <td style={{ padding: "12px 16px" }}>
                         <span style={{ fontWeight: 800, fontSize: 14, color: availColor, background: availColor + "18", padding: "3px 12px", borderRadius: 20, border: `1px solid ${availColor}33` }}>
-                          {available} {available === 0 ? "Unavailable" : available === total ? "All Free" : "Free"}
+                          {snap.overbooked ? `Overbooked · ${available}` : `${Math.max(0, available)} ${available <= 0 ? "Unavailable" : available === snap.usable ? "All Free" : "Free"}`}
                         </span>
                       </td>
                     </tr>
@@ -34319,6 +34543,7 @@ const AppInner = () => {
     window.history.pushState({ section: resolved }, "", "#" + resolved);
     requestAnimationFrame(() => {
       document.querySelector("main")?.scrollTo({ top: 0, behavior: "instant" });
+      document.querySelector(".cuepoint-phone-scroll")?.scrollTo({ top: 0, behavior: "instant" });
       window.scrollTo({ top: 0, behavior: "instant" });
     });
   }, []);

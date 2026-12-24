@@ -358,9 +358,10 @@ export function GearPackChecklist({
                   const isPacked = idsInclude(loadedIds, item.id);
                   const tag = tagByEquipmentId[String(item.id)];
                   const nfcLabel = formatNfcLabel(tag?.id);
+                  const reservedQty = item.packQty || item.qty || null;
                   const sub = [
                     item.location || null,
-                    item.quantity ? `Qty ${item.quantity}` : null,
+                    reservedQty ? `Pull ${reservedQty}` : (item.quantity ? `Qty ${item.quantity}` : null),
                     nfcLabel,
                   ].filter(Boolean).join(" · ");
                   return (
