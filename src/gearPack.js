@@ -38,8 +38,8 @@ export function idsInclude(ids, id) {
 }
 
 const EQUIPMENT_CATEGORY_ORDER = [
-  "Speakers", "Subwoofers", "Mixers", "Controllers", "Lighting",
-  "Microphones", "Cables & Stands", "Laptops", "DJ Accessories", "Other", "Uncategorized",
+  "Speakers", "Subwoofers", "Mixers", "Controllers", "Lighting", "Staging",
+  "Microphones", "Cables & Stands", "Cables", "Laptops", "DJ Accessories", "Other", "Uncategorized",
 ];
 
 /** Group inventory or a pack list into category sections, in a stable order. */

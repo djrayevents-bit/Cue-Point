@@ -2179,7 +2179,7 @@ export function PhoneApp({
           gap: 10px !important;
         }
       `}</style>
-      <div style={{ flex: 1, overflow: "auto", WebkitOverflowScrolling: "touch", width: "100%" }}>
+      <div className="cuepoint-phone-scroll" style={{ flex: 1, overflow: "auto", WebkitOverflowScrolling: "touch", width: "100%" }}>
         {showHome && (
           <PhoneHome
             C={C}
