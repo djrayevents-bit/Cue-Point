@@ -4,7 +4,7 @@
  * reached via /api/auth-otp rewrite in vercel.json.
  * Email codes go through Resend (bypasses broken Supabase magic-link mailer).
  * SMS codes use the same OTP, delivered via Twilio when configured,
- * after resolving the account by auth phone or djProfile.phone.
+ * after resolving the account by a confirmed auth phone.
  */
 const { createClient } = require("@supabase/supabase-js");
 const ALLOWED_ORIGINS = require("./allowedOrigins");
@@ -198,48 +198,11 @@ async function findUserByPhone(supabase, e164) {
     }
     const users = data?.users || [];
     if (!users.length) break;
-    const hit = users.find((u) => phonesMatch(u.phone, e164));
+    const hit = users.find((u) => phonesMatch(u.phone, e164) && u.phone_confirmed_at);
     if (hit) return hit;
     if (users.length < perPage) break;
   }
-
-  const { data: rows, error: qErr } = await supabase
-    .from("user_data")
-    .select("user_id, value")
-    .eq("key", "djProfile");
-  if (qErr) {
-    console.warn("auth-otp profile phone lookup failed:", qErr.message);
-    throw new Error("lookup_failed");
-  }
-  if (!Array.isArray(rows)) return null;
-
-  for (const row of rows) {
-    let value = row?.value;
-    if (typeof value === "string") {
-      try {
-        value = JSON.parse(value);
-      } catch {
-        value = null;
-      }
-    }
-    const profilePhone = value?.phone;
-    if (!phonesMatch(profilePhone, e164)) continue;
-    const { data, error } = await supabase.auth.admin.getUserById(row.user_id);
-    if (!error && data?.user) return data.user;
-  }
   return null;
-}
-
-async function ensurePhoneOnUser(supabase, user, e164) {
-  if (phonesMatch(user.phone, e164)) return user;
-  const { data, error } = await supabase.auth.admin.updateUserById(user.id, {
-    phone: e164,
-  });
-  if (error) {
-    console.warn("auth-otp phone link failed:", error.message);
-    return user;
-  }
-  return data?.user || user;
 }
 
 async function issueEmailOtp(supabase, email) {
@@ -399,7 +362,9 @@ module.exports = async function handler(req, res) {
         return res.status(200).json({ ...GENERIC_SEND_OK, channel: "sms" });
       }
 
-      user = await ensurePhoneOnUser(supabase, user, e164);
+      if (!phonesMatch(user.phone, e164) || !user.phone_confirmed_at) {
+        return res.status(200).json({ ...GENERIC_SEND_OK, channel: "sms" });
+      }
       const otp = await issueEmailOtp(supabase, user.email);
 
       const twilioReady = !!(
@@ -413,7 +378,7 @@ module.exports = async function handler(req, res) {
           to: e164,
           body: `Your CuePoint code is ${otp}. It expires soon.`,
         });
-        return res.status(200).json({ ok: true, channel: "sms", email: user.email });
+        return res.status(200).json({ ok: true, channel: "sms" });
       }
 
       await sendResendEmail({
@@ -425,7 +390,6 @@ module.exports = async function handler(req, res) {
       return res.status(200).json({
         ok: true,
         channel: "sms",
-        email: user.email,
         deliveredVia: "email_fallback",
         message: "SMS isn’t configured yet — we emailed the code to your account email.",
       });
@@ -438,19 +402,11 @@ module.exports = async function handler(req, res) {
       if (channel === "sms") {
         const e164 = normalizePhoneE164(body.phone);
         if (!e164) return res.status(400).json({ error: "Missing phone number." });
-        const user = await findUserByPhone(supabase, e164);
-        if (!user?.email) {
-          return res.status(404).json({ error: GENERIC_VERIFY_FAIL });
-        }
-        return res.status(200).json({ ok: true, email: String(user.email).toLowerCase() });
+      } else {
+        const email = String(body.email || "").trim().toLowerCase();
+        if (!isValidEmail(email)) return res.status(400).json({ error: "Enter a valid email address." });
       }
-      const email = String(body.email || "").trim().toLowerCase();
-      if (!isValidEmail(email)) return res.status(400).json({ error: "Enter a valid email address." });
-      const user = await findUserByEmail(supabase, email);
-      if (!user) {
-        return res.status(404).json({ error: GENERIC_VERIFY_FAIL });
-      }
-      return res.status(200).json({ ok: true, email });
+      return res.status(200).json({ ok: true });
     }
 
     if (action === "verify") {

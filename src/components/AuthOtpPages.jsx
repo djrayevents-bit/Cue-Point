@@ -158,28 +158,31 @@ export function LoginPage({ AuthShell, goToSignup }) {
     if (!token || token.length < 6) { setError('Enter the 6-digit code we sent.'); return; }
     setLoading(true);
     try {
-      let emailForVerify = verifyEmail || (channel === 'email' ? email.trim() : '');
-      if (!emailForVerify && channel === 'sms') {
-        try {
-          const resolved = await requestAuthOtp({
-            action: 'resolve',
-            channel: 'sms',
-            phone: sentTo || normalizePhoneE164(phone),
-          });
-          emailForVerify = String(resolved?.email || '').trim();
-          setVerifyEmail(emailForVerify);
-        } catch {
+      if (channel === 'sms') {
+        const verified = await requestAuthOtp({
+          action: 'verify',
+          channel: 'sms',
+          phone: sentTo || normalizePhoneE164(phone),
+          token,
+        });
+        const session = verified?.session;
+        if (!session?.access_token || !session?.refresh_token) {
+          throw new Error('That code is invalid or expired. Request a new one.');
+        }
+        const { error: sessionErr } = await supabase.auth.setSession({
+          access_token: session.access_token,
+          refresh_token: session.refresh_token,
+        });
+        if (sessionErr) throw sessionErr;
+      } else {
+        const emailForVerify = verifyEmail || email.trim();
+        if (!isValidEmail(emailForVerify)) {
           setError('That code is invalid or expired. Request a new one.');
           setLoading(false);
           return;
         }
+        await verifyEmailOtpOnClient(supabase, { email: emailForVerify, token });
       }
-      if (!isValidEmail(emailForVerify)) {
-        setError('That code is invalid or expired. Request a new one.');
-        setLoading(false);
-        return;
-      }
-      await verifyEmailOtpOnClient(supabase, { email: emailForVerify, token });
       // onAuthStateChange will route into the app
     } catch (e) {
       setError(mapOtpError(e, { channel }));
