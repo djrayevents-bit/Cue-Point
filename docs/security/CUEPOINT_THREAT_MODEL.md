@@ -151,7 +151,7 @@ Critical boundary: **anything the browser can do with the anon key is only as sa
 1. Repository has **no RLS policy definitions** — production RLS must be verified manually.
 2. **No authenticated staff role** matching the expected access model.
 3. **Public signup + Stripe SaaS** still present — conflicts with invite-only private OS goal.
-4. **Durable rate limiting** implemented in code (`api/_lib/rateLimit.js`); requires Upstash env in production for cross-instance durability.
+4. **Durable rate limiting** implemented in code (`api/_lib/rateLimit.js`); requires Redis REST env in production for cross-instance durability (`UPSTASH_REDIS_REST_*` or `KV_REST_API_*`).
 5. Portal/iCal tokens **do not expire / rotate** via product UI.
 6. **Security headers / CSP** not defined in `vercel.json`.
 7. **Role/plan in `user_metadata`** trusted for authorization.

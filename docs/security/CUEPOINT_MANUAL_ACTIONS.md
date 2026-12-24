@@ -78,13 +78,13 @@ Mark each item: ☐ Todo · ☑ Done · ✦ N/A
   - `TURNSTILE_SECRET_KEY` (+ `VITE_TURNSTILE_SITE_KEY` for UI) optional bot protection  
   - `CUE_DAILY_REQUEST_CAP` / `CUE_DAILY_TOKEN_BUDGET` optional (defaults 250 / 400000)  
   - `CRON_SECRET` (**required** after Batch 1 — Vercel Cron sends Bearer `CRON_SECRET`) or `MEETING_REMINDER_SECRET`  
-  - `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` (optional; durable rate limits — falls back to memory)  
+  - Redis REST for durable rate limits (optional; falls back to memory): `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN`, or Vercel KV names `KV_REST_API_URL` + `KV_REST_API_TOKEN` (Upstash names win if both are set)  
   - `IP_HASH_SALT`, `APP_URL`  
   - `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (public by design)  
 ☐ Preview deployments cannot use production Stripe live keys / prod DB if avoidable.  
 ☐ Deployment protection / access control for preview apps reviewed.  
 ☐ Logs redaction: ensure tokens and portal links are not retained unnecessarily.  
-☐ (Recommended) Create an Upstash Redis REST database and add the two env vars above so rate limits span all Vercel instances.
+☐ (Recommended) Use the existing Upstash / Vercel KV Redis REST credentials so rate limits span all Vercel instances. Either naming scheme works.
 
 ---
 
