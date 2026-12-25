@@ -19119,7 +19119,7 @@ const Events = ({ setSection, onOpenCue, onCueEventContext, initialDetailEventId
   const [statusFilter, setStatusFilter] = useState("All");
   const [typeFilter, setTypeFilter] = useState("All");
 
-  const { events, setEvents, clients, setClients, venues, setVenues, setQuestionnaireAnswers, setTimelines, setContracts, setInvoices, invoices, setRequests, setQuestionnaireInstances, setEquipment, setWardrobe, equipment, allEquipment, pricingPackages, timeFormat, portalTokens, setPortalTokens } = useScopedApp();
+  const { events, allEvents, setEvents, clients, setClients, venues, setVenues, setQuestionnaireAnswers, setTimelines, setContracts, setInvoices, invoices, setRequests, setQuestionnaireInstances, setEquipment, setWardrobe, equipment, allEquipment, pricingPackages, timeFormat, portalTokens, setPortalTokens } = useScopedApp();
   const detailEvent = detailEventId != null ? (events||[]).find(e => String(e.id) === String(detailEventId)) || null : null;
 
   const notifyPhoneIdle = () => {
@@ -19264,7 +19264,7 @@ const Events = ({ setSection, onOpenCue, onCueEventContext, initialDetailEventId
 
   const handleUpdateEvent = async (updated) => {
     const updatedWithBalance = withPackageGear({ ...updated, id: editEvent.id, balance: Math.max(0, (Number(updated.totalFee) || 0) - (Number(updated.depositPaid) || 0) - (Number(updated.balancePaid) || 0)) }, pricingPackages);
-    const mergedEvents = (events || []).map(e => e.id === editEvent.id ? updatedWithBalance : e);
+    const mergedEvents = (allEvents || events || []).map(e => e.id === editEvent.id ? updatedWithBalance : e);
     setEvents(mergedEvents);
     setEquipment((prev) => assignGearIdsToEquipment(prev, updatedWithBalance.id, packageGearIds(packageForEvent(updatedWithBalance, pricingPackages))));
     // Date/reschedule edits must not leave the client portal stuck on a stale expiry.
@@ -19354,7 +19354,7 @@ const Events = ({ setSection, onOpenCue, onCueEventContext, initialDetailEventId
             const { data: { session } } = await supabase.auth.getSession();
             if (session?.user?.id) {
               const uid = session.user.id;
-              const updatedEvents = (events||[]).filter(e=>e.id!==eid);
+              const updatedEvents = (allEvents||events||[]).filter(e=>e.id!==eid);
               await supabase.from("user_data").upsert({ user_id: uid, key: "events", value: updatedEvents, updated_at: new Date().toISOString() }, { onConflict: "user_id,key" });
             }
           } catch(e) { console.error("Delete sync failed", e); }
