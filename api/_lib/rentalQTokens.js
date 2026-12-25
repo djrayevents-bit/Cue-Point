@@ -62,6 +62,18 @@ async function resolveRentalQAccess(supabase, rentalId, token) {
 
   if (error || !row?.user_id) return null;
   if (!indexValueActive(row.value, id, now)) return null;
+  if (row.value && typeof row.value === "object" && !row.value.expiresAt && !row.value.revokedAt) {
+    const expiresAt = new Date(now + 90 * 24 * 60 * 60 * 1000).toISOString();
+    await supabase.from("user_data").upsert(
+      {
+        user_id: row.user_id,
+        key,
+        value: { ...row.value, rentalId: id, expiresAt },
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id,key" }
+    );
+  }
   return { djUserId: row.user_id };
 }
 

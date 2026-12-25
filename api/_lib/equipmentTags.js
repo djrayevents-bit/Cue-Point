@@ -611,8 +611,40 @@ function ownerView(tag) {
   };
 }
 
-function publicView(tag) {
-  return { id: tag.id, name: tag.name };
+function publicView(tag, label = {}) {
+  const out = { id: tag.id };
+  if (label.showLabel) {
+    const name = String(label.publicLabel || tag.name || "").trim();
+    if (name) out.name = name;
+  }
+  return out;
+}
+
+async function publicLabelForTag(tag) {
+  if (!tag?.id) return { showLabel: false, publicLabel: "" };
+  if (storageMode() !== "supabase") return { showLabel: false, publicLabel: "" };
+  try {
+    const supabase = serviceSupabase();
+    const [{ data: tagRow }, { data: contactRow }] = await Promise.all([
+      supabase
+        .from("equipment_tag_public")
+        .select("public_label, show_label")
+        .eq("tag_id", tag.id)
+        .maybeSingle(),
+      supabase
+        .from("equipment_public_contact")
+        .select("show_item_label")
+        .eq("user_id", tag.userId)
+        .maybeSingle(),
+    ]);
+    const showLabel = Boolean(tagRow?.show_label) || Boolean(contactRow?.show_item_label);
+    return {
+      showLabel,
+      publicLabel: String(tagRow?.public_label || "").trim(),
+    };
+  } catch {
+    return { showLabel: false, publicLabel: "" };
+  }
 }
 
 function send(res, status, body, headers) {
@@ -726,7 +758,12 @@ async function handleTags(req, res) {
           return;
         }
         const user = await currentUser(req);
-        sendJson(res, 200, { tag: user && user.id === tag.userId ? ownerView(tag) : publicView(tag) });
+        if (user && user.id === tag.userId) {
+          sendJson(res, 200, { tag: ownerView(tag) });
+          return;
+        }
+        const label = await publicLabelForTag(tag);
+        sendJson(res, 200, { tag: publicView(tag, label) });
         return;
       }
       const user = await currentUser(req);
@@ -851,6 +888,7 @@ module.exports = {
   handleOperator,
   handleTags,
   handleTap,
+  publicView,
   normalizeHttpUrl,
   originFrom,
   readOperator,

@@ -19,6 +19,7 @@ const {
   handleOperator,
   handleTags,
   handleTap,
+  publicView,
   normalizeHttpUrl,
   readOperator,
   signOperator,
@@ -183,9 +184,14 @@ test("redirect targets are absolute and ?as=visitor forces the public path", asy
   const publicRead = mockRes();
   await handleTags({ ...httpReq(), url: `/api/equipment-tags?id=${tag.id}` }, publicRead);
   const publicBody = JSON.parse(publicRead.body);
-  assert.equal(publicBody.tag.name, "Left speaker");
+  assert.equal(publicBody.tag.id, tag.id);
+  assert.equal(publicBody.tag.name, undefined);
   assert.equal(publicBody.tag.note, undefined);
   assert.equal(publicBody.tag.inApp, undefined);
+  assert.deepEqual(publicView({ id: tag.id, name: "Left speaker" }, { showLabel: true, publicLabel: "Speaker A" }), {
+    id: tag.id,
+    name: "Speaker A",
+  });
 
   const ownerRead = mockRes();
   await handleTags({

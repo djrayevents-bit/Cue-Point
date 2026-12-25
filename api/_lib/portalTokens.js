@@ -7,6 +7,11 @@
  */
 
 const PORTAL_TOKEN_PREFIX = "portalToken:";
+const PORTAL_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+
+function defaultExpiresAt(now = Date.now()) {
+  return new Date(now + PORTAL_TOKEN_TTL_MS).toISOString();
+}
 
 function portalTokenKey(token) {
   return PORTAL_TOKEN_PREFIX + String(token);
@@ -63,6 +68,19 @@ async function resolvePortalAccess(supabase, eventId, token) {
 
   if (!error && row?.user_id) {
     if (!indexValueActive(row.value, id, now)) return null;
+    // Existing links minted without expiry start a 90-day clock on first use.
+    if (row.value && typeof row.value === "object" && !row.value.expiresAt && !row.value.revokedAt) {
+      const expiresAt = defaultExpiresAt(now);
+      await supabase.from("user_data").upsert(
+        {
+          user_id: row.user_id,
+          key,
+          value: { ...row.value, eventId: id, expiresAt },
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "user_id,key" }
+      );
+    }
     return { djUserId: row.user_id };
   }
 
@@ -80,7 +98,7 @@ async function resolvePortalAccess(supabase, eventId, token) {
     if (!isEntryActive(entry, now)) return null;
 
     const expiresAt =
-      typeof entry === "object" && entry.expiresAt ? entry.expiresAt : null;
+      typeof entry === "object" && entry.expiresAt ? entry.expiresAt : defaultExpiresAt(now);
 
     await supabase.from("user_data").upsert(
       {
@@ -88,7 +106,7 @@ async function resolvePortalAccess(supabase, eventId, token) {
         key,
         value: {
           eventId: id,
-          ...(expiresAt ? { expiresAt } : {}),
+          expiresAt,
         },
         updated_at: new Date().toISOString(),
       },
@@ -102,8 +120,10 @@ async function resolvePortalAccess(supabase, eventId, token) {
 
 module.exports = {
   PORTAL_TOKEN_PREFIX,
+  PORTAL_TOKEN_TTL_MS,
   portalTokenKey,
   tokenStringFromEntry,
   isEntryActive,
   resolvePortalAccess,
+  defaultExpiresAt,
 };

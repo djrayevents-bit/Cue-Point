@@ -6,7 +6,10 @@
 const { createClient } = require("@supabase/supabase-js");
 const Stripe = require("stripe");
 const ALLOWED_ORIGINS = require("./_lib/allowedOrigins");
-const { rejectPartner } = require("./_lib/partnerAccess");
+const { rejectUnlessOwner } = require("./_lib/partnerAccess");
+const { isPrivateOs } = require("./_lib/privateOs");
+const { isRateLimited } = require("./_lib/rateLimit");
+const { safeAppUrl } = require("./_lib/safeOrigin");
 
 function emailsMatch(a, b) {
   return String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
@@ -66,7 +69,10 @@ module.exports = async (req, res) => {
   );
   const { data: { user }, error: authError } = await supabase.auth.getUser(token);
   if (authError || !user) return res.status(401).json({ error: "Invalid session" });
-  if (rejectPartner(res, user)) return;
+  if (rejectUnlessOwner(res, user)) return;
+  if (await isRateLimited(`stripe:${user.id}`, { limit: 20, windowMs: 60 * 1000 })) {
+    return res.status(429).json({ error: "Too many requests. Please wait a moment." });
+  }
 
   const action = String(req.body?.action || "checkout").toLowerCase();
   const stripe = new Stripe(process.env.STRIPE_SECRET_KEY, { apiVersion: "2023-10-16" });
@@ -176,12 +182,15 @@ module.exports = async (req, res) => {
 
       const session = await stripe.billingPortal.sessions.create({
         customer: owned.id,
-        return_url: process.env.APP_URL || "https://cuepointplanning.com",
+        return_url: `${safeAppUrl()}/app`,
       });
       return res.status(200).json({ url: session.url });
     }
 
     // default: checkout
+    if (isPrivateOs()) {
+      return res.status(403).json({ error: "New subscriptions are closed." });
+    }
     const name = (req.body?.name && String(req.body.name).slice(0, 120)) || "";
 
     let customerId;
@@ -212,8 +221,8 @@ module.exports = async (req, res) => {
       },
       payment_method_collection: "always",
       metadata: { supabase_user_id: supabaseUserId },
-      success_url: `${process.env.APP_URL}/index.html?stripe=success`,
-      cancel_url: `${process.env.APP_URL}/index.html?stripe=cancel`,
+      success_url: `${safeAppUrl()}/app?stripe=success`,
+      cancel_url: `${safeAppUrl()}/app?stripe=cancel`,
       allow_promotion_codes: true,
     });
 

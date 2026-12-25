@@ -1784,11 +1784,7 @@ const makeSecretToken = (byteLength = 18) => {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, "");
   }
-  const bytes = new Uint8Array(n);
-  for (let i = 0; i < n; i++) bytes[i] = Math.floor(Math.random() * 256) & 0xff;
-  let bin = "";
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  throw new Error("This browser cannot create a secure portal link.");
 };
 
 /** Collision-resistant invoice id (not Math.random short codes). */
@@ -1991,10 +1987,15 @@ const isPortalEntryActive = (entry, now = Date.now()) => {
   return !!entry.token;
 };
 
-/** Fresh portal access entry — no TTL; revoke explicitly if needed. */
+const PORTAL_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+
+const portalExpiryFromNow = (now = Date.now()) => new Date(now + PORTAL_TOKEN_TTL_MS).toISOString();
+
+/** Fresh portal access entry — 90-day TTL; owner can revoke or reset sooner. */
 const mintPortalTokenEntry = (patch = {}) => ({
   token: makeSecretToken(18),
   createdAt: new Date().toISOString(),
+  expiresAt: portalExpiryFromNow(),
   ...patch,
 });
 
@@ -2012,7 +2013,7 @@ const activatePortalTokenEntry = (entry, { rotate = false } = {}) => {
     ? mintPortalTokenEntry()
     : toPortalTokenEntry(entry);
   delete next.revokedAt;
-  delete next.expiresAt;
+  next.expiresAt = portalExpiryFromNow();
   next.reactivatedAt = new Date().toISOString();
   if (!next.createdAt) next.createdAt = new Date().toISOString();
   return next;
@@ -2090,8 +2091,15 @@ const ensurePortalTokenIndexRow = async (eventId, entryOrToken) => {
 const getOrCreatePortalTokenForEvent = (portalTokens, setPortalTokens, eventId) => {
   if (eventId == null || eventId === "") return null;
   const existing = portalTokens?.[eventId] || portalTokens?.[String(eventId)];
-  // Active token — reuse
+  // Active token — reuse, and stamp expiry onto legacy links that never had one
   if (existing && isPortalEntryActive(existing)) {
+    if (typeof existing === "object" && !existing.expiresAt) {
+      const stamped = { ...toPortalTokenEntry(existing), expiresAt: portalExpiryFromNow() };
+      const updated = { ...(portalTokens || {}), [eventId]: stamped };
+      setPortalTokens(updated);
+      persistPortalTokens(updated, portalTokens || {});
+      return stamped.token;
+    }
     ensurePortalTokenIndexRow(eventId, existing);
     return portalTokenString(existing);
   }
@@ -2100,15 +2108,11 @@ const getOrCreatePortalTokenForEvent = (portalTokens, setPortalTokens, eventId) 
     ensurePortalTokenIndexRow(eventId, existing);
     return portalTokenString(existing);
   }
-  // Expired legacy TTL (or corrupt) with a known secret — clear expiry, keep the same link
+  // Expired token with a known secret — owner must Reactivate or Reset; do not silently extend
   if (existing && portalTokenString(existing)) {
-    const entry = activatePortalTokenEntry(existing, { rotate: false });
-    const updated = { ...(portalTokens || {}), [eventId]: entry };
-    setPortalTokens(updated);
-    persistPortalTokens(updated, portalTokens || {});
-    return entry.token;
+    return portalTokenString(existing);
   }
-  // Missing — mint a fresh non-expiring token
+  // Missing — mint a fresh 90-day token
   const entry = mintPortalTokenEntry();
   const updated = { ...(portalTokens || {}), [eventId]: entry };
   setPortalTokens(updated);
@@ -2125,7 +2129,14 @@ const healPortalTokenAfterEventUpdate = (portalTokens, setPortalTokens, eventId)
   const existing = portalTokens?.[eventId] || portalTokens?.[String(eventId)];
   if (!existing || typeof existing !== "object") return;
   if (existing.revokedAt) return;
-  if (!existing.expiresAt && isPortalEntryActive(existing)) {
+  if (isPortalEntryActive(existing)) {
+    if (!existing.expiresAt) {
+      const stamped = { ...toPortalTokenEntry(existing), expiresAt: portalExpiryFromNow() };
+      const updated = { ...(portalTokens || {}), [eventId]: stamped };
+      setPortalTokens(updated);
+      persistPortalTokens(updated, portalTokens || {});
+      return;
+    }
     ensurePortalTokenIndexRow(eventId, existing);
     return;
   }
@@ -2307,6 +2318,13 @@ const getOrCreateRentalQToken = (rentalQTokens, setRentalQTokens, rentalId) => {
   if (rentalId == null || rentalId === "") return null;
   const existing = rentalQTokens?.[rentalId] || rentalQTokens?.[String(rentalId)];
   if (existing && isPortalEntryActive(existing)) {
+    if (typeof existing === "object" && !existing.expiresAt) {
+      const stamped = { ...toPortalTokenEntry(existing), expiresAt: portalExpiryFromNow() };
+      const updated = { ...(rentalQTokens || {}), [rentalId]: stamped };
+      setRentalQTokens(updated);
+      persistRentalQuestionnaireTokens(updated, rentalQTokens || {});
+      return stamped.token;
+    }
     ensureRentalQTokenIndexRow(rentalId, existing);
     return portalTokenString(existing);
   }
@@ -2315,11 +2333,7 @@ const getOrCreateRentalQToken = (rentalQTokens, setRentalQTokens, rentalId) => {
     return portalTokenString(existing);
   }
   if (existing && portalTokenString(existing)) {
-    const entry = activatePortalTokenEntry(existing, { rotate: false });
-    const updated = { ...(rentalQTokens || {}), [rentalId]: entry };
-    setRentalQTokens(updated);
-    persistRentalQuestionnaireTokens(updated, rentalQTokens || {});
-    return entry.token;
+    return portalTokenString(existing);
   }
   const entry = mintPortalTokenEntry();
   const updated = { ...(rentalQTokens || {}), [rentalId]: entry };
@@ -20525,8 +20539,8 @@ const ClientPortal = ({ initialTab, setSection }) => {
                         <div style={{ background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 8, padding: "10px 14px", fontSize: 12, color: C.muted, fontFamily: "monospace", wordBreak: "break-all", lineHeight: 1.6 }}>{link}</div>
                         <div style={{ fontSize: 11, color: C.muted, marginTop: 8, lineHeight: 1.5 }}>
                           {isPortalActive(ev.id)
-                            ? "This link is unique to this event. Deactivate locks clients out; Reactivate restores the same link. Reset link issues a new URL if the old one was shared by mistake or stopped working."
-                            : "Portal access is off — clients can’t open this link. Reactivate turns the same URL back on (and clears any old expiry). Reset link creates a brand-new URL."}
+                            ? "This link is unique to this event and expires after 90 days. Deactivate locks clients out; Reactivate restores the same link for another 90 days. Reset link issues a new URL if the old one was shared by mistake or stopped working."
+                            : "Portal access is off — clients can’t open this link. Reactivate turns the same URL back on for another 90 days. Reset link creates a brand-new URL."}
                         </div>
                         <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
                           {!isPortalActive(ev.id) && (

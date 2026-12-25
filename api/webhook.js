@@ -39,14 +39,13 @@ async function markWebhookProcessed(eventId, type) {
     if (error) {
       // 23505 = already processed
       if (error.code === "23505") return true;
-      // Table may not exist yet — continue without idempotency
-      console.warn("stripe_webhook_events insert:", error.message);
-      return false;
+      console.error("stripe_webhook_events insert:", error.message);
+      throw new Error("idempotency_store_failed");
     }
     return false;
   } catch (err) {
-    console.warn("stripe_webhook_events unavailable:", err.message);
-    return false;
+    console.error("stripe_webhook_events unavailable:", err.message);
+    throw err;
   }
 }
 
@@ -107,7 +106,13 @@ module.exports = async (req, res) => {
     return res.status(400).json({ error: "Webhook error" });
   }
 
-  const duplicate = await markWebhookProcessed(event.id, event.type);
+  let duplicate = false;
+  try {
+    duplicate = await markWebhookProcessed(event.id, event.type);
+  } catch (err) {
+    console.error("Webhook idempotency failed:", err.message);
+    return res.status(500).json({ error: "Webhook error" });
+  }
   if (duplicate) {
     return res.status(200).json({ received: true, duplicate: true });
   }

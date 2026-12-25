@@ -2,29 +2,13 @@ const { createClient } = require("@supabase/supabase-js");
 const ALLOWED_ORIGINS = require("./_lib/allowedOrigins");
 const { adminNotifyEmail } = require("./_lib/adminEmail");
 const { resolveEmailHtml } = require("./_lib/emailHtml");
-const { isPartnerUser } = require("./_lib/partnerAccess");
-
-const rateLimitMap = new Map();
-const WINDOW_MS = 60 * 1000;
-const MAX_REQUESTS = 10;
+const { isPartnerUser, rejectUnlessOwner } = require("./_lib/partnerAccess");
+const { isRateLimited } = require("./_lib/rateLimit");
 
 const CONTACT_KEYS = ["leads", "clients", "events", "djProfile"];
 
 function normEmail(s) {
   return String(s || "").trim().toLowerCase();
-}
-
-function isRateLimited(userId) {
-  const now = Date.now();
-  const entry = rateLimitMap.get(userId) || { count: 0, start: now };
-  if (now - entry.start > WINDOW_MS) {
-    rateLimitMap.set(userId, { count: 1, start: now });
-    return false;
-  }
-  if (entry.count >= MAX_REQUESTS) return true;
-  entry.count++;
-  rateLimitMap.set(userId, entry);
-  return false;
 }
 
 function addEmail(set, raw) {
@@ -148,7 +132,7 @@ module.exports = async (req, res) => {
   const { data: { user }, error: authError } = await supabase.auth.getUser(token);
   if (authError || !user) return res.status(401).json({ error: "Invalid session" });
 
-  if (isRateLimited(user.id)) {
+  if (await isRateLimited(`send-email:${user.id}`, { limit: 10, windowMs: 60 * 1000 })) {
     return res.status(429).json({ error: "Too many requests. Please wait a moment." });
   }
 
@@ -157,6 +141,7 @@ module.exports = async (req, res) => {
   if (isPartnerUser(user) && !notifyAdmin) {
     return res.status(403).json({ error: "This account cannot send that email." });
   }
+  if (!isPartnerUser(user) && rejectUnlessOwner(res, user)) return;
   const to = notifyAdmin ? adminNotifyEmail() : body.to;
   const subject = body.subject;
   const htmlBody = resolveEmailHtml({ html: body.html, text: body.text });

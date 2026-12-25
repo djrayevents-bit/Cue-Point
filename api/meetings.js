@@ -28,7 +28,10 @@ const { isCronAuthorized, isAllowedMeetLink } = require("./_lib/meetingSecurity"
 const ALLOWED_ORIGINS = require("./_lib/allowedOrigins");
 const { applyCors } = require("./_lib/cors");
 const { clientIp } = require("./_lib/rateLimit");
-const { rejectPartner } = require("./_lib/partnerAccess");
+const { rejectPartner, rejectUnlessOwner } = require("./_lib/partnerAccess");
+const { isRateLimited: durableRateLimited } = require("./_lib/rateLimit");
+const { publicProfile } = require("./_lib/publicProfile");
+const { safeAppOrigin } = require("./_lib/safeOrigin");
 
 /** URL-safe token with ≥128 bits of entropy. */
 function makeSecretToken(byteLength = 18) {
@@ -274,9 +277,7 @@ async function sendResend({ to, subject, html, replyTo, attachments }) {
 function appBaseUrl(req) {
   const origin = req.headers.origin;
   if (origin && ALLOWED_ORIGINS.has(origin)) return origin;
-  const proto = req.headers["x-forwarded-proto"] || "https";
-  const host = req.headers["x-forwarded-host"] || req.headers.host || "cuepointplanning.com";
-  return `${proto}://${host}`;
+  return safeAppOrigin(req);
 }
 
 async function notifyMeetingBooked({ req, userId, profile, meeting, settings }) {
@@ -542,7 +543,7 @@ module.exports = async function handler(req, res) {
     if (bearer.startsWith("Bearer ") && process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
       const gate = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
       const { data } = await gate.auth.getUser(bearer.slice(7));
-      if (data?.user && rejectPartner(res, data.user)) return;
+      if (data?.user && rejectUnlessOwner(res, data.user)) return;
     }
     // --- Cron: daily meeting reminders (Hobby-safe path on /api/meetings) ---
     if (req.method === "GET" || req.method === "POST") {
@@ -741,6 +742,10 @@ module.exports = async function handler(req, res) {
       const token = req.query.token;
 
       if (meetingId && token) {
+        const ip = clientIp(req);
+        if (await durableRateLimited(`meeting-join:${ip}`, { limit: 30, windowMs: 60 * 1000 })) {
+          return res.status(429).json({ error: "Too many requests. Please wait a moment." });
+        }
         const { data: rows, error } = await supabase
           .from("user_data")
           .select("user_id, value")
@@ -767,16 +772,14 @@ module.exports = async function handler(req, res) {
                 clientName: meeting.clientName,
                 meetLink: meeting.meetLink || "",
                 location: meeting.location || "",
-                joinToken: meeting.joinToken,
                 googleCalendarUrl: meeting.googleCalendarUrl || "",
                 timezone: meeting.timezone || settings.timezone || "",
-                googleEventId: meeting.googleEventId || "",
                 meetingTypeTitle: meeting.meetingTypeTitle || "",
                 meetingTypeId: meeting.meetingTypeId || "",
               },
               scheduleHandle: slugFromProfile(profile || {}),
               timezone: meeting.timezone || settings.timezone || "America/New_York",
-              djProfile: profile || {},
+              djProfile: publicProfile(profile || {}),
             });
           }
         }
@@ -802,7 +805,6 @@ module.exports = async function handler(req, res) {
         }));
 
       return res.status(200).json({
-        userId: dj.userId,
         djProfile: {
           businessName: dj.djProfile?.businessName || "",
           djName: dj.djProfile?.djName || "",
@@ -853,7 +855,7 @@ module.exports = async function handler(req, res) {
       }
 
       const ip = clientIp(req);
-      if (isRateLimited(`${ip}:${normalizeHandle(handle)}`)) {
+      if (await durableRateLimited(`meetings-book:${ip}:${normalizeHandle(handle)}`, { limit: MAX_REQUESTS, windowMs: WINDOW_MS })) {
         return res.status(429).json({ error: "Too many requests. Please try again later." });
       }
 

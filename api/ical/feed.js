@@ -12,6 +12,11 @@ const {
   isEntryActive,
   feedRowActive,
 } = require("../_lib/calendarTokens");
+const { isRateLimited, clientIp } = require("../_lib/rateLimit");
+const { rejectUnlessOwner } = require("../_lib/partnerAccess");
+
+const TOKEN_RE = /^[A-Za-z0-9_-]{16,128}$/;
+const MAX_ICS_CHARS = 500_000;
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -35,6 +40,11 @@ module.exports = async function handler(req, res) {
     const { token } = req.query;
     if (!token) return res.status(400).end();
     const feedToken = String(token);
+    if (!TOKEN_RE.test(feedToken)) return res.status(404).end();
+    const ip = clientIp(req);
+    if (await isRateLimited(`ical-get:${ip}`, { limit: 60, windowMs: 60 * 1000 })) {
+      return res.status(429).end();
+    }
 
     const { data, error } = await supabase
       .from("ical_feeds")
@@ -90,12 +100,14 @@ module.exports = async function handler(req, res) {
   const accessToken = authHeader.split(" ")[1];
   const { data: { user }, error: authError } = await supabase.auth.getUser(accessToken);
   if (authError || !user) return res.status(401).json({ error: "Invalid session" });
-  if (require("../_lib/partnerAccess").rejectPartner(res, user)) return;
+  if (rejectUnlessOwner(res, user)) return;
 
   const body = req.body || {};
   const { token, ics, rotate, previousToken } = body;
   if (!token || !ics) return res.status(400).json({ error: "Missing token or ics" });
   const feedToken = String(token);
+  if (!TOKEN_RE.test(feedToken)) return res.status(400).json({ error: "Invalid calendar token" });
+  if (String(ics).length > MAX_ICS_CHARS) return res.status(400).json({ error: "Calendar is too large" });
 
   const existingEntry = await loadOwnerCalendarEntry(user.id).catch((e) => {
     throw e;
@@ -152,7 +164,7 @@ module.exports = async function handler(req, res) {
     },
     { onConflict: "user_id,key" }
   );
-  if (claimErr) return res.status(500).json({ error: claimErr.message });
+  if (claimErr) return res.status(500).json({ error: "Could not publish calendar" });
 
   const expiresAt =
     typeof entryToStore === "object" && entryToStore.expiresAt ? entryToStore.expiresAt : null;
