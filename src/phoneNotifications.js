@@ -4,7 +4,8 @@
  * builds active cards and merges first-seen timestamps into `notifications`.
  */
 
-import { invoicePaidAmount } from "./eventMoney";
+import { invoicePaidAmount } from "./eventMoney.js";
+import { unreadClientPortalCount, unreadClientPortalMessages } from "./portalMessages.js";
 
 export const NOTIF_CATALOG = {
   MONEY: { id: "MONEY", label: "MONEY", accent: "#EAB308", tint: "#FEF9C3", ink: "#854D0E", glyph: "$" },
@@ -12,7 +13,11 @@ export const NOTIF_CATALOG = {
   CONTRACT: { id: "CONTRACT", label: "CONTRACT", accent: "#22C55E", tint: "#DCFCE7", ink: "#15803D", glyph: "≡" },
   SCHEDULING: { id: "SCHEDULING", label: "SCHEDULING", accent: "#6B7280", tint: "#F3F4F6", ink: "#374151", glyph: "✕" },
   MUSIC: { id: "MUSIC", label: "MUSIC", accent: "#EC4899", tint: "#FCE7F3", ink: "#BE185D", glyph: "♪" },
+  MESSAGE: { id: "MESSAGE", label: "MESSAGE", accent: "#6C4DF6", tint: "#EFEBFF", ink: "#4C32D4", glyph: "✉" },
+  PARTNER: { id: "PARTNER", label: "PARTNER", accent: "#0F766E", tint: "#CCFBF1", ink: "#115E59", glyph: "↔" },
 };
+
+const PARTNER_WAITING_STATUSES = new Set(["submitted", "pending_partner_approval", "changes_requested"]);
 
 const READ_KEY = "cuepoint_phoneNotifRead";
 const MS_DAY = 24 * 60 * 60 * 1000;
@@ -95,6 +100,8 @@ export function buildPhoneNotifications({
   meetings = [],
   questionnaireInstances = [],
   requests = [],
+  rentals = [],
+  partnerRequests = [],
   notifLog = [],
 } = {}) {
   const today = startOfToday();
@@ -330,6 +337,54 @@ export function buildPhoneNotifications({
       createdAt: parseDate(req.submittedAt || req.createdAt)?.toISOString() || null,
       section: req.eventId != null ? "events" : "djplanning",
       eventId: req.eventId ?? null,
+    });
+  }
+
+  // —— MESSAGE: unread client portal threads on events and rentals ——
+  const pushUnreadMessages = (record, { rental = false } = {}) => {
+    if (!record?.id) return;
+    const unread = unreadClientPortalMessages(record);
+    if (!unread.length) return;
+    const latest = unread[unread.length - 1];
+    const count = unreadClientPortalCount(record);
+    put({
+      id: rental ? `portal-msg-rental-${record.id}` : `portal-msg-event-${record.id}`,
+      objectKey: rental ? `rental-messages:${record.id}` : `event-messages:${record.id}`,
+      category: "MESSAGE",
+      priority: 86,
+      title: count === 1 ? "Unread client message" : `${count} unread client messages`,
+      body: [
+        record.client || record.name || record.eventName || (rental ? "Rental" : "Event"),
+        latest?.text ? String(latest.text).slice(0, 80) : null,
+      ].filter(Boolean).join(" · "),
+      createdAt: parseDate(latest?.createdAt || latest?.at)?.toISOString() || null,
+      section: rental ? "rentals" : "events",
+      eventId: rental ? null : record.id,
+      rentalId: rental ? record.id : null,
+      eventTab: rental ? null : "Messages",
+      rentalTab: rental ? "Messages" : null,
+    });
+  };
+  for (const ev of events || []) pushUnreadMessages(ev);
+  for (const rental of rentals || []) pushUnreadMessages(rental, { rental: true });
+
+  // —— PARTNER: submitted / waiting desk requests ——
+  for (const row of partnerRequests || []) {
+    if (!row?.id || !PARTNER_WAITING_STATUSES.has(row.status)) continue;
+    const waitingOnOwner = row.status === "submitted" || row.status === "changes_requested";
+    put({
+      id: `partner-${row.id}`,
+      objectKey: `partner:${row.id}`,
+      category: "PARTNER",
+      priority: waitingOnOwner ? 83 : 74,
+      title: waitingOnOwner
+        ? (row.status === "changes_requested" ? "Partner requested changes" : "Partner event waiting")
+        : "Waiting on partner approval",
+      body: [row.event_name || "Partner request", row.client_name || null, row.event_date || null]
+        .filter(Boolean).join(" · "),
+      createdAt: parseDate(row.updated_at || row.created_at)?.toISOString() || null,
+      section: "partner",
+      eventId: row.owner_event_id || null,
     });
   }
 

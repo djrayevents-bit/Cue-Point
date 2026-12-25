@@ -358,7 +358,7 @@ export function PartnerApp({ user, onSignOut }) {
   );
 }
 
-export function OwnerPartnerDesk({ events, setEvents, setActiveBusinessId }) {
+export function OwnerPartnerDesk({ events, setEvents, setActiveBusinessId, onOpenEventDetail }) {
   const [rows, setRows] = useState([]);
   const [partners, setPartners] = useState([]);
   const [email, setEmail] = useState("");
@@ -454,6 +454,9 @@ export function OwnerPartnerDesk({ events, setEvents, setActiveBusinessId }) {
       }
       setInfo("Added to Events. You can keep planning from there.");
       await load();
+      if (accepted.event?.id && typeof onOpenEventDetail === "function") {
+        onOpenEventDetail(accepted.event.id);
+      }
     } catch (err) {
       setError(err.message || "Could not add that event.");
     } finally {
@@ -488,7 +491,9 @@ export function OwnerPartnerDesk({ events, setEvents, setActiveBusinessId }) {
             <div style={{ fontSize: 14, marginBottom: 10, color: C.muted }}>No partner email on the allowlist yet.</div>
           )}
           <form onSubmit={addPartner} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <label htmlFor="partner-desk-email" style={{ ...labelStyle, width: "100%" }}>Partner email</label>
             <input
+              id="partner-desk-email"
               type="email"
               required
               value={email}
@@ -506,7 +511,8 @@ export function OwnerPartnerDesk({ events, setEvents, setActiveBusinessId }) {
         <section style={{ background: "#fff", border: `1px solid ${C.border}`, borderRadius: 20, padding: 16 }}>
           <div style={{ fontWeight: 800, marginBottom: 8 }}>Send an event for approval</div>
           <form onSubmit={sendForApproval} style={{ display: "grid", gap: 10 }}>
-            <select value={eventId} onChange={(e) => setEventId(e.target.value)} style={fieldStyle} required>
+            <label htmlFor="partner-desk-event" style={labelStyle}>Event</label>
+            <select id="partner-desk-event" value={eventId} onChange={(e) => setEventId(e.target.value)} style={fieldStyle} required>
               <option value="">Choose an event</option>
               {eventOptions.map((ev) => (
                 <option key={ev.id} value={ev.id}>
@@ -514,7 +520,9 @@ export function OwnerPartnerDesk({ events, setEvents, setActiveBusinessId }) {
                 </option>
               ))}
             </select>
+            <label htmlFor="partner-desk-note" style={labelStyle}>Note for the partner (optional)</label>
             <textarea
+              id="partner-desk-note"
               value={ownerComment}
               onChange={(e) => setOwnerComment(e.target.value)}
               placeholder="Optional note for the partner"
