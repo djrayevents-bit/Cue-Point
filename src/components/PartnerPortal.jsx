@@ -43,7 +43,20 @@ const labelStyle = {
   marginBottom: 6,
 };
 
-const EVENT_TYPES = ["Wedding", "Corporate", "Birthday", "Quinceañera", "Private Party", "School Event", "Other"];
+const EVENT_TYPES = ["Wedding", "Corporate", "Birthday", "Quinceañera", "Private Party", "School Event", "Rental", "Production", "Other"];
+
+function useNarrow(breakpoint = 640) {
+  const read = () => (typeof window !== "undefined" ? window.innerWidth <= breakpoint : false);
+  const [narrow, setNarrow] = useState(read);
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const onChange = () => setNarrow(read());
+    onChange();
+    window.addEventListener("resize", onChange);
+    return () => window.removeEventListener("resize", onChange);
+  }, [breakpoint]);
+  return narrow;
+}
 
 function StatusPill({ status }) {
   const tone = partnerStatusTone(status);
@@ -101,6 +114,7 @@ function RequestCard({ row, children }) {
 }
 
 function PartnerSubmitForm({ onSubmit, busy }) {
+  const narrow = useNarrow();
   const [form, setForm] = useState({
     event_name: "", client_name: "", client_email: "", client_phone: "",
     event_date: "", start_time: "", end_time: "", venue: "", event_type: "Wedding",
@@ -120,7 +134,7 @@ function PartnerSubmitForm({ onSubmit, busy }) {
         <label style={labelStyle}>Event name</label>
         <input required value={form.event_name} onChange={set("event_name")} style={fieldStyle} placeholder="Smith wedding" />
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+      <div style={{ display: "grid", gridTemplateColumns: narrow ? "1fr" : "1fr 1fr", gap: 10 }}>
         <div>
           <label style={labelStyle}>Client</label>
           <input required value={form.client_name} onChange={set("client_name")} style={fieldStyle} />
@@ -130,7 +144,7 @@ function PartnerSubmitForm({ onSubmit, busy }) {
           <input required type="date" value={form.event_date} onChange={set("event_date")} style={fieldStyle} />
         </div>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+      <div style={{ display: "grid", gridTemplateColumns: narrow ? "1fr" : "1fr 1fr", gap: 10 }}>
         <div>
           <label style={labelStyle}>Client email</label>
           <input type="email" value={form.client_email} onChange={set("client_email")} style={fieldStyle} />
@@ -144,7 +158,7 @@ function PartnerSubmitForm({ onSubmit, busy }) {
         <label style={labelStyle}>Venue</label>
         <input value={form.venue} onChange={set("venue")} style={fieldStyle} placeholder="Venue name and city" />
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+      <div style={{ display: "grid", gridTemplateColumns: narrow ? "1fr" : "1fr 1fr 1fr", gap: 10 }}>
         <div>
           <label style={labelStyle}>Type</label>
           <select value={form.event_type} onChange={set("event_type")} style={fieldStyle}>
@@ -206,9 +220,14 @@ export function PartnerApp({ user, onSignOut }) {
   }, []);
 
   const decide = async (row, status) => {
+    const comment = String(commentById[row.id] || "").trim();
+    if (status === "changes_requested" && !comment) {
+      setError("Add a comment before requesting changes.");
+      return;
+    }
     setBusy(true);
     try {
-      await decidePartnerRequest(row.id, { status, comment: commentById[row.id] || "" });
+      await decidePartnerRequest(row.id, { status, comment });
       await notifyPartnerDesk({
         toOwner: true,
         subject: status === "approved"
@@ -317,7 +336,7 @@ export function PartnerApp({ user, onSignOut }) {
                         border: "none", borderRadius: 12, padding: "11px 12px", background: "#16A34A",
                         color: "#fff", fontWeight: 800, cursor: "pointer", fontFamily: BRAND_FONT,
                       }}>Approve</button>
-                      <button type="button" disabled={busy} onClick={() => decide(row, "changes_requested")} style={{
+                      <button type="button" disabled={busy || !(commentById[row.id] || "").trim()} onClick={() => decide(row, "changes_requested")} style={{
                         border: "none", borderRadius: 12, padding: "11px 12px", background: "#F59E0B",
                         color: "#fff", fontWeight: 800, cursor: "pointer", fontFamily: BRAND_FONT,
                       }}>Request changes</button>
@@ -333,7 +352,7 @@ export function PartnerApp({ user, onSignOut }) {
   );
 }
 
-export function OwnerPartnerDesk({ events, setEvents }) {
+export function OwnerPartnerDesk({ events, setEvents, setActiveBusinessId }) {
   const [rows, setRows] = useState([]);
   const [partners, setPartners] = useState([]);
   const [email, setEmail] = useState("");
@@ -347,7 +366,7 @@ export function OwnerPartnerDesk({ events, setEvents }) {
     () => (events || []).slice().sort((a, b) => String(a.date || "").localeCompare(String(b.date || ""))),
     [events]
   );
-  const partnerEmail = partners[0]?.email || "";
+  const partnerEmailFor = (row) => row?.partner_email || partners[0]?.email || "";
 
   const load = async () => {
     try {
@@ -394,9 +413,10 @@ export function OwnerPartnerDesk({ events, setEvents }) {
     setBusy(true);
     try {
       const sent = await sendOwnerEventForApproval(ev, ownerComment);
-      if (partnerEmail) {
+      const toPartnerEmail = partnerEmailFor(sent);
+      if (toPartnerEmail) {
         await notifyPartnerDesk({
-          toPartnerEmail: partnerEmail,
+          toPartnerEmail,
           subject: `[CuePoint] Please approve — ${sent.event_name}`,
           html: `<p>An event is waiting on your approval: <strong>${sent.event_name}</strong>.</p>`,
         });
@@ -414,13 +434,17 @@ export function OwnerPartnerDesk({ events, setEvents }) {
   const accept = async (row) => {
     setBusy(true);
     try {
-      await acceptPartnerSubmission(row, setEvents);
-      if (partnerEmail) {
+      const accepted = await acceptPartnerSubmission(row, setEvents);
+      const toPartnerEmail = partnerEmailFor(accepted.request || row);
+      if (toPartnerEmail) {
         await notifyPartnerDesk({
-          toPartnerEmail: partnerEmail,
+          toPartnerEmail,
           subject: `[CuePoint] Event received — ${row.event_name}`,
           html: `<p>The owner added <strong>${row.event_name}</strong> to the event list.</p>`,
         });
+      }
+      if (accepted.event?.businessId && typeof setActiveBusinessId === "function") {
+        setActiveBusinessId(accepted.event.businessId);
       }
       setInfo("Added to Events. You can keep planning from there.");
       await load();
@@ -510,6 +534,37 @@ export function OwnerPartnerDesk({ events, setEvents }) {
                   border: "none", borderRadius: 12, padding: "11px 12px", background: BRAND_ACCENT,
                   color: "#fff", fontWeight: 800, cursor: "pointer", fontFamily: BRAND_FONT,
                 }}>Add to Events</button>
+              ) : null}
+              {row.source === "owner_request" && row.status === "changes_requested" && row.owner_event_id ? (
+                <button type="button" disabled={busy} onClick={async () => {
+                  const ev = eventOptions.find((item) => String(item.id) === String(row.owner_event_id));
+                  if (!ev) {
+                    setError("That event is no longer in your event list.");
+                    return;
+                  }
+                  setEventId(String(ev.id));
+                  setBusy(true);
+                  try {
+                    const sent = await sendOwnerEventForApproval(ev, ownerComment || row.owner_comment || "");
+                    const toPartnerEmail = partnerEmailFor(sent);
+                    if (toPartnerEmail) {
+                      await notifyPartnerDesk({
+                        toPartnerEmail,
+                        subject: `[CuePoint] Please approve — ${sent.event_name}`,
+                        html: `<p>An updated event is waiting on your approval: <strong>${sent.event_name}</strong>.</p>`,
+                      });
+                    }
+                    setInfo("Resent to the partner for approval.");
+                    await load();
+                  } catch (err) {
+                    setError(err.message || "Could not resend that event.");
+                  } finally {
+                    setBusy(false);
+                  }
+                }} style={{
+                  border: "none", borderRadius: 12, padding: "11px 12px", background: BRAND_ACCENT,
+                  color: "#fff", fontWeight: 800, cursor: "pointer", fontFamily: BRAND_FONT,
+                }}>Resend for approval</button>
               ) : null}
             </RequestCard>
           ))}

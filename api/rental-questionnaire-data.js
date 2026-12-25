@@ -12,6 +12,7 @@ const { applyCors } = require("./_lib/cors");
 const { brandingProfileForRecord } = require("./_lib/businesses");
 const { publicQuestionnaireTemplate, publicQuestionnaireInstance } = require("./_lib/publicProfile");
 const { sanitizeSignerName, sanitizeSignatureData, serverSignedAt } = require("./_lib/signature");
+const { appendPortalMessage, publicPortalMessage, publicPortalMessages } = require("./_lib/portalMessages");
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -223,7 +224,7 @@ module.exports = async function handler(req, res) {
   const djUserId = access.djUserId;
 
   const { action } = req.body || {};
-  const isWrite = action === "submitAnswers" || action === "signContract" || action === "ensureInstance";
+  const isWrite = action === "submitAnswers" || action === "signContract" || action === "ensureInstance" || action === "sendPortalMessage";
   if (isWrite) {
     if (await isRateLimited(`rental-portal:write:${ip}:${id}`, { limit: 20, windowMs: 60 * 1000 })) {
       return res.status(429).json({ error: "Too many requests. Please wait a moment." });
@@ -268,6 +269,7 @@ module.exports = async function handler(req, res) {
     questionnaireInstances,
     contracts,
     invoices,
+    messages: publicPortalMessages(thisRental?.portalMessages),
     portalSettings: {
       allowContract: true,
       allowQuestionnaire: true,
@@ -364,6 +366,31 @@ module.exports = async function handler(req, res) {
     );
     if (writeErr) return res.status(500).json({ error: "Could not save" });
     return res.status(200).json({ ok: true, instance: publicQuestionnaireInstance(updated) });
+  }
+
+  if (action === "sendPortalMessage") {
+    if (await isRateLimited(`rental-msg:${clientIp(req)}:${id}`, { limit: 8, windowMs: 60 * 1000 })) {
+      return res.status(429).json({ error: "Too many messages. Please wait a moment." });
+    }
+    if (!thisRental) return res.status(404).json({ error: "Rental not found" });
+    const appended = appendPortalMessage(thisRental.portalMessages, {
+      sender: "client",
+      text: req.body?.text,
+    });
+    if (!appended.ok) return res.status(400).json({ error: appended.error });
+    const rentals = arr(blob.rentals).map((row) => (
+      String(row.id) === id ? { ...row, portalMessages: appended.messages } : row
+    ));
+    const { error: writeErr } = await supabase.from("user_data").upsert(
+      { user_id: djUserId, key: "rentals", value: rentals, updated_at: new Date().toISOString() },
+      { onConflict: "user_id,key" }
+    );
+    if (writeErr) return res.status(500).json({ error: "Could not save" });
+    return res.status(200).json({
+      ok: true,
+      message: publicPortalMessage(appended.message),
+      messages: publicPortalMessages(appended.messages),
+    });
   }
 
   if (action === "signContract") {

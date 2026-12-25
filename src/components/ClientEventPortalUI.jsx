@@ -1962,29 +1962,28 @@ function MusicPage({
 /* ------------------------------------------------------------------ */
 /* Messages                                                             */
 /* ------------------------------------------------------------------ */
-function MessagesPage({ brand, djName, profile, token, clientName, setUnread }) {
-  const storageKey = `cuepoint_portal_msgs_${token}`;
-  const [thread, setThread] = useState(() => {
-    const saved = loadLocal(storageKey, null);
-    if (saved?.length) return saved;
-    return [{
-      id: 1,
-      from: "dj",
-      text: `Hi ${clientName.split(" ")[0] || "there"} — I'm putting the last details together. Reply here anytime and I'll see it.`,
-      at: new Date().toISOString(),
-    }];
-  });
+function MessagesPage({ brand, djName, profile, clientName, messages = [], onSendMessage }) {
+  const thread = Array.isArray(messages) ? messages : [];
   const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
   const endRef = React.useRef(null);
 
-  useEffect(() => { saveLocal(storageKey, thread); setUnread(0); }, [thread, storageKey, setUnread]);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [thread]);
 
-  const send = (text) => {
-    const t = String(text || "").trim();
-    if (!t) return;
-    setThread((prev) => [...prev, { id: Date.now(), from: "client", text: t, at: new Date().toISOString() }]);
-    setDraft("");
+  const send = async (text) => {
+    const t = String(text || "").trim().slice(0, 2000);
+    if (!t || sending) return;
+    setSending(true);
+    setError("");
+    try {
+      await onSendMessage?.(t);
+      setDraft("");
+    } catch (e) {
+      setError(e?.message || "Could not send that message. Please try again.");
+    } finally {
+      setSending(false);
+    }
   };
   const fmt = (iso) => {
     try {
@@ -2007,8 +2006,12 @@ function MessagesPage({ brand, djName, profile, token, clientName, setUnread }) 
           {profile.phone && <TextLink brand={brand} onClick={() => { window.location.href = `tel:${profile.phone}`; }}>Call</TextLink>}
         </div>
         <div style={{ flex: 1, padding: 20, display: "flex", flexDirection: "column", gap: 14, background: "#FAFAFC" }}>
-          {thread.map((m) => {
-            const mine = m.from === "client";
+          {thread.length === 0 ? (
+            <div style={{ color: "#8E8E93", fontSize: 13, textAlign: "center", padding: "24px 8px" }}>
+              Write a message and { (profile.djName || djName).split(" ")[0] } will see it in CuePoint.
+            </div>
+          ) : thread.map((m) => {
+            const mine = m.sender === "client" || m.from === "client";
             return (
               <div key={m.id} style={{ alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "78%" }}>
                 <div style={{
@@ -2016,10 +2019,10 @@ function MessagesPage({ brand, djName, profile, token, clientName, setUnread }) 
                   color: mine ? "#fff" : "#16161A",
                   border: mine ? "none" : "1px solid #EDEDF3",
                   borderRadius: mine ? "16px 16px 4px 16px" : "16px 16px 16px 4px",
-                  padding: "12px 14px", fontSize: 14, lineHeight: 1.5, fontWeight: 500,
+                  padding: "12px 14px", fontSize: 14, lineHeight: 1.5, fontWeight: 500, whiteSpace: "pre-wrap",
                 }}>{m.text}</div>
                 <div style={{ fontSize: 11, color: "#A1A1AA", marginTop: 4, textAlign: mine ? "right" : "left" }}>
-                  {mine ? "You" : (profile.djName || djName).split(" ")[0]} · {fmt(m.at)}
+                  {mine ? "You" : (profile.djName || djName).split(" ")[0]} · {fmt(m.createdAt || m.at)}
                 </div>
               </div>
             );
@@ -2029,7 +2032,7 @@ function MessagesPage({ brand, djName, profile, token, clientName, setUnread }) 
         <div style={{ padding: "12px 16px 16px", borderTop: "1px solid #F0F0F5" }}>
           <div style={{ display: "flex", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
             {["Sounds good!", "That works", "Can we call?"].map((q) => (
-              <button key={q} type="button" onClick={() => send(q)} style={{
+              <button key={q} type="button" disabled={sending} onClick={() => send(q)} style={{
                 background: "#fff", border: "1px solid #E6E6EE", borderRadius: PILL, padding: "8px 14px",
                 fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: FONT, color: "#3F3F46",
               }}>{q}</button>
@@ -2038,7 +2041,7 @@ function MessagesPage({ brand, djName, profile, token, clientName, setUnread }) 
           <div style={{ display: "flex", gap: 8 }}>
             <input
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => setDraft(e.target.value.slice(0, 2000))}
               onKeyDown={(e) => { if (e.key === "Enter") send(draft); }}
               placeholder={`Write a message to ${(profile.djName || djName).split(" ")[0]}...`}
               style={{
@@ -2046,13 +2049,14 @@ function MessagesPage({ brand, djName, profile, token, clientName, setUnread }) 
                 padding: "12px 16px", fontSize: 14, fontFamily: FONT, outline: "none",
               }}
             />
-            <button type="button" onClick={() => send(draft)} aria-label="Send message" style={{
-              width: 48, height: 48, borderRadius: 14, background: brand, border: "none", cursor: "pointer",
-              display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+            <button type="button" disabled={sending} onClick={() => send(draft)} aria-label="Send message" style={{
+              width: 48, height: 48, borderRadius: 14, background: brand, border: "none", cursor: sending ? "wait" : "pointer",
+              display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, opacity: sending ? 0.7 : 1,
             }}>
               <Icon d={ICONS.send} size={18} color="#fff" />
             </button>
           </div>
+          {error ? <div style={{ color: "#B91C1C", fontSize: 12, fontWeight: 700, marginTop: 8 }}>{error}</div> : null}
         </div>
       </PortalCard>
     </div>
@@ -2080,6 +2084,7 @@ export default function ClientEventPortalUI(props) {
     mustPlay, setMustPlay, doNotPlay, setDoNotPlay,
     onAddMust, onAddSkip, onRemoveRequest, isMustPlayType, isDoNotPlayType,
     timelineItems, onAddTimelineComment, onAckTimelineResolutions,
+    messages = [], onSendMessage,
     showContractModal, setShowContractModal, signPortalContract,
     QuestionAnswerInput, PortalSpotifySearch, PortalContractSection,
     iStyle,
@@ -2305,6 +2310,7 @@ export default function ClientEventPortalUI(props) {
         allowTimeline && { id: "timeline", label: "Timeline", icon: ICONS.timeline },
         allowMusicRequests && { id: "music", label: "Music", icon: ICONS.music, badge: specialLeft || null },
         { id: "payment", label: "Pay", icon: ICONS.payments, badge: moneySafe.due > 0 ? 1 : null },
+        { id: "messages", label: "Chat", icon: ICONS.messages },
         { id: "documents", label: "Docs", icon: ICONS.documents, badge: (allowQuestionnaire && qLeft) || null },
       ]
     : [
@@ -2313,12 +2319,12 @@ export default function ClientEventPortalUI(props) {
         allowMusicRequests && { id: "music", label: "Music", icon: ICONS.music, badge: specialLeft || null },
         allowQuestionnaire && { id: "questionnaire", label: "Questionnaire", icon: ICONS.questionnaire, badge: qLeft || null },
         { id: "payment", label: "Payments", icon: ICONS.payments, badge: moneySafe.due > 0 ? 1 : null },
+        { id: "messages", label: "Messages", icon: ICONS.messages },
         (allowContract || (invoices || []).length > 0 || allowQuestionnaire) && { id: "documents", label: "Documents", icon: ICONS.documents },
       ]
   ).filter(Boolean).filter((item) => !isFocused || item.id === focusedPage);
 
   const activeSection = (() => {
-    if (section === "messages") return "home";
     if (section === "contract" && !allowContract) return "home";
     if (section === "timeline" && !allowTimeline) return "home";
     if (section === "music" && !allowMusicRequests) return "home";
@@ -2500,6 +2506,13 @@ export default function ClientEventPortalUI(props) {
               key={`timeline-${sectionVisit}`}
               brand={brand} items={timelineItems}
               onAddComment={onAddTimelineComment}
+            />
+          )}
+          {activeSection === "messages" && (
+            <MessagesPage
+              key={`messages-${sectionVisit}`}
+              brand={brand} djName={djName} profile={profile} clientName={clientName}
+              messages={messages} onSendMessage={onSendMessage}
             />
           )}
           {activeSection === "music" && allowMusicRequests && (

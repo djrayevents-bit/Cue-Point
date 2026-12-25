@@ -21,7 +21,9 @@ import {
   formatDisplayTime, formatTimeRange, parseToParts, partsTo24Hour,
   timeToMinutes, localeTimeOptions, to24HourString, formatNow,
 } from './timeFormat';
-import { invoiceLinksToEvent, invoicePaidAmount, eventPaidTotals } from './eventMoney';
+import { invoiceLinksToEvent, invoicePaidAmount, invoiceTotalAmount, invoiceLineAmount, eventPaidTotals } from './eventMoney';
+import { unreadClientPortalCount } from './portalMessages';
+import { OwnerPortalMessages, PortalMessageInbox } from './components/OwnerPortalMessages';
 import { CUEPOINT_PRIVATE_OS, PUBLIC_SIGNUP_ENABLED } from './privateOs';
 import { isPartnerUser } from './partnerAccess';
 import { PartnerApp, OwnerPartnerDesk, useOwnerPartnerWaiting } from './components/PartnerPortal';
@@ -1905,7 +1907,7 @@ const mapsDirectionsHref = (query) => {
     : `https://www.google.com/maps/search/?api=1&query=${encoded}`;
 };
 
-const PORTAL_PAGE_SLUGS = new Set(["questionnaire", "music", "timeline", "documents", "payment", "home"]);
+const PORTAL_PAGE_SLUGS = new Set(["questionnaire", "music", "timeline", "documents", "payment", "messages", "home"]);
 
 const buildPortalEventLink = (handle, eventId, token, page) => {
   // Path-based (not hash) so iMessage / SMS / mail apps don't strip the route on mobile.
@@ -2167,7 +2169,7 @@ const getEventPortalShareUrl = (profile, eventId, portalTokens, setPortalTokens,
 
 const RENTAL_Q_TOKEN_INDEX_PREFIX = "rentalQToken:";
 
-const RENTAL_PORTAL_PAGE_SLUGS = new Set(["questionnaire", "gear", "documents", "payment", "home"]);
+const RENTAL_PORTAL_PAGE_SLUGS = new Set(["questionnaire", "gear", "documents", "payment", "messages", "home"]);
 
 const buildRentalPortalLink = (handle, rentalId, token, page) => {
   const h = encodeURIComponent(String(handle || "dj"));
@@ -7073,11 +7075,12 @@ const InvoicePDFView = ({ invoice, profile: incomingProfile, onClose }) => {
   const lineItems = invoice.lineItems?.length
     ? invoice.lineItems
     : [{ description: "DJ Services", qty: 1, rate: invoice.amount }];
-  const subtotal = lineItems.reduce((s, li) => s + (Number(li.qty) || 1) * (Number(li.rate) || 0), 0);
+  const lineSubtotal = lineItems.reduce((s, li) => s + invoiceLineAmount(li), 0);
+  const subtotal = invoiceTotalAmount(invoice) || lineSubtotal;
   const depositPaid = Number(invoice.depositPaid) || 0;
   const balancePaid = Number(invoice.balancePaid) || 0;
+  const totalPaid = invoicePaidAmount(invoice);
   const legacyPaid = (!invoice.depositPaid && !invoice.balancePaid) ? (Number(invoice.paid) || 0) : 0;
-  const totalPaid = depositPaid + balancePaid + legacyPaid;
   const balance = Math.max(0, subtotal - totalPaid);
   const statusColor = { Paid: "#16a34a", "Deposit Paid": "#2563EB", Partial: "#ca8a04", Unpaid: "#dc2626", Draft: "#71717a", Overdue: "#dc2626" };
   const status = invoice.status || (balance <= 0 && subtotal > 0 ? "Paid" : depositPaid > 0 ? "Deposit Paid" : "Unpaid");
@@ -7198,7 +7201,7 @@ const InvoicePDFView = ({ invoice, profile: incomingProfile, onClose }) => {
               </thead>
               <tbody>
                 {lineItems.map((li, i) => {
-                  const amt = (Number(li.qty) || 1) * (Number(li.rate) || 0);
+                  const amt = invoiceLineAmount(li);
                   return (
                     <tr key={i} style={{ borderBottom: hair }}>
                       <td style={{ padding: "14px 0", fontWeight: i === 0 ? 700 : 500 }}>{li.description}</td>
@@ -7313,9 +7316,7 @@ const Financials = ({ initialTab }) => {
   }, []); // eslint-disable-line
 
   // Derive invoice amount (support old flat-amount invoices)
-  const invAmount = (inv) => inv.lineItems?.length
-    ? inv.lineItems.reduce((s,li) => s + (Number(li.qty)||1)*(Number(li.rate)||0), 0)
-    : (inv.amount || 0);
+  const invAmount = (inv) => invoiceTotalAmount(inv);
 
   const allInvoices = invoices || [];
   const yearInvoices = allInvoices.filter(i => {
@@ -7646,7 +7647,7 @@ const Financials = ({ initialTab }) => {
                 {yearInvoices.map(inv => {
                   const amt = invAmount(inv);
                   const dep = inv.depositAmount || 0;
-                  const totalPaid = (inv.depositPaid||0) + (inv.balancePaid||0) || inv.paid || 0;
+                  const totalPaid = invoicePaidAmount(inv);
                   const balDue = Math.max(0, amt - totalPaid);
                   const isOverdue = inv.status === "Overdue";
                   return (
@@ -16054,8 +16055,8 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
   const lStyle = { fontSize: 11, color: C.muted, fontWeight: 600, marginBottom: 5, display: "block", textTransform: "uppercase", letterSpacing: "0.05em" };
 
   const TABS = isPhone
-    ? ["Overview", "Pack", "Planning", "People", "Business", "Logistics"]
-    : ["Overview", "Planning", "People", "Business", "Logistics"];
+    ? ["Overview", "Pack", "Planning", "People", "Business", "Messages", "Logistics"]
+    : ["Overview", "Planning", "People", "Business", "Messages", "Logistics"];
   const primaryContact = (ev.contacts || [])[0];
   const clientName = primaryContact ? `${primaryContact.first || ""} ${primaryContact.last || ""}`.trim() : ev.client;
   const clientInitials = clientName ? clientName.split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase() : "?";
@@ -16872,6 +16873,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                   <EDQuickAction icon="" label="Add task" color={C.yellow} onClick={() => { onAddTask?.(ev.id); onClose?.(); }} />
                   <EDQuickAction icon="" label="Open DJ planning" color={C.orange} onClick={() => setSection && setSection("djplanning")} />
                   <EDQuickAction icon="" label="View questionnaire" color={C.info} onClick={() => { setTab("Planning"); setPlanningPanel("questionnaire"); }} />
+                  <EDQuickAction icon="" label={unreadClientPortalCount(ev) ? `Portal messages (${unreadClientPortalCount(ev)})` : "Portal messages"} color={C.accent} onClick={() => switchTab("Messages")} />
                   <EDQuickAction icon="" label="Plan with CUE" color={C.accent} onClick={openCue} />
                 </EDCard>
 
@@ -18597,6 +18599,17 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
             return null;
           })()}
 
+          {tab === "Messages" && (
+            <div style={{ maxWidth: 720, margin: "0 auto" }}>
+              <OwnerPortalMessages
+                record={ev}
+                clientLabel={clientName || ev.client || "Client"}
+                C={C}
+                onSave={(next) => setEvents((prev) => (prev || []).map((row) => String(row.id) === String(ev.id) ? { ...row, ...next } : row))}
+              />
+            </div>
+          )}
+
           {/* ─ LOGISTICS ─ */}
           {tab === "Logistics" && (() => {
             if (!logisticsPanel) {
@@ -20134,7 +20147,8 @@ const Venues = () => {
 // --- CLIENT PORTAL ----------------------------------------
 const ClientPortal = ({ initialTab, setSection }) => {
   const { profile, setProfile } = useProfile();
-  const { events, invoices, contracts, requests, setRequests, timelines, questionnaireInstances, setQuestionnaireInstances, customQuestionnaires } = useScopedApp();
+  const { events, invoices, contracts, requests, setRequests, setEvents, timelines, questionnaireInstances, setQuestionnaireInstances, customQuestionnaires } = useScopedApp();
+  const [messageEventId, setMessageEventId] = useState(null);
   const [tab, setTab] = useState(initialTab || "Dashboard");
   const [selectedEventId, setSelectedEventId] = useState(null);
   const [portalEnabled, setPortalEnabled] = useLocalStorage("portalEnabled", false);
@@ -20347,7 +20361,28 @@ const ClientPortal = ({ initialTab, setSection }) => {
             <Stat label="Invites Noted" value={(events||[]).filter(e => !!inviteLog[e.id]?.sent).length + " / " + (events||[]).length} color={C.accent} sub="Shared in your log" />
             <Stat label="Open Invoices" value={(invoices||[]).filter(i => i.status !== "Paid").length.toString()} color={C.orange} sub="Tracked in Financials" />
             <Stat label="Music Requests" value={(requests||[]).length.toString()} color={C.purple} sub="Songs submitted" />
+            <Stat label="Unread messages" value={(events||[]).reduce((sum, ev) => sum + unreadClientPortalCount(ev), 0).toString()} color={C.orange} sub="From client portals" />
           </div>
+
+          <PortalMessageInbox
+            records={events}
+            C={C}
+            onOpen={(ev) => setMessageEventId(ev.id)}
+          />
+          {messageEventId != null && (() => {
+            const messageEvent = (events || []).find((row) => String(row.id) === String(messageEventId));
+            if (!messageEvent) return null;
+            return (
+              <div style={{ marginBottom: 20 }}>
+                <OwnerPortalMessages
+                  record={messageEvent}
+                  clientLabel={messageEvent.client || messageEvent.name || "Client"}
+                  C={C}
+                  onSave={(next) => setEvents((prev) => (prev || []).map((row) => String(row.id) === String(messageEvent.id) ? { ...row, ...next } : row))}
+                />
+              </div>
+            );
+          })()}
 
           {actionItems.length > 0 && (
             <Card style={{ marginBottom: 20 }}>
@@ -21705,8 +21740,14 @@ const rentalMoney = (rental, template) => {
   const rentalDiscAmt = rentalLineDiscountAmt(afterLineDiscounts, discounts.rental);
   const total = Math.max(0, afterLineDiscounts - rentalDiscAmt);
   const discountTotal = Math.max(0, fullPrice - total);
-  const deposit = Math.round(total * (Number(template?.depositPercent) || 0)) / 100;
-  return { days, lines, total, deposit, gearTotal, laborTotal, fullPrice, discountTotal, rentalDiscAmt };
+  const held = rental.depositHeld === "" || rental.depositHeld == null ? null : Number(rental.depositHeld);
+  const deposit = Number.isFinite(held) && held >= 0
+    ? held
+    : Math.round(total * (Number(template?.depositPercent) || 0)) / 100;
+  const invoiceLines = rentalDiscAmt > 0
+    ? [...lines, { id: "rental-discount", description: "Rental discount", category: "Discount", qty: 1, rate: -rentalDiscAmt, amount: -rentalDiscAmt }]
+    : lines;
+  return { days, lines: invoiceLines, total, deposit, gearTotal, laborTotal, fullPrice, discountTotal, rentalDiscAmt };
 };
 
 const openMailDraft = (to, subject, body) => {
@@ -21860,8 +21901,8 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
       techHours: initialData?.techHours ?? "",
       conditionNotes: initialData?.conditionNotes || "",
       returnConditionNotes: initialData?.returnConditionNotes || "",
-      invoiceTemplateId: initialData?.invoiceTemplateId || invoiceTemplates[0]?.id || "",
-      contractTemplateId: initialData?.contractTemplateId || contractTemplates[0]?.id || "",
+      invoiceTemplateId: initialData?.invoiceTemplateId || invoiceTemplates.find((t) => t.id === "gear-rental")?.id || invoiceTemplates[0]?.id || "",
+      contractTemplateId: initialData?.contractTemplateId || contractTemplates.find((t) => t.id === "gear-rental")?.id || contractTemplates[0]?.id || "",
       notes: initialData?.notes || "",
       picked: buildRentalPicked(initialData?.items),
       itemDiscounts: initialData?.itemDiscounts || { gear: {}, labor: {}, rental: { type: "none", value: "" } },
@@ -23008,7 +23049,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
 
 const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContract, onDelete, onMarkReturned, setSection }) => {
   const {
-    invoices, contracts, invoiceTemplates, equipment, setRentals,
+    invoices, contracts, invoiceTemplates, equipment, setRentals, events, rentals,
     customQuestionnaires, questionnaireInstances, setQuestionnaireInstances,
     rentalQuestionnaireTokens, setRentalQuestionnaireTokens,
   } = useApp();
@@ -23136,7 +23177,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
     window.location.href = `mailto:${to}?subject=${subject}&body=${body}`;
   };
   const invoiceList = (invoiceTemplates != null && invoiceTemplates.length > 0) ? invoiceTemplates : DEFAULT_INVOICE_TEMPLATES;
-  const template = invoiceList.find((t) => t.id === rental.invoiceTemplateId) || invoiceList[0];
+  const template = invoiceList.find((t) => t.id === rental.invoiceTemplateId) || invoiceList.find((t) => t.id === "gear-rental") || invoiceList[0];
   const money = rentalMoney(rental, template);
   const { lines, total, deposit } = money;
   const days = rentalDayCount(rental.startDate, rental.endDate);
@@ -23152,7 +23193,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
     ? rental.status
     : isActive ? "Active" : rental.status || "Draft";
   const statusColor = RENTAL_STATUS_COLOR[displayStatus] || C.muted;
-  const TABS = ["Overview", "People", "Gear", "Business", "Notes"];
+  const TABS = ["Overview", "People", "Gear", "Business", "Messages", "Notes"];
   const contacts = (rental.contacts || []).length
     ? rental.contacts
     : (rental.client || rental.email || rental.phone
@@ -23524,6 +23565,16 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
                 onLeg={setPackLeg}
                 loadedIds={packLeg === "toHome" ? gearLists.toHome : gearLists.toEvent}
                 onToggle={toggleRentalPackItem}
+                event={{
+                  ...rental,
+                  gearIds: (rental.items || []).map((item) => item.equipmentId).filter((id) => id != null && id !== ""),
+                  date: rental.startDate,
+                  endDate: rental.endDate || rental.startDate,
+                }}
+                events={events}
+                rentals={rentals}
+                equipment={equipment}
+                onApplyScan={(item) => toggleRentalPackItem(item.id)}
               />
             </EDCard>
           </div>
@@ -23538,9 +23589,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
             String(inv.rentalId) === String(rental.id)
             || (rental.invoiceId != null && String(inv.id) === String(rental.invoiceId))
           );
-          const depPaid = Number(invoice?.depositPaid) || 0;
-          const balPaid = Number(invoice?.balancePaid) || 0;
-          const totalPaid = depPaid + balPaid + (Number(invoice?.paid) || 0);
+          const totalPaid = invoice ? invoicePaidAmount(invoice) : 0;
           const remaining = Math.max(0, total - totalPaid);
           const payPct = total > 0 ? Math.min(100, Math.round(totalPaid / total * 100)) : 0;
           const contractBadge = (() => {
@@ -23745,6 +23794,17 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
           );
         })()}
 
+        {tab === "Messages" && (
+          <div style={{ maxWidth: 720 }}>
+            <OwnerPortalMessages
+              record={rental}
+              clientLabel={rental.client || "Renter"}
+              C={C}
+              onSave={(next) => setRentals((prev) => (prev || []).map((row) => String(row.id) === String(rental.id) ? { ...row, ...next } : row))}
+            />
+          </div>
+        )}
+
         {tab === "Notes" && (
           <div style={{ maxWidth: 720, display: "grid", gap: 16 }}>
             <EDCard title="Condition out">
@@ -23779,7 +23839,71 @@ const EquipmentRentals = ({ embedded = false, setSection }) => {
   const [toast, setToast] = useState(null);
   const invoiceList = (invoiceTemplates != null && invoiceTemplates.length > 0) ? invoiceTemplates : DEFAULT_INVOICE_TEMPLATES;
   const contractList = (contractTemplates != null && contractTemplates.length > 0) ? contractTemplates : DEFAULT_TEMPLATES;
-  const moneyFor = (rental) => rentalMoney(rental, invoiceList.find((t) => t.id === rental.invoiceTemplateId) || invoiceList[0]);
+  const moneyFor = (rental) => rentalMoney(rental, invoiceList.find((t) => t.id === rental.invoiceTemplateId) || invoiceList.find((t) => t.id === "gear-rental") || invoiceList[0]);
+  const rentalInvoiceTemplate = (rental) => invoiceList.find((t) => t.id === rental.invoiceTemplateId) || invoiceList.find((t) => t.id === "gear-rental") || invoiceList[0];
+  const rentalContractFields = (rental) => {
+    const { lines, total, deposit } = moneyFor(rental);
+    const dates = [rental.startDate, rental.endDate].filter(Boolean).join(" to ");
+    const venueLabel = rental.venueFull?.name || rental.venue || "";
+    const venueAddress = [rental.venueFull?.address, rental.venueFull?.city, rental.venueFull?.state, rental.venueFull?.zip].filter(Boolean).join(", ");
+    return {
+      lines, total, deposit, dates,
+      fields: {
+        client_name: rental.client,
+        client_email: rental.email,
+        client_phone: rental.phone || "",
+        business_name: brandingProfileForRecord(profile, businesses, rental)?.businessName || profile?.businessName || profile?.djName || "",
+        dj_name: brandingProfileForRecord(profile, businesses, rental)?.djName || profile?.djName || profile?.fullName || "",
+        event_name: rental.eventName || rental.name || (venueLabel ? `Gear rental · ${venueLabel}` : "Gear rental"),
+        event_date: dates,
+        venue_name: venueLabel,
+        venue_address: venueAddress,
+        contract_value: total ? `$${total.toLocaleString()}` : "",
+        deposit_amount: deposit ? `$${deposit.toLocaleString()}` : "",
+        gear_list: lines.filter((li) => li.category === "Equipment Rental").map((li) => `• ${li.description} × ${li.qty}`).join("\n") || "Gear as listed on the invoice.",
+      },
+    };
+  };
+  const refreshLinkedRentalDocs = (rental) => {
+    const template = rentalInvoiceTemplate(rental);
+    const { lines, total, deposit, fields } = rentalContractFields(rental);
+    if (rental.invoiceId) {
+      setInvoices((prev) => (prev || []).map((inv) => {
+        if (String(inv.id) !== String(rental.invoiceId) && String(inv.rentalId) !== String(rental.id)) return inv;
+        if (invoicePaidAmount(inv) > 0 || inv.status === "Paid") return inv;
+        const dates = [rental.startDate, rental.endDate].filter(Boolean).join(" to ");
+        return {
+          ...inv,
+          client: rental.client,
+          email: rental.email,
+          businessId: rental.businessId || inv.businessId,
+          event: `${rental.eventName || rental.name || "Gear rental"}${dates ? ` · ${dates}` : ""}`,
+          eventDate: rental.startDate || "",
+          lineItems: lines,
+          amount: total,
+          depositAmount: deposit,
+          notes: [template?.notes, rental.notes].filter(Boolean).join("\n"),
+        };
+      }));
+    }
+    if (rental.contractId) {
+      const contractTemplate = contractList.find((t) => t.id === rental.contractTemplateId) || contractList.find((t) => t.id === "gear-rental") || contractList[0];
+      setContracts((prev) => (prev || []).map((contract) => {
+        if (String(contract.id) !== String(rental.contractId) && String(contract.rentalId) !== String(rental.id)) return contract;
+        if (contract.status === "Signed" || contract.signedBy) return contract;
+        return {
+          ...contract,
+          client: rental.client,
+          email: rental.email,
+          businessId: rental.businessId || contract.businessId,
+          event: rental.eventName || rental.name || "Gear rental",
+          eventDate: rental.startDate || "",
+          value: total,
+          filledBody: contractTemplate ? fillRentalContract(contractTemplate.body || "", fields) : contract.filledBody,
+        };
+      }));
+    }
+  };
   const detailRental = detailRentalId == null ? null : (rentals || []).find((r) => String(r.id) === String(detailRentalId)) || null;
   const upsertRentalVenue = (rental) => {
     if (!rental?.venueFull?.name) return;
@@ -23811,12 +23935,14 @@ const EquipmentRentals = ({ embedded = false, setSection }) => {
   };
   const sendInvoice = (rental) => {
     if (rental.invoiceId) {
-      const existing = (invoices || []).find((inv) => inv.id === rental.invoiceId);
-      if (rental.email) openMailDraft(rental.email, `Invoice ${rental.invoiceId}`, `Your gear rental invoice ${rental.invoiceId} is ready. Total $${Number(existing?.amount || 0).toLocaleString()}.`);
-      setToast(rental.email ? "Invoice email opened again." : "This rental already has an invoice.");
+      refreshLinkedRentalDocs(rental);
+      const existing = (invoices || []).find((inv) => String(inv.id) === String(rental.invoiceId));
+      const amount = invoicePaidAmount(existing) > 0 ? Number(existing?.amount || 0) : moneyFor(rental).total;
+      if (rental.email) openMailDraft(rental.email, `Invoice ${rental.invoiceId}`, `Your gear rental invoice ${rental.invoiceId} is ready. Total $${Number(amount || 0).toLocaleString()}.`);
+      setToast(rental.email ? "Invoice updated and email opened again." : "Invoice updated from the current rental.");
       return;
     }
-    const template = invoiceList.find((t) => t.id === rental.invoiceTemplateId) || invoiceList[0];
+    const template = rentalInvoiceTemplate(rental);
     const { lines, total, deposit } = moneyFor(rental);
     if (!total) { setToast("Add a daily rate before sending the invoice."); return; }
     const today = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
@@ -23842,30 +23968,14 @@ const EquipmentRentals = ({ embedded = false, setSection }) => {
   };
   const sendContract = (rental) => {
     if (rental.contractId) {
+      refreshLinkedRentalDocs(rental);
       if (rental.email) openMailDraft(rental.email, "Gear rental agreement", "Your gear rental agreement is ready to sign.");
-      setToast(rental.email ? "Contract email opened again." : "This rental already has a contract.");
+      setToast(rental.email ? "Contract updated and email opened again." : "Contract updated from the current rental.");
       return;
     }
-    const template = contractList.find((t) => t.id === rental.contractTemplateId) || contractList[0];
+    const template = contractList.find((t) => t.id === rental.contractTemplateId) || contractList.find((t) => t.id === "gear-rental") || contractList[0];
     if (!template) { setToast("Create a contract template first."); return; }
-    const { lines, total, deposit } = moneyFor(rental);
-    const dates = [rental.startDate, rental.endDate].filter(Boolean).join(" to ");
-    const venueLabel = rental.venueFull?.name || rental.venue || "";
-    const venueAddress = [rental.venueFull?.address, rental.venueFull?.city, rental.venueFull?.state, rental.venueFull?.zip].filter(Boolean).join(", ");
-    const fields = {
-      client_name: rental.client,
-      client_email: rental.email,
-      client_phone: rental.phone || "",
-      business_name: brandingProfileForRecord(profile, businesses, rental)?.businessName || profile?.businessName || profile?.djName || "",
-      dj_name: brandingProfileForRecord(profile, businesses, rental)?.djName || profile?.djName || profile?.fullName || "",
-      event_name: rental.eventName || rental.name || (venueLabel ? `Gear rental · ${venueLabel}` : "Gear rental"),
-      event_date: dates,
-      venue_name: venueLabel,
-      venue_address: venueAddress,
-      contract_value: total ? `$${total.toLocaleString()}` : "",
-      deposit_amount: deposit ? `$${deposit.toLocaleString()}` : "",
-      gear_list: lines.filter((li) => li.category === "Equipment Rental").map((li) => `• ${li.description} × ${li.qty}`).join("\n") || "Gear as listed on the invoice.",
-    };
+    const { lines, total, fields } = rentalContractFields(rental);
     const today = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" });
     const id = Date.now();
     setContracts((prev) => [{
@@ -23897,6 +24007,7 @@ const EquipmentRentals = ({ embedded = false, setSection }) => {
             onClose={() => setEditRental(null)}
             onSave={(next) => {
               setRentals((prev) => (prev || []).map((row) => String(row.id) === String(next.id) ? { ...row, ...next } : row));
+              refreshLinkedRentalDocs(next);
               setEditRental(null);
               setToast("Rental updated.");
             }}
@@ -29222,6 +29333,21 @@ const StandaloneClientPortal = ({ eventId, token, djHandle, embedded = false, in
       onPatchMusicMeta={patchMusicMeta}
       onAddTimelineComment={addTimelineComment}
       onAckTimelineResolutions={ackTimelineResolutions}
+      messages={portalData?.messages || []}
+      onSendMessage={async (text) => {
+        const res = await fetch("/api/portal-data", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ eventId, token, action: "sendPortalMessage", text }),
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok || !payload.ok) {
+          throw new Error(typeof payload.error === "string" ? payload.error : "Could not send that message.");
+        }
+        const updated = { ...portalData, messages: payload.messages || [] };
+        setPortalData(updated);
+        try { localStorage.setItem(`cuepoint_portal_${token}`, JSON.stringify(updated)); } catch {}
+      }}
       onAddRunSheetSong={(momentId, song) => patchRunSheetSong({ momentId, op: "add", song })}
       onRemoveRunSheetSong={(momentId, songId) => patchRunSheetSong({ momentId, op: "remove", songId })}
       onPickRunSheetSpecial={(momentId, song) => patchRunSheetSong({ momentId, op: "add", song })}
@@ -30649,6 +30775,19 @@ const StandaloneRentalPortal = ({ rentalId, token, djHandle, initialPage = null 
       normalizeQTypeForFill={normalizeQTypeForFill}
       parsePhotoAnswer={parsePhotoAnswer}
       onSignContract={onSignContract}
+      messages={data?.messages || []}
+      onSendMessage={async (text) => {
+        const res = await fetch("/api/rental-questionnaire-data", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ rentalId, token, action: "sendPortalMessage", text }),
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok || !payload.ok) {
+          throw new Error(typeof payload.error === "string" ? payload.error : "Could not send that message.");
+        }
+        cacheWrite({ ...data, messages: payload.messages || [] });
+      }}
     />
   );
 };
@@ -34311,8 +34450,8 @@ const MeetingsSection = ({ onOpenEventDetail }) => {
 };
 
 const OwnerPartnerDeskSection = () => {
-  const { events, setEvents } = useApp();
-  return <OwnerPartnerDesk events={events} setEvents={setEvents} />;
+  const { events, setEvents, setActiveBusinessId } = useApp();
+  return <OwnerPartnerDesk events={events} setEvents={setEvents} setActiveBusinessId={setActiveBusinessId} />;
 };
 
 const SECTION_COMPONENTS = {
@@ -35134,8 +35273,15 @@ const AppInner = () => {
         return;
       }
       if (session?.user) {
-        if (isPartnerUser(session.user)) {
-          applyAuthUser(session.user, false);
+        let authUser = session.user;
+        if (event === "TOKEN_REFRESHED" || event === "USER_UPDATED") {
+          try {
+            const { data } = await supabase.auth.getUser();
+            if (data?.user) authUser = data.user;
+          } catch { /* keep the session user */ }
+        }
+        if (isPartnerUser(authUser)) {
+          applyAuthUser(authUser, false);
           return;
         }
         const flagKey = "cp_boot_" + session.user.id;

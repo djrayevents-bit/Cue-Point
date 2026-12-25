@@ -4,7 +4,7 @@ export const PARTNER_ROLE = "partner";
 export const OWNER_EMAIL = "djrayevents@gmail.com";
 
 export function userRole(user) {
-  return String(user?.app_metadata?.role || user?.role || "").trim().toLowerCase();
+  return String(user?.app_metadata?.role || "").trim().toLowerCase();
 }
 
 export function isPartnerUser(user) {
@@ -62,6 +62,14 @@ export function snapshotFromOwnerEvent(ev) {
   };
 }
 
+const RENTAL_PARTNER_TYPES = new Set(["rental", "production", "gear rental", "rentals"]);
+
+export function partnerRequestBusinessId(row) {
+  const type = String(row?.event_type || "").trim().toLowerCase();
+  if (RENTAL_PARTNER_TYPES.has(type)) return "biz_rentals";
+  return "biz_dj_ray";
+}
+
 export function ownerEventFromPartnerRequest(row) {
   const id = `evt_partner_${row.id}`;
   return {
@@ -82,6 +90,6 @@ export function ownerEventFromPartnerRequest(row) {
     deposit: "Pending",
     source: "Partner submission",
     partnerRequestId: row.id,
-    businessId: "biz_rentals",
+    businessId: partnerRequestBusinessId(row),
   };
 }
