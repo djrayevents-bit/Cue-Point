@@ -5,6 +5,7 @@ assert.strictEqual(sanitizeSignerName("  Ada Lovelace  "), "Ada Lovelace");
 assert.strictEqual(sanitizeSignerName("x".repeat(250)).length, 200);
 
 assert.deepStrictEqual(sanitizeSignatureData(null), { ok: true, value: null });
+assert.strictEqual(sanitizeSignatureData(true).ok, false);
 assert.strictEqual(sanitizeSignatureData("<script>alert(1)</script>").ok, false);
 assert.strictEqual(sanitizeSignatureData("data:text/html;base64,PHNjcmlwdD4=").ok, false);
 assert.strictEqual(

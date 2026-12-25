@@ -1390,7 +1390,13 @@ function MusicPage({
   allowMustDoNotPlay = true,
 }) {
   const SongSearch = PortalSpotifySearch;
-  const firstName = String(djName || "your DJ").split(" ")[0];
+  const firstName = (() => {
+    const raw = String(djName || "your DJ").trim();
+    const parts = raw.split(/\s+/).filter(Boolean);
+    if (/^dj\.?$/i.test(parts[0]) && parts.length > 1) return parts.slice(1).join(" ");
+    if (parts.length > 2 || /&/.test(raw)) return raw;
+    return parts[0] || "your DJ";
+  })();
   const mustRef = React.useRef(null);
   const [openPlaylistId, setOpenPlaylistId] = useState(null);
   const customGenres = customMusicGenres(genres);
@@ -2338,7 +2344,7 @@ export default function ClientEventPortalUI(props) {
         }
         <div style={{ minWidth: 0 }}>
           <div style={{ fontWeight: 800, fontSize: 15, color: "#16161A", fontFamily: headingFont, lineHeight: 1.2 }}>{djName}</div>
-          <div style={{ fontSize: 11, color: "#8E8E93", marginTop: 2 }}>{profile.tagline || "Events & DJ"}</div>
+          <div style={{ fontSize: 11, color: "#8E8E93", marginTop: 2 }}>{profile.tagline || "Client portal"}</div>
         </div>
       </div>
 
@@ -2426,7 +2432,7 @@ export default function ClientEventPortalUI(props) {
           minHeight: isMobile ? "100%" : 0,
           overflowY: isMobile ? "visible" : "auto",
           overscrollBehavior: "contain",
-          padding: isMobile ? "14px 16px 96px" : "28px 32px 80px",
+          padding: isMobile ? "14px 16px 120px" : "28px 32px 80px",
           width: "100%",
         }}>
           {!isFocused && isMobile && (

@@ -3,7 +3,15 @@ const { resolvePortalAccess } = require("./_lib/portalTokens");
 const { isRateLimited, clientIp } = require("./_lib/rateLimit");
 const { applyCors } = require("./_lib/cors");
 const { brandingProfileForRecord } = require("./_lib/businesses");
-const { publicPortalEvent, publicPortalContract, publicPortalInvoice } = require("./_lib/publicProfile");
+const {
+  publicPortalEvent,
+  publicPortalContract,
+  publicPortalInvoice,
+  publicPortalTimeline,
+  publicPortalRequest,
+  publicQuestionnaireTemplate,
+  publicQuestionnaireInstance,
+} = require("./_lib/publicProfile");
 const { sanitizeSignerName, sanitizeSignatureData, serverSignedAt } = require("./_lib/signature");
 
 const supabase = createClient(
@@ -29,6 +37,8 @@ const PUBLIC_DJ_PROFILE_FIELDS = [
   "businessName",
   "djName",
   "logoPhoto",
+  "bgPhoto",
+  "fullName",
   "city",
   "market",
   "location",
@@ -140,13 +150,13 @@ module.exports = async function handler(req, res) {
     return {
       // Do not expose internal djUserId to portal clients.
       djProfile: publicDjProfile(brandingProfileForRecord(blob.djProfile, blob.businesses, thisEvent, { events: blob.events })),
-      customQuestionnaires: blob.customQuestionnaires ?? [],
+      customQuestionnaires: arr(blob.customQuestionnaires).map(publicQuestionnaireTemplate).filter(Boolean),
       events: thisEvent ? [publicPortalEvent(thisEvent)] : [],
       contracts,
       invoices,
-      requests: arr(blob.requests).filter(r => sameEvent(r, id)),
-      questionnaireInstances,
-      djTimelines: { [id]: tl[id] || tl[Number(id)] || [] },
+      requests: arr(blob.requests).filter(r => sameEvent(r, id)).map(publicPortalRequest).filter(Boolean),
+      questionnaireInstances: questionnaireInstances.map(publicQuestionnaireInstance).filter(Boolean),
+      djTimelines: { [id]: publicPortalTimeline(tl[id] || tl[Number(id)] || []) },
       pricingPackages: publicPackages,
       pricingAddOns: publicAddOns,
       portalSettings: {
