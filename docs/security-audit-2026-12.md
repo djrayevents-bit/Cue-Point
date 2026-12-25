@@ -62,7 +62,7 @@ None confirmed as actively exploitable on the live site.
 | M-06 | Medium | Fixed in PR | CUE trusted client-supplied questionnaire/lead/package blobs and forwarded Anthropic error text. Context is loaded from the owner’s `user_data`. Upstream errors are generic. |
 | M-07 | Medium | Fixed in PR | Portal contract signing accepted unbounded signature payloads and a client-supplied signed date. Signatures must be a PNG/JPEG data URL; the server stamps the date. |
 | M-08 | Medium | Fixed in PR | Stripe webhook idempotency failed open if the events table write failed. It now returns 500 so Stripe retries. |
-| M-09 | Medium | Needs owner action | Privacy and Terms on the live site still described a public SaaS with passwords, trials, and founder pricing. Draft replacements are in this PR and marked for owner/counsel review. |
+| M-09 | Medium | Needs owner action | Privacy and Terms on the live site still describe a public SaaS with passwords, trials, and founder pricing. Draft replacements were written for owner/counsel review and are held off this PR until the owner approves publication. |
 | M-10 | Medium | Needs owner action | GitHub Dependabot security updates are disabled. Secret scanning is on; validity checks and non-provider patterns are off. CodeQL is not enabled. |
 | M-11 | Medium | Needs owner action | CSP allows `'unsafe-inline'` scripts because the Vite HTML shell uses them. Headers otherwise include HSTS, nosniff, frame deny, and a restrictive CSP. |
 | M-12 | Medium | Needs owner action | iCal feeds can include client names, emails, meeting notes, and lead names. Anyone with the feed URL can read that calendar. Rotate the feed if a device is lost. |
@@ -142,7 +142,7 @@ Live anonymous probes on 25 Dec 2026:
 
 | Topic | Assessment |
 |-------|------------|
-| Privacy policy / terms | Live pages were inaccurate. Drafts in this PR match current collection: names, emails, phones, event details, contracts, invoices, Stripe, AI, hosting analytics. Owner and counsel must review. |
+| Privacy policy / terms | Live pages are inaccurate. Drafts matching current collection were prepared for owner and counsel review and are not published in this PR. |
 | CCPA | Applies only if the business meets thresholds (2026: $26,625,000 revenue, or 100,000 consumers, or 50% revenue from selling/sharing data). A local DJ/rentals company is unlikely to meet those. Still honor reasonable access/deletion requests. |
 | Rhode Island DTPPA (R.I. Gen. Laws § 6-48.1) | Core duties start at 35,000 RI customers, or 10,000 plus 20% revenue from selling data. The website notice rule in § 6-48.1-3 applies to commercial sites doing business in RI. The draft privacy page lists categories, states that data is not sold, and gives a contact email. |
 | RI Identity Theft Protection Act | If unencrypted personal information is breached and identity theft is a significant risk, notify RI residents within 45 days of confirmation; notify the AG and credit agencies if more than 500 RI residents are affected. “Personal information” is name plus SSN, license/ID, financial account credentials, medical/insurance data, or email+password. Client names/emails alone may not trigger the statute, but treat a portal-token or CRM leak as an incident anyway. |
@@ -180,5 +180,6 @@ Live anonymous probes on 25 Dec 2026:
 - Public tag names only after owner opt-in
 - Durable rate limits, host allowlists, private-OS owner checks, Stripe checkout closed
 - Signature and CUE context hardening
-- Draft privacy and terms pages
 - CI unit tests and `npm audit`
+
+Privacy and Terms drafts are held for owner review and are not part of this PR.
