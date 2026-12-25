@@ -27,9 +27,9 @@ export default defineConfig(({ mode }) => {
     server: { host: true },
     build: {
       cssCodeSplit: false,
-      rollupOptions: {
+      rolldownOptions: {
         output: {
-          inlineDynamicImports: true,
+          codeSplitting: false,
         },
       },
     },

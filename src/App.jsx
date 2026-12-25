@@ -34237,11 +34237,11 @@ const Clients = () => {
           />
         </div>
       </div>
-      <Card style={{ padding: 0, overflow: "hidden" }}> <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}> <thead> <tr style={{ background: C.surfaceAlt }}>
+      <Card style={{ padding: 0, overflow: "hidden" }}><table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}><thead><tr style={{ background: C.surfaceAlt }}>
               {["Client", "Role", "Email", "Events", "Actions"].map(h => (
                 <th key={h} style={{ padding: "10px 16px", textAlign: "left", color: C.muted, fontWeight: 600, fontSize: 11, textTransform: "uppercase" }}>{h}</th>
               ))}
-            </tr> </thead> <tbody>
+            </tr></thead><tbody>
             {filtered.length === 0 ? (
               <tr><td colSpan={5} style={{ padding: "56px 20px", textAlign: "center" }}>
   <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 8, color: C.text }}>{(clients || []).length === 0 ? "No clients yet" : "No matching clients"}</div>
@@ -34262,7 +34262,7 @@ const Clients = () => {
               </td>
               <td style={{ padding: "13px 16px", color: C.mutedLight, fontSize: 12 }}>{c.email || <span style={{ color: C.border }}>—</span>}</td> <td style={{ padding: "13px 16px", fontWeight: 700, color: C.accent }}>{clientStats(c).eventCount}</td> <td style={{ padding: "13px 16px" }}> <div style={{ display: "flex", gap: 5 }}> <Btn size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); setEditClient(c); }}>Edit</Btn> <Btn size="sm" variant="danger" onClick={(e) => { e.stopPropagation(); setDeleteClient(c); }}>Delete</Btn> </div> </td> </tr>
             ))}
-          </tbody> </table> </Card> </div>
+          </tbody></table></Card></div>
   );
 };
 
@@ -34437,11 +34437,11 @@ const SuperAdmin = ({ onLogout }) => {
         )}
 
         {tab === "All DJs" && (
-          <Card style={{ padding: 0, overflow: "hidden" }}> <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}> <thead> <tr style={{ background: C.surfaceAlt }}>
+          <Card style={{ padding: 0, overflow: "hidden" }}><table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}><thead><tr style={{ background: C.surfaceAlt }}>
                   {["DJ Name", "Email", "Plan", "Status", "Events", "Joined", "Last Active", "Actions"].map(h => (
                     <th key={h} style={{ padding: "10px 16px", textAlign: "left", color: C.muted, fontWeight: 600, fontSize: 11, textTransform: "uppercase" }}>{h}</th>
                   ))}
-                </tr> </thead> <tbody>
+                </tr></thead><tbody>
                 {djUsers.map(u => (
                   <tr key={u.id} style={{ borderTop: `1px solid ${C.border}` }}
                     onMouseEnter={e => e.currentTarget.style.background = C.surfaceAlt}
@@ -34449,7 +34449,7 @@ const SuperAdmin = ({ onLogout }) => {
                         {u.plan === "trial" ? "Trial" : " Active"}
                       </span> </td> <td style={{ padding: "12px 16px", color: C.muted }}>{u.onboardingComplete ? "" : "—"}</td> <td style={{ padding: "12px 16px", color: C.muted }}>{u.joined}</td> <td style={{ padding: "12px 16px", color: C.muted }}>{u.lastActive}</td> <td style={{ padding: "12px 16px" }}> <div style={{ display: "flex", gap: 6 }}> <Btn size="sm" variant="ghost">View</Btn> <Btn size="sm" variant="danger">Suspend</Btn> </div> </td> </tr>
                 ))}
-              </tbody> </table> </Card>
+              </tbody></table></Card>
         )}
 
         {tab === "Revenue" && (
