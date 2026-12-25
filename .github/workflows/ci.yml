@@ -75,6 +75,11 @@ jobs:
           node src/portalMessages.test.js
           node src/partnerAccess.test.js
           node src/publicCopy.test.js
+          node src/packageGear.test.js
+          node src/leadConvert.test.js
+          node src/listSearch.test.js
+          node src/eventNav.test.js
+          node src/phoneNotifications.test.js
       - name: Build
         run: npm run build
         env:

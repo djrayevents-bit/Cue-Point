@@ -44,6 +44,10 @@ import {
   mergeNotificationLog,
   savePhoneNotifRead,
 } from "../phoneNotifications";
+import { queueOpenEventPanel, queueOpenGearPack, queueOpenRental } from "../eventNav";
+import { eventSearchFields, filterByQuery } from "../listSearch";
+import { listPartnerRequests } from "../partnerEventsApi";
+import { ListSearchField } from "./ListSearchField";
 
 const TABS = [
   { id: "home", label: "Home", section: null },
@@ -58,7 +62,7 @@ export const PHONE_MORE_ITEMS = [
   { label: "Partner desk", blurb: "Approvals and partner submissions", section: "partner", group: "Clients", tint: "#EDE9FE", ink: "#6C4DF6", mark: "🤝" },
   { label: "Clients", blurb: "Everyone you have booked", section: "clients", group: "Clients", tint: "#DBEAFE", ink: "#2563EB", mark: "👤" },
   { label: "Scheduling", blurb: "Share a booking link", section: "meetings", group: "Clients", tint: "#EDE9FE", ink: "#6C4DF6", mark: "📅" },
-  { label: "Quick Texts", blurb: "Saved replies", section: "quicktexts", group: "Clients", tint: "#EDE9FE", ink: "#6C4DF6", mark: "💬" },
+  { label: "Quick Texts", blurb: "Saved SMS and email templates", section: "quicktexts", group: "Clients", tint: "#EDE9FE", ink: "#6C4DF6", mark: "💬" },
   { label: "Automations", blurb: "Follow-ups that send themselves", section: "automations", group: "Clients", tint: "#EDE9FE", ink: "#6C4DF6", mark: "⚡" },
   { label: "Templates", blurb: "Run sheets, quotes & replies", section: "templates", group: "Templates", tint: "#FFEDD5", ink: "#C2410C", mark: "📄" },
   { label: "Music", blurb: "Set lists & vibe blocks", section: "music", group: "Templates", tint: "#EDE9FE", ink: "#6C4DF6", mark: "♪" },
@@ -627,7 +631,7 @@ function PhoneAddTaskSheet({ C, events, onClose, onSave }) {
 }
 
 function PhoneHome({
-  C, profile, events, meetings = [], leads, invoices, setSection, onOpenCue, onOpenEventDetail, onOpenNewEvent, onOpenNewLead,
+  C, profile, events, meetings = [], leads, invoices, setSection, onOpenCue, onOpenEventDetail, onOpenEventPack, onOpenNewEvent, onOpenNewLead,
   taskAlerts = [], onToggleTaskAlert, taskAlertColors, onSaveTask,
 }) {
   const today = new Date();
@@ -651,6 +655,7 @@ function PhoneHome({
   const daysUntil = nextEvent
     ? Math.round((new Date(`${nextEvent.date}T00:00:00`) - todayStart) / 86400000)
     : null;
+  const todayEvents = upcoming.filter((e) => e.date === todayISO);
 
   const year = today.getFullYear();
   const yearEvents = (events || []).filter((e) => e.date && new Date(`${e.date}T00:00:00`).getFullYear() === year);
@@ -765,31 +770,69 @@ function PhoneHome({
       />
 
       {nextEvent && (
-        <button
-          type="button"
-          onClick={() => onOpenEventDetail?.(nextEvent.id)}
+        <div
           style={{
-            width: "100%", textAlign: "left", marginBottom: 18, cursor: "pointer",
-            background: BRAND_GRADIENT, borderRadius: 20, padding: "16px 18px", border: "none",
+            width: "100%", textAlign: "left", marginBottom: 18,
+            background: BRAND_GRADIENT, borderRadius: 20, padding: "16px 18px",
             boxShadow: "0 10px 28px rgba(108,77,246,0.28)", color: "#fff", fontFamily: BRAND_FONT,
           }}
         >
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
-            <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: "0.08em", background: "rgba(0,0,0,0.22)", padding: "5px 10px", borderRadius: 999 }}>
-              {daysUntil === 0 ? "TODAY" : daysUntil === 1 ? "IN 1 DAY" : `IN ${daysUntil} DAYS`}
-            </span>
-            <span style={{ fontSize: 12, fontWeight: 800, opacity: 0.9 }}>Up next →</span>
-          </div>
-          <div style={{ fontSize: 18, fontWeight: 900, letterSpacing: "-0.02em", marginBottom: 4, lineHeight: 1.2 }}>
-            {nextEvent.name || nextEvent.client || "Upcoming event"}
-          </div>
-          <div style={{ fontSize: 13, opacity: 0.9 }}>
-            {fmtDate(nextEvent.date)}
-            {[nextEvent.venue, nextEvent.client].filter(Boolean).length
-              ? ` · ${[nextEvent.venue, nextEvent.client].filter(Boolean).join(" · ")}`
-              : ""}
-          </div>
-        </button>
+          <button
+            type="button"
+            onClick={() => onOpenEventDetail?.(nextEvent.id)}
+            style={{
+              width: "100%", textAlign: "left", cursor: "pointer",
+              background: "transparent", border: "none", padding: 0, color: "#fff", fontFamily: BRAND_FONT,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
+              <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: "0.08em", background: "rgba(0,0,0,0.22)", padding: "5px 10px", borderRadius: 999 }}>
+                {daysUntil === 0 ? "TODAY" : daysUntil === 1 ? "IN 1 DAY" : `IN ${daysUntil} DAYS`}
+              </span>
+              <span style={{ fontSize: 12, fontWeight: 800, opacity: 0.9 }}>Up next →</span>
+            </div>
+            <div style={{ fontSize: 18, fontWeight: 900, letterSpacing: "-0.02em", marginBottom: 4, lineHeight: 1.2 }}>
+              {nextEvent.name || nextEvent.client || "Upcoming event"}
+            </div>
+            <div style={{ fontSize: 13, opacity: 0.9 }}>
+              {fmtDate(nextEvent.date)}
+              {[nextEvent.venue, nextEvent.client].filter(Boolean).length
+                ? ` · ${[nextEvent.venue, nextEvent.client].filter(Boolean).join(" · ")}`
+                : ""}
+            </div>
+          </button>
+          {daysUntil === 0 && (
+            <button
+              type="button"
+              onClick={() => onOpenEventPack?.(nextEvent.id)}
+              style={{
+                marginTop: 14, width: "100%", border: "none", borderRadius: 999, padding: "11px 14px",
+                background: "#fff", color: BRAND_ACCENT, fontWeight: 800, fontSize: 14, cursor: "pointer", fontFamily: BRAND_FONT,
+              }}
+            >
+              Pack gear
+            </button>
+          )}
+        </div>
+      )}
+      {todayEvents.length > 1 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 18 }}>
+          {todayEvents.filter((ev) => String(ev.id) !== String(nextEvent?.id)).map((ev) => (
+            <div key={ev.id} style={{ background: "#fff", border: `1px solid ${C.border}`, borderRadius: 16, padding: "12px 14px" }}>
+              <div style={{ fontWeight: 800, fontSize: 14, color: C.text, marginBottom: 8 }}>{ev.name || ev.client || "Today's event"}</div>
+              <button
+                type="button"
+                onClick={() => onOpenEventPack?.(ev.id)}
+                style={{
+                  border: "none", borderRadius: 999, padding: "9px 12px", background: BRAND_ACCENT, color: "#fff",
+                  fontWeight: 800, fontSize: 13, cursor: "pointer", fontFamily: BRAND_FONT,
+                }}
+              >
+                Pack gear
+              </button>
+            </div>
+          ))}
+        </div>
       )}
 
       <div style={{
@@ -932,6 +975,7 @@ function PhoneEvents({
   C, events, invoices, leads, onOpenEventDetail, onOpenNewEvent, setSection,
 }) {
   const [tab, setTab] = useState("Upcoming");
+  const [search, setSearch] = useState("");
   const todayStr = toISODate(new Date());
 
   const hasBalanceDue = (ev) => {
@@ -978,7 +1022,9 @@ function PhoneEvents({
     return { Upcoming: upcoming, Leads: leadsCombined, Past: past };
   }, [events, leads, todayStr]);
 
-  const rows = lists[tab] || [];
+  const rows = filterByQuery(lists[tab] || [], search, (row) => (
+    row.isLead ? [row.name, row.venue, row.type, row.status, row.date] : eventSearchFields(row)
+  ));
 
   const dateParts = (iso) => {
     if (!iso) return { mon: "TBD", day: "—" };
@@ -1046,6 +1092,14 @@ function PhoneEvents({
         })}
       </div>
 
+      <ListSearchField
+        id="phone-events-search"
+        label="Search events"
+        value={search}
+        onChange={setSearch}
+        placeholder="Event, client, venue, or lead"
+      />
+
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {rows.length === 0 ? (
           <div style={{
@@ -1054,12 +1108,12 @@ function PhoneEvents({
           }}
           >
             <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 6, color: C.text }}>
-              {tab === "Upcoming" ? "No upcoming events" : tab === "Leads" ? "No leads yet" : "No past events"}
+              {search ? "No matching events" : tab === "Upcoming" ? "No upcoming events" : tab === "Leads" ? "No leads yet" : "No past events"}
             </div>
             <div style={{ fontSize: 13, color: C.muted, marginBottom: 14 }}>
-              {tab === "Leads" ? "New inquiries will show up here." : "Add a gig to fill this list."}
+              {search ? "Try a different name, client, or venue." : tab === "Leads" ? "New inquiries will show up here." : "Add a gig to fill this list."}
             </div>
-            {tab !== "Past" && (
+            {!search && tab !== "Past" && (
               <button
                 type="button"
                 onClick={() => (tab === "Leads" ? setSection("leads") : (onOpenNewEvent ? onOpenNewEvent() : setSection("events")))}
@@ -1155,18 +1209,21 @@ function PhoneNotifications({
   meetings,
   questionnaireInstances,
   requests,
+  rentals,
+  partnerRequests,
   notifLog,
   onNotifLogChange,
   readMap,
   onReadMapChange,
   onOpenEventDetail,
+  onOpenRentalDetail,
   setSection,
 }) {
   const rawCards = useMemo(
     () => buildPhoneNotifications({
-      invoices, events, leads, contracts, meetings, questionnaireInstances, requests, notifLog,
+      invoices, events, leads, contracts, meetings, questionnaireInstances, requests, rentals, partnerRequests, notifLog,
     }),
-    [invoices, events, leads, contracts, meetings, questionnaireInstances, requests, notifLog]
+    [invoices, events, leads, contracts, meetings, questionnaireInstances, requests, rentals, partnerRequests, notifLog]
   );
 
   const cards = useMemo(() => attachLogTimestamps(rawCards, notifLog), [rawCards, notifLog]);
@@ -1196,7 +1253,12 @@ function PhoneNotifications({
 
   const openCard = (card) => {
     markRead(card.id);
+    if (card.rentalId != null && onOpenRentalDetail) {
+      onOpenRentalDetail(card.rentalId, card.rentalTab || "Messages");
+      return;
+    }
     if (card.eventId != null && onOpenEventDetail) {
+      if (card.eventTab) queueOpenEventPanel(card.eventId, { tab: card.eventTab });
       onOpenEventDetail(card.eventId);
       return;
     }
@@ -2042,6 +2104,7 @@ export function PhoneApp({
   timeFormat,
   questionnaireInstances,
   requests,
+  rentals,
   notifLog,
   onNotifLogChange,
   taskAlerts,
@@ -2067,15 +2130,30 @@ export function PhoneApp({
   const [clientsDrill, setClientsDrill] = useState(false);
   const [selectedClient, setSelectedClient] = useState(null);
   const [readMap, setReadMap] = useState(() => loadPhoneNotifRead());
+  const [partnerRequests, setPartnerRequests] = useState([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const rows = await listPartnerRequests();
+        if (!cancelled) setPartnerRequests(rows || []);
+      } catch {
+        if (!cancelled) setPartnerRequests([]);
+      }
+    };
+    load();
+    return () => { cancelled = true; };
+  }, []);
 
   const notifCards = useMemo(
     () => attachLogTimestamps(
       buildPhoneNotifications({
-        invoices, events, leads, contracts, meetings, questionnaireInstances, requests, notifLog,
+        invoices, events, leads, contracts, meetings, questionnaireInstances, requests, rentals, partnerRequests, notifLog,
       }),
       notifLog
     ),
-    [invoices, events, leads, contracts, meetings, questionnaireInstances, requests, notifLog]
+    [invoices, events, leads, contracts, meetings, questionnaireInstances, requests, rentals, partnerRequests, notifLog]
   );
   const unreadNotifCount = notifCards.filter((c) => !isNotifRead(c, readMap)).length;
 
@@ -2135,6 +2213,18 @@ export function PhoneApp({
     setTab("events");
     setEventDrill(true);
     onOpenEventDetail?.(id);
+  };
+
+  const openEventPackFromPhone = (id) => {
+    queueOpenGearPack(id, { isPhone: true, leg: "toEvent" });
+    openEventFromPhone(id);
+  };
+
+  const openRentalFromPhone = (rentalId, tabName = "Messages") => {
+    queueOpenRental(rentalId);
+    try { sessionStorage.setItem("cuepoint_openRentalTab", tabName); } catch { /* ignore */ }
+    setTab("more");
+    setSection("rentals");
   };
 
   const openNewEventFromPhone = () => {
@@ -2208,6 +2298,7 @@ export function PhoneApp({
             setSection={(s) => { setTab(tabFromSection(s)); setSection(s); }}
             onOpenCue={onOpenCue}
             onOpenEventDetail={openEventFromPhone}
+            onOpenEventPack={openEventPackFromPhone}
             onOpenNewEvent={openNewEventFromPhone}
             onOpenNewLead={onOpenNewLead}
           />
@@ -2233,11 +2324,14 @@ export function PhoneApp({
             meetings={meetings}
             questionnaireInstances={questionnaireInstances}
             requests={requests}
+            rentals={rentals}
+            partnerRequests={partnerRequests}
             notifLog={notifLog}
             onNotifLogChange={onNotifLogChange}
             readMap={readMap}
             onReadMapChange={setReadMap}
             onOpenEventDetail={openEventFromPhone}
+            onOpenRentalDetail={openRentalFromPhone}
             setSection={(s) => { setTab(tabFromSection(s)); setSection(s); }}
           />
         )}

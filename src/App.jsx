@@ -23,6 +23,17 @@ import {
 } from './timeFormat';
 import { invoiceLinksToEvent, invoicePaidAmount, invoiceTotalAmount, invoiceLineAmount, eventPaidTotals } from './eventMoney';
 import { unreadClientPortalCount } from './portalMessages';
+import { ListSearchField, FilterChipRow } from './components/ListSearchField';
+import { leadConvertDraft, buildConvertedEvent } from './leadConvert';
+import { assignGearIdsToEquipment, packageForEvent, packageGearIds, withPackageGear } from './packageGear';
+import {
+  eventSearchFields, filterByQuery, invoiceSearchFields, rentalMatchesStatusFilter, rentalSearchFields, equipmentSearchFields,
+} from './listSearch';
+import {
+  clearEventNextSteps, consumeOpenEquipment, consumeOpenRental, markEventNextSteps, peekEventNextSteps,
+  queueOpenEquipment, queueOpenEventPanel, queueOpenGearPack, queueOpenRental,
+} from './eventNav';
+import { listAllowlistedPartners, listPartnerRequests, notifyPartnerDesk, sendOwnerEventForApproval } from './partnerEventsApi';
 import { OwnerPortalMessages, PortalMessageInbox } from './components/OwnerPortalMessages';
 import { CUEPOINT_PRIVATE_OS, PUBLIC_SIGNUP_ENABLED } from './privateOs';
 import { isPartnerUser } from './partnerAccess';
@@ -1479,19 +1490,6 @@ const resolveContractEventId = (c, events) => {
   return match?.id ?? null;
 };
 
-/** Deep-link into Event Detail (Business/Planning panels, optional DJ-sign). */
-const queueOpenEventPanel = (eventId, opts = {}) => {
-  if (eventId == null || eventId === "") return;
-  try {
-    sessionStorage.setItem("cuepoint_openEventPanel", JSON.stringify({
-      eventId: String(eventId),
-      tab: opts.tab || null,
-      businessPanel: opts.businessPanel || null,
-      planningPanel: opts.planningPanel || null,
-      signContractId: opts.signContractId != null ? String(opts.signContractId) : null,
-    }));
-  } catch { /* ignore */ }
-};
 
 /** Build merge-field map for a contract from event + profile (same as NewContractModal). */
 const buildContractMergeFieldsFromEvent = (ev, profile, timeFormat) => {
@@ -4172,6 +4170,11 @@ const Dashboard = ({ setSection, onOpenCue, onOpenEventDetail, onOpenNewEvent, o
   const today = new Date();
   const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
   const openEvent = (ev) => onOpenEventDetail?.(ev?.id);
+  const openTodayPack = (ev) => {
+    if (!ev?.id) return;
+    queueOpenGearPack(ev.id, { isPhone: false, leg: "toEvent" });
+    onOpenEventDetail?.(ev.id);
+  };
   const taskCalendarReminders = showTasksOnCalendar
     ? buildTaskCalendarReminders(equipment, wardrobe, events, leads, contracts, invoices, dashboardTodos, todayStart, taskCompletions)
     : [];
@@ -4365,13 +4368,24 @@ const Dashboard = ({ setSection, onOpenCue, onOpenEventDetail, onOpenNewEvent, o
                   </div>
                 ))}
               </div>
-              <button
-                type="button"
-                onClick={() => openEvent(nextEvent)}
-                style={{ background: "#fff", color: C.accent, border: "none", borderRadius: BRAND_RADIUS.pill, padding: "10px 20px", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT }}
-              >
-                View details →
-              </button>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  onClick={() => openEvent(nextEvent)}
+                  style={{ background: "#fff", color: C.accent, border: "none", borderRadius: BRAND_RADIUS.pill, padding: "10px 20px", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT }}
+                >
+                  View details →
+                </button>
+                {daysUntilNext === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => openTodayPack(nextEvent)}
+                    style={{ background: "rgba(255,255,255,0.16)", color: "#fff", border: "1px solid rgba(255,255,255,0.55)", borderRadius: BRAND_RADIUS.pill, padding: "10px 20px", fontSize: 13, fontWeight: 800, cursor: "pointer", fontFamily: BRAND_FONT }}
+                  >
+                    Pack gear
+                  </button>
+                )}
+              </div>
             </div>
           ) : (
             <Card style={{ background: `linear-gradient(135deg, ${C.accent}0A, ${C.purple}06)`, borderColor: `${C.accent}25`, marginBottom: 20 }}>
@@ -4431,7 +4445,15 @@ const Dashboard = ({ setSection, onOpenCue, onOpenEventDetail, onOpenNewEvent, o
                             {ev.startTime ? ` · ${formatDisplayTime(ev.startTime, timeFormat)}` : ""}
                           </div>
                         </div>
-                        {(() => {
+                        {daysAway === 0 ? (
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); openTodayPack(ev); }}
+                            style={{ background: C.accent, color: "#fff", border: "none", borderRadius: 999, padding: "6px 10px", fontSize: 11, fontWeight: 800, cursor: "pointer", fontFamily: BRAND_FONT, flexShrink: 0 }}
+                          >
+                            Pack gear
+                          </button>
+                        ) : (() => {
                           const { pct } = getEventPlanningProgress(ev, { contracts, timelines, questionnaireInstances, equipment });
                           const progressColor = pct === 100 ? C.green : pct >= 50 ? C.accent : C.orange;
                           return (
@@ -4857,14 +4879,14 @@ const NewLeadModal = ({ onClose, onSave }) => {
   const { customEventTypes, leadSources: customLeadSources, businesses, activeBusinessId } = useApp();
   const typeList = (customEventTypes || DEFAULT_EVENT_TYPES).map(t => t.id || t);
   const sourceList = customLeadSources || DEFAULT_LEAD_SOURCES;
-  const [form, setForm] = useState({ name: "", email: "", phone: "", event: typeList[0] || "Wedding", date: "", budget: "", source: "Instagram", status: "Hot", stage: "New Inquiry", note: "", businessId: createBusinessIdForSelection(activeBusinessId) });
+  const [form, setForm] = useState({ name: "", email: "", phone: "", event: typeList[0] || "Wedding", date: "", budget: "", source: "Instagram", status: "Hot", stage: "New Inquiry", note: "", venue: "", startTime: "", endTime: "", selectedPackage: "", businessId: createBusinessIdForSelection(activeBusinessId) });
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
   const iStyle = { width: "100%", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: BRAND_RADIUS.field, padding: "10px 14px", color: C.text, fontSize: 14, fontFamily: BRAND_FONT, outline: "none", boxSizing: "border-box" };
   const lStyle = { fontSize: 12, color: C.muted, fontWeight: 600, marginBottom: 6, display: "block", textTransform: "uppercase", letterSpacing: "0.05em" };
   return (
     <Modal title="New Lead" subtitle="Add a potential client to your pipeline" onClose={onClose}> <BusinessSelect businesses={businesses} value={form.businessId} onChange={v => set("businessId", v)} /> <Input label="Name / Business" value={form.name} onChange={v => set("name", v)} placeholder="Emily Chang" /> <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 0 }}> <Input label="Email" value={form.email} onChange={v => set("email", v)} placeholder="emily@email.com" type="email" /> <Input label="Phone" value={form.phone} onChange={v => set("phone", v)} placeholder="(555) 000-0000" /> </div> <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}> <div> <label style={lStyle}>Event Type</label> <select value={form.event} onChange={e => set("event", e.target.value)} style={iStyle}>
             {typeList.map(t => <option key={t}>{t}</option>)}
-          </select> </div> <Input label="Event Date" value={form.date} onChange={v => set("date", v)} type="date" /> </div> <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}> <Input label="Budget ($)" value={form.budget} onChange={v => set("budget", v)} placeholder="2500" type="number" /> <div> <label style={lStyle}>Lead Source</label> <select value={form.source} onChange={e => set("source", e.target.value)} style={iStyle}>
+          </select> </div> <Input label="Event Date" value={form.date} onChange={v => set("date", v)} type="date" /> </div> <Input label="Venue (optional)" value={form.venue} onChange={v => set("venue", v)} placeholder="The Grand Ballroom" /> <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}> <Input label="Start time (optional)" value={form.startTime} onChange={v => set("startTime", v)} placeholder="17:00" /> <Input label="End time (optional)" value={form.endTime} onChange={v => set("endTime", v)} placeholder="22:00" /> </div> <Input label="Package (optional)" value={form.selectedPackage} onChange={v => set("selectedPackage", v)} placeholder="Gold Package" /> <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}> <Input label="Budget ($)" value={form.budget} onChange={v => set("budget", v)} placeholder="2500" type="number" /> <div> <label style={lStyle}>Lead Source</label> <select value={form.source} onChange={e => set("source", e.target.value)} style={iStyle}>
             {sourceList.map(s => <option key={s}>{s}</option>)}
           </select> </div> </div> <div style={{ marginBottom: 16 }}> <label style={lStyle}>Lead Temperature</label> <div style={{ display: "flex", gap: 10 }}>
           {[["Hot", C.red, ""], ["Warm", C.yellow, ""], ["Cold", C.muted, ""]].map(([val, color, icon]) => (
@@ -5417,8 +5439,9 @@ const FollowUpModal = ({ lead, onClose, onSave }) => {
   );
 };
 
-const ConvertLeadModal = ({ lead, onClose, onConvert }) => {
-  const { setEvents, clients, setClients, setContracts, setInvoices, invoices, contractTemplates, timeFormat } = useApp();
+const ConvertLeadModal = ({ lead, onClose, onConvert, onOpenEvent }) => {
+  const { setEvents, setEquipment, clients, setClients, setContracts, setInvoices, invoices, contractTemplates, timeFormat, pricingPackages } = useApp();
+  const packages = (pricingPackages && pricingPackages.length) ? pricingPackages : DEFAULT_PACKAGES_LIST;
   const profile = useRecordBranding(lead);
   const iStyle = { width: "100%", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 8, padding: "9px 12px", color: C.text, fontSize: 13, fontFamily: "inherit", outline: "none", boxSizing: "border-box" };
   const lStyle = { fontSize: 11, color: C.muted, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 5, display: "block" };
@@ -5430,19 +5453,7 @@ const ConvertLeadModal = ({ lead, onClose, onConvert }) => {
   const [create, setCreate] = useState({ event: true, invoice: true, contract: false });
 
   // Step 2 — event fields pre-filled from lead
-  const [ev, setEv] = useState({
-    name: `${lead.name} ${lead.event}`,
-    client: lead.name,
-    date: lead.date || "",
-    type: lead.event || "Other",
-    status: "Confirmed",
-    venue: "",
-    startTime: "",
-    endTime: "",
-    totalFee: String(lead.budget || ""),
-    depositAmount: "",
-    notes: lead.note || "",
-  });
+  const [ev, setEv] = useState(() => leadConvertDraft(lead, packages));
   const setEvF = (k, v) => setEv(e => ({ ...e, [k]: v }));
 
   // Step 3 — invoice line items
@@ -5462,8 +5473,6 @@ const ConvertLeadModal = ({ lead, onClose, onConvert }) => {
 
   const doConvert = () => {
     const newId = Date.now();
-    const firstName = lead.name.split(" ")[0];
-    const lastName = lead.name.split(" ").slice(1).join(" ");
 
     // Resolve or create a stable client ID before linking event / invoice / contract
     const existingClient = (clients || []).find(c =>
@@ -5473,25 +5482,20 @@ const ConvertLeadModal = ({ lead, onClose, onConvert }) => {
     const clientId = existingClient?.id ?? (newId + 1);
 
     // Always create event
-    const newEvent = {
-      id: newId,
-      name: ev.name,
-      businessId: lead.businessId || DJ_RAY_BUSINESS_ID,
-      client: ev.client,
+    const newEvent = buildConvertedEvent({
+      lead,
+      draft: {
+        ...ev,
+        totalFee: Number(ev.totalFee) || subtotal,
+        depositAmount: Number(ev.depositAmount) || depositAmt,
+      },
+      packages,
       clientId,
-      date: ev.date,
-      type: ev.type,
-      status: ev.status,
-      totalFee: Number(ev.totalFee) || subtotal,
-      depositAmount: Number(ev.depositAmount) || depositAmt,
-      venue: ev.venue,
-      startTime: ev.startTime,
-      endTime: ev.endTime,
-      notes: ev.notes,
-      music: {},
-      contacts: lead.email ? [{ first: firstName, last: lastName, email: lead.email, phone: lead.phone || "" }] : [],
-    };
+      eventId: newId,
+    });
     setEvents(prev => [newEvent, ...prev]);
+    setEquipment((prev) => assignGearIdsToEquipment(prev, newEvent.id, packageGearIds(packageForEvent(newEvent, packages))));
+    markEventNextSteps(newEvent.id);
 
     // Always upsert client (reuse resolved clientId)
     setClients(prev => {
@@ -5565,7 +5569,7 @@ const ConvertLeadModal = ({ lead, onClose, onConvert }) => {
         balance_due: balDue,
         payment_methods: "Venmo, Zelle, Check, or Cash",
         overtime_rate: "$150/hr",
-        package_name: "",
+        package_name: ev.package || "",
         package_details: "",
         addons_list: "",
         package_and_addons: "",
@@ -5601,7 +5605,7 @@ const ConvertLeadModal = ({ lead, onClose, onConvert }) => {
 
     setCreated({ event: newEvent, invoiceId: createdInvoiceId, contractId: createdContractId });
     setStep(4);
-    onConvert("done", lead);
+    onConvert("done", lead, newEvent);
   };
 
   // ── Step indicators ────────────────────────────────────
@@ -5731,9 +5735,29 @@ const ConvertLeadModal = ({ lead, onClose, onConvert }) => {
         <Input label="Deposit ($)" value={ev.depositAmount} onChange={v => setEvF("depositAmount", v)} type="number" placeholder="625" />
       </div>
       <Input label="Venue" value={ev.venue} onChange={v => setEvF("venue", v)} placeholder="The Grand Ballroom" />
+      <div style={{ marginBottom: 16 }}>
+        <label htmlFor="convert-lead-package" style={lStyle}>Package</label>
+        <select
+          id="convert-lead-package"
+          value={ev.packageId || ""}
+          onChange={e => {
+            const pkg = packages.find((row) => String(row.id) === String(e.target.value));
+            setEv((prev) => ({
+              ...prev,
+              packageId: pkg?.id ?? "",
+              package: pkg?.name || "",
+              totalFee: pkg?.price != null && !prev.totalFee ? String(pkg.price) : prev.totalFee,
+            }));
+          }}
+          style={iStyle}
+        >
+          <option value="">No package / keep custom</option>
+          {packages.map((pkg) => <option key={pkg.id} value={pkg.id}>{pkg.name}</option>)}
+        </select>
+      </div>
       <div style={{ marginBottom: 0 }}>
-        <label style={lStyle}>Status</label>
-        <select value={ev.status} onChange={e => setEvF("status", e.target.value)} style={iStyle}>
+        <label htmlFor="convert-lead-status" style={lStyle}>Status</label>
+        <select id="convert-lead-status" value={ev.status} onChange={e => setEvF("status", e.target.value)} style={iStyle}>
           {["Confirmed","Pending","Lead"].map(s => <option key={s}>{s}</option>)}
         </select>
       </div>
@@ -5837,9 +5861,12 @@ const ConvertLeadModal = ({ lead, onClose, onConvert }) => {
             </div>
           )}
         </div>
-        <div style={{ fontSize: 12, color: C.muted }}>The lead has been removed from your pipeline.</div>
+        <div style={{ fontSize: 12, color: C.muted }}>The lead is marked booked. Open the event to assign gear, send the contract, or share the portal.</div>
       </div>
-      <Btn onClick={onClose} style={{ width: "100%", justifyContent: "center" }}>Done</Btn>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <Btn onClick={() => { onOpenEvent?.(created.event); onClose(); }} style={{ width: "100%", justifyContent: "center" }}>Open event</Btn>
+        <Btn variant="ghost" onClick={onClose} style={{ width: "100%", justifyContent: "center" }}>Done</Btn>
+      </div>
     </Modal>
   );
 
@@ -7306,6 +7333,7 @@ const Financials = ({ initialTab }) => {
   const [pdfInvoice, setPdfInvoice] = useState(null);
   const [toast, setToast] = useState(null);
   const [filterYear, setFilterYear] = useState(new Date().getFullYear());
+  const [invoiceSearch, setInvoiceSearch] = useState("");
   const { invoices, setInvoices, expenses, setExpenses, mileage, setMileage, payroll, setPayroll, events, setEvents, staff, debriefs } = useScopedApp();
   const { profile } = useProfile();
 
@@ -7337,6 +7365,7 @@ const Financials = ({ initialTab }) => {
     const y = new Date(i.issued||"").getFullYear() || new Date(i.eventDate||"").getFullYear();
     return y === filterYear || !filterYear;
   });
+  const visibleInvoices = filterByQuery(yearInvoices, invoiceSearch, invoiceSearchFields);
 
   // Revenue = event totalFee (booked amount); collected = invoice payments (source of truth)
   const yearEvents2 = (events || []).filter(e => {
@@ -7641,6 +7670,13 @@ const Financials = ({ initialTab }) => {
       {/* ── INVOICES TAB ─────────────────────────────────────── */}
       {tab === "Invoices" && (
         <div>
+          <ListSearchField
+            id="financials-invoice-search"
+            label="Search invoices"
+            value={invoiceSearch}
+            onChange={setInvoiceSearch}
+            placeholder="Client, event or rental, invoice number, or status"
+          />
           <Card style={{ padding: 0, overflow: "hidden", marginBottom: 20 }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
               <thead>
@@ -7651,14 +7687,14 @@ const Financials = ({ initialTab }) => {
                 </tr>
               </thead>
               <tbody>
-                {yearInvoices.length === 0 && (
+                {visibleInvoices.length === 0 && (
                   <tr><td colSpan={10} style={{ padding: "56px 20px", textAlign: "center" }}>
-  <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 8, color: C.text }}>No invoices for {filterYear}</div>
-  <div style={{ fontSize: 13, color: C.muted, marginBottom: 20 }}>Create invoices from the button above or link them to an event in the Events section.</div>
-  <Btn onClick={() => setShowNewInvoice(true)}>+ Create First Invoice</Btn>
+  <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 8, color: C.text }}>{invoiceSearch ? "No matching invoices" : `No invoices for ${filterYear}`}</div>
+  <div style={{ fontSize: 13, color: C.muted, marginBottom: 20 }}>{invoiceSearch ? "Try a client, event, invoice number, or status." : "Create invoices from the button above or link them to an event in the Events section."}</div>
+  {!invoiceSearch && <Btn onClick={() => setShowNewInvoice(true)}>+ Create First Invoice</Btn>}
 </td></tr>
                 )}
-                {yearInvoices.map(inv => {
+                {visibleInvoices.map(inv => {
                   const amt = invAmount(inv);
                   const dep = inv.depositAmount || 0;
                   const totalPaid = invoicePaidAmount(inv);
@@ -12308,7 +12344,16 @@ const ProposalModal = ({ lead, onClose, onSave }) => {
 };
 
 
-const Leads = ({ initialOpenNewLead, onNewLeadOpened }) => {
+const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
+  const { setActiveBusinessId, activeBusinessId } = useApp();
+  const openConvertedEvent = (created) => {
+    if (!created?.id) return;
+    if (created.businessId && activeBusinessId && activeBusinessId !== "all" && String(activeBusinessId) !== String(created.businessId)) {
+      setActiveBusinessId(created.businessId);
+    }
+    markEventNextSteps(created.id);
+    onOpenEventDetail?.(created.id);
+  };
   const [showNew, setShowNew] = useState(false);
   const [selectedLead, setSelectedLead] = useState(null);
   const [followUpLead, setFollowUpLead] = useState(null);
@@ -12387,7 +12432,7 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened }) => {
     return (
       <div>
         {followUpLead && <FollowUpModal lead={followUpLead} onClose={() => setFollowUpLead(null)} onSave={handleFollowUpSave} />}
-        {convertLead && <ConvertLeadModal lead={convertLead} onClose={() => setConvertLead(null)} onConvert={() => { setLeads(prev => prev.map(l => l.id === convertLead.id ? { ...l, stage: "Booked", status: "Booked", convertedAt: new Date().toISOString().slice(0,10) } : l)); setToast("Converted to booking!"); setConvertLead(null); setSelectedLead(null); }} />}
+        {convertLead && <ConvertLeadModal lead={convertLead} onClose={() => setConvertLead(null)} onConvert={() => { setLeads(prev => prev.map(l => l.id === convertLead.id ? { ...l, stage: "Booked", status: "Booked", convertedAt: new Date().toISOString().slice(0,10) } : l)); setToast("Converted to booking!"); }} onOpenEvent={(created) => { setConvertLead(null); setSelectedLead(null); openConvertedEvent(created); }} />}
         {lostLead && <LostReasonModal lead={lostLead} onClose={() => setLostLead(null)} onLost={(reason) => { updateLead(lostLead.id, { stage: "Lost", lostReason: reason, lostAt: new Date().toISOString().slice(0,10) }); setToast("Marked as lost."); setLostLead(null); }} />}
         {toast && <Toast message={toast} onClose={() => setToast(null)} />}
 
@@ -12587,7 +12632,7 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened }) => {
     <div>
       {showNew && <NewLeadModal onClose={() => setShowNew(false)} onSave={l => { setLeads(prev => [l, ...prev]); setToast("Lead added!"); setShowNew(false); }} />}
       {followUpLead && <FollowUpModal lead={followUpLead} onClose={() => setFollowUpLead(null)} onSave={handleFollowUpSave} />}
-      {convertLead && <ConvertLeadModal lead={convertLead} onClose={() => setConvertLead(null)} onConvert={() => { setLeads(prev => prev.map(l => l.id === convertLead.id ? { ...l, stage: "Booked", status: "Booked", convertedAt: new Date().toISOString().slice(0,10) } : l)); setToast("Converted!"); setConvertLead(null); }} />}
+      {convertLead && <ConvertLeadModal lead={convertLead} onClose={() => setConvertLead(null)} onConvert={() => { setLeads(prev => prev.map(l => l.id === convertLead.id ? { ...l, stage: "Booked", status: "Booked", convertedAt: new Date().toISOString().slice(0,10) } : l)); setToast("Converted!"); }} onOpenEvent={(created) => { setConvertLead(null); openConvertedEvent(created); }} />}
       {lostLead && <LostReasonModal lead={lostLead} onClose={() => setLostLead(null)} onLost={(reason) => { updateLead(lostLead.id, { stage: "Lost", lostReason: reason, lostAt: new Date().toISOString().slice(0,10) }); setToast("Marked as lost."); setLostLead(null); }} />}
       {proposalLead && <ProposalModal lead={proposalLead} onClose={() => setProposalLead(null)} onSave={(proposal) => { updateLead(proposalLead.id || proposalLead.name, { stage: "Quoted", lastProposal: proposal, last: proposal.sentAt }); setToast("Proposal sent!"); setProposalLead(null); }} />}
       {cueEmailLead && (
@@ -13759,21 +13804,23 @@ const Preferences = () => {
 
 // --- GLOBAL SEARCH ----------------------------------------
 const GlobalSearch = ({ setSection, onClose, onOpenEventDetail }) => {
-  const { events, clients, contracts, invoices, leads } = useApp();
+  const { events, clients, contracts, invoices, leads, rentals, equipment } = useApp();
   const [q, setQ] = useState("");
   const inputRef = useRef(null);
   useEffect(() => { inputRef.current?.focus(); }, []);
 
   const results = q.trim().length < 2 ? [] : [
     ...(clients || []).filter(c => c.name?.toLowerCase().includes(q.toLowerCase())).map(c => ({ type: "Client", label: c.name, sub: c.email, section: "clients" })),
-    ...(events || []).filter(e => e.name?.toLowerCase().includes(q.toLowerCase()) || e.client?.toLowerCase().includes(q.toLowerCase())).map(e => ({ type: "Event", label: e.name, sub: e.client + (e.date ? " · " + e.date : ""), section: "events", eventId: e.id })),
+    ...filterByQuery(events, q, eventSearchFields).map(e => ({ type: "Event", label: e.name, sub: e.client + (e.date ? " · " + e.date : ""), section: "events", eventId: e.id })),
+    ...filterByQuery(rentals, q, rentalSearchFields).map(r => ({ type: "Rental", label: r.eventName || r.name || "Rental", sub: [r.client, r.status].filter(Boolean).join(" · "), section: "rentals", rentalId: r.id })),
+    ...filterByQuery(equipment, q, equipmentSearchFields).map(item => ({ type: "Equipment", label: item.name, sub: [item.category, item.serial].filter(Boolean).join(" · "), section: "equipment", equipmentId: item.id })),
     ...(leads || []).filter(l => l.name?.toLowerCase().includes(q.toLowerCase())).map(l => ({ type: "Lead", label: l.name, sub: l.event, section: "leads" })),
     ...(contracts || []).filter(c => c.name?.toLowerCase().includes(q.toLowerCase()) || c.client?.toLowerCase().includes(q.toLowerCase())).map(c => {
       const eventId = resolveContractEventId(c, events);
       return { type: "Contract", label: c.name, sub: c.client + " · " + c.status, section: "events", eventId, businessPanel: "contract" };
     }),
-    ...(invoices || []).filter(i => i.client?.toLowerCase().includes(q.toLowerCase()) || i.id?.toLowerCase().includes(q.toLowerCase())).map(i => ({ type: "Invoice", label: i.id + " - " + i.client, sub: "$" + i.amount + " · " + i.status, section: "financials" })),
-  ].slice(0, 8);
+    ...filterByQuery(invoices, q, invoiceSearchFields).map(i => ({ type: "Invoice", label: i.id + " - " + i.client, sub: "$" + i.amount + " · " + i.status, section: "financials" })),
+  ].slice(0, 10);
 
   const openResult = (r) => {
     if (r.eventId != null) {
@@ -13782,6 +13829,12 @@ const GlobalSearch = ({ setSection, onClose, onOpenEventDetail }) => {
         businessPanel: r.businessPanel || null,
       });
       onOpenEventDetail?.(r.eventId);
+    } else if (r.rentalId != null) {
+      queueOpenRental(r.rentalId);
+      setSection("rentals");
+    } else if (r.equipmentId != null) {
+      queueOpenEquipment(r.equipmentId);
+      setSection("equipment");
     } else {
       setSection(r.section);
     }
@@ -13792,7 +13845,8 @@ const GlobalSearch = ({ setSection, onClose, onOpenEventDetail }) => {
     <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)", zIndex: 900, display: "flex", alignItems: "flex-start", justifyContent: "center", paddingTop: 80 }}
       onClick={onClose}> <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 16, width: 560, maxWidth: "90vw", overflow: "hidden", boxShadow: `0 20px 60px rgba(0,0,0,0.4)` }}
         onClick={e => e.stopPropagation()}> <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 18px", borderBottom: `1px solid ${C.border}` }}>  <input ref={inputRef} value={q} onChange={e => setQ(e.target.value)}
-            placeholder="Search clients, events, contracts, invoices..."
+            placeholder="Search clients, events, rentals, equipment, invoices..."
+            aria-label="Search clients, events, rentals, equipment, and invoices"
             style={{ flex: 1, background: "none", border: "none", outline: "none", fontSize: 15, color: C.text, fontFamily: BRAND_FONT }} /> <span style={{ fontSize: 11, color: C.muted, background: C.surfaceAlt, padding: "3px 7px", borderRadius: 5 }}>ESC</span> </div>
         {q.length >= 2 && results.length === 0 && (
           <div style={{ padding: "32px 18px", textAlign: "center", color: C.muted, fontSize: 13 }}>No results for "{q}"</div>
@@ -13809,7 +13863,7 @@ const GlobalSearch = ({ setSection, onClose, onOpenEventDetail }) => {
         )}
         {q.length < 2 && (
           <div style={{ padding: "16px 18px" }}> <div style={{ fontSize: 12, color: C.muted, marginBottom: 12 }}>Quick jump</div> <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-              {[["clients"," Clients"],["events"," Events"],["leads"," Leads"],["templates"," Templates"],["financials"," Invoices"],["analytics"," Analytics"]].map(([s, label]) => (
+              {[["clients"," Clients"],["events"," Events"],["rentals"," Rentals"],["equipment"," Equipment"],["leads"," Leads"],["templates"," Templates"],["financials"," Invoices"],["analytics"," Analytics"]].map(([s, label]) => (
                 <div key={s} onClick={() => { setSection(s); onClose(); }}
                   style={{ padding: "6px 12px", borderRadius: 8, background: C.surfaceAlt, border: `1px solid ${C.border}`, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>
                   {label}
@@ -15509,6 +15563,11 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
   const [peoplePanel, setPeoplePanel] = useState(null); // null | "clients" | "vendors" | "staff"
   const [logisticsPanel, setLogisticsPanel] = useState(null); // null | "gear" | "wardrobe"
   const [packLeg, setPackLeg] = useState(null);
+  const [nextStepsOpen, setNextStepsOpen] = useState(() => peekEventNextSteps(ev?.id) || (!((ev?.gearIds || []).length) && (!ev?.contract || ev.contract === "Not Sent")));
+  const [showSendPartner, setShowSendPartner] = useState(false);
+  const [partnerComment, setPartnerComment] = useState("");
+  const [partnerBusy, setPartnerBusy] = useState(false);
+  const [partnerNote, setPartnerNote] = useState("");
   const [signingContractId, setSigningContractId] = useState(null);
   const [signatureName, setSignatureName] = useState("");
   const [signatureDrawn, setSignatureDrawn] = useState(false);
@@ -15558,9 +15617,9 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
 
     try {
       const raw = sessionStorage.getItem("cuepoint_openEventPanel");
-      if (!raw) return;
+      if (raw) {
       const data = JSON.parse(raw);
-      if (String(data.eventId) !== String(ev.id)) return;
+      if (String(data.eventId) === String(ev.id)) {
       sessionStorage.removeItem("cuepoint_openEventPanel");
       if (data.tab) setTab(data.tab);
       if (data.businessPanel) setBusinessPanel(data.businessPanel);
@@ -15573,8 +15632,6 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
           setDetailToast(`${packedName} loaded`);
           setTimeout(() => setDetailToast(null), 2200);
         }
-        const listen = readPackListen();
-        if (listen && String(listen.eventId) === String(ev.id) && listen.leg) setPackLeg(listen.leg);
       } catch { /* ignore */ }
       if (data.signContractId) {
         setSigningContractId(data.signContractId);
@@ -15585,6 +15642,12 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
           setSignatureDrawn(!!c.djSigned);
         }
       }
+      }
+      }
+    } catch { /* ignore */ }
+    try {
+      const listen = readPackListen();
+      if (listen && String(listen.eventId) === String(ev.id) && listen.leg) setPackLeg(listen.leg);
     } catch { /* ignore */ }
   }, [ev.id]);
   const [saved, setSaved] = useState(false);
@@ -16285,11 +16348,21 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                       background: "none", border: "none", color: C.text, fontWeight: 700, fontSize: 13,
                       cursor: "pointer", fontFamily: "inherit",
                     }}>Edit Event</button>
-                    <button type="button" onClick={() => { setPhoneMenuOpen(false); setSection?.("quicktexts"); }} style={{
+                    <button type="button" onClick={() => { setPhoneMenuOpen(false); switchTab("Messages"); }} style={{
                       display: "block", width: "100%", textAlign: "left", padding: "12px 14px",
                       background: "none", border: "none", color: C.text, fontWeight: 700, fontSize: 13,
                       cursor: "pointer", fontFamily: "inherit", borderTop: `1px solid ${C.border}`,
                     }}>Message</button>
+                    <button type="button" onClick={() => { setPhoneMenuOpen(false); setSection?.("quicktexts"); }} style={{
+                      display: "block", width: "100%", textAlign: "left", padding: "12px 14px",
+                      background: "none", border: "none", color: C.text, fontWeight: 700, fontSize: 13,
+                      cursor: "pointer", fontFamily: "inherit", borderTop: `1px solid ${C.border}`,
+                    }}>Quick Texts</button>
+                    <button type="button" onClick={() => { setPhoneMenuOpen(false); setShowSendPartner(true); }} style={{
+                      display: "block", width: "100%", textAlign: "left", padding: "12px 14px",
+                      background: "none", border: "none", color: C.text, fontWeight: 700, fontSize: 13,
+                      cursor: "pointer", fontFamily: "inherit", borderTop: `1px solid ${C.border}`,
+                    }}>Send to partner</button>
                   </div>
                 )}
               </div>
@@ -16334,7 +16407,9 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
             </div>
             <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
               {saved && <span style={{ fontSize: 12, color: C.green, fontWeight: 700 }}>Saved</span>}
-              <Btn size="sm" variant="ghost" onClick={() => setSection && setSection("quicktexts")}>Message</Btn>
+              <Btn size="sm" variant="ghost" onClick={() => switchTab("Messages")}>Message</Btn>
+              <Btn size="sm" variant="ghost" onClick={() => setSection && setSection("quicktexts")}>Quick Texts</Btn>
+              <Btn size="sm" variant="ghost" onClick={() => setShowSendPartner(true)}>Send to partner</Btn>
               <Btn size="sm" onClick={() => onEdit(ev)}>Edit Event</Btn>
             </div>
           </div>
@@ -16407,6 +16482,65 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
         {/* ── TAB CONTENT ── */}
         <div ref={contentRef} style={{ flex: 1, padding: isPhone ? "16px 14px 32px" : "24px 28px", overflowY: "auto", WebkitOverflowScrolling: "touch" }}>
 
+          {nextStepsOpen && tab === "Overview" && (
+            <div role="region" aria-label="Next steps for this event" style={{
+              maxWidth: isPhone ? 560 : 920, margin: "0 auto 16px", width: "100%",
+              background: C.surface, border: `1px solid ${C.border}`, borderRadius: 14, padding: "12px 14px",
+            }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", marginBottom: 10 }}>
+                <div style={{ fontWeight: 800, fontSize: 13, color: C.text }}>Next steps</div>
+                <button type="button" onClick={() => { setNextStepsOpen(false); clearEventNextSteps(ev.id); }} aria-label="Dismiss next steps" style={{
+                  background: "none", border: "none", color: C.muted, fontWeight: 800, cursor: "pointer", fontFamily: "inherit", fontSize: 16, lineHeight: 1,
+                }}>×</button>
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                <Btn size="sm" variant="ghost" onClick={() => { if (isPhone) switchTab("Pack"); else { setTab("Logistics"); setLogisticsPanel("gear"); } }}>Assign gear</Btn>
+                <Btn size="sm" variant="ghost" onClick={() => { setTab("Business"); setBusinessPanel("contract"); }}>Send contract</Btn>
+                <Btn size="sm" variant="ghost" onClick={() => { setTab("Business"); setBusinessPanel("invoices"); }}>Send invoice</Btn>
+                <Btn size="sm" variant="ghost" onClick={copyOverviewPortalLink}>Copy portal link</Btn>
+              </div>
+            </div>
+          )}
+
+          {showSendPartner && (
+            <Modal title="Send to partner" subtitle={ev.name || "Event"} onClose={() => !partnerBusy && setShowSendPartner(false)} width={460}>
+              <label htmlFor="event-partner-comment" style={{ display: "block", fontSize: 11, fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: C.muted, marginBottom: 6 }}>Note for the partner (optional)</label>
+              <textarea
+                id="event-partner-comment"
+                value={partnerComment}
+                onChange={(e) => setPartnerComment(e.target.value)}
+                rows={3}
+                style={{ width: "100%", boxSizing: "border-box", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 10, padding: "10px 12px", color: C.text, fontFamily: "inherit", fontSize: 14, marginBottom: 12 }}
+              />
+              {partnerNote ? <div style={{ fontSize: 13, fontWeight: 700, color: partnerNote.startsWith("Could") ? C.red : C.green, marginBottom: 12 }}>{partnerNote}</div> : null}
+              <div style={{ display: "flex", gap: 8 }}>
+                <Btn variant="ghost" onClick={() => setShowSendPartner(false)} disabled={partnerBusy} style={{ flex: 1, justifyContent: "center" }}>Cancel</Btn>
+                <Btn disabled={partnerBusy} onClick={async () => {
+                  setPartnerBusy(true);
+                  setPartnerNote("");
+                  try {
+                    const sent = await sendOwnerEventForApproval(ev, partnerComment);
+                    const partners = await listAllowlistedPartners().catch(() => []);
+                    const toPartnerEmail = sent?.partner_email || partners[0]?.email || "";
+                    if (toPartnerEmail) {
+                      await notifyPartnerDesk({
+                        toPartnerEmail,
+                        subject: `[CuePoint] Please approve — ${sent.event_name}`,
+                        html: `<p>An event is waiting on your approval: <strong>${sent.event_name}</strong>.</p>`,
+                      });
+                    }
+                    setPartnerNote("Sent to the partner for approval.");
+                    setPartnerComment("");
+                  } catch (err) {
+                    setPartnerNote(err.message || "Could not send that event.");
+                  } finally {
+                    setPartnerBusy(false);
+                  }
+                }} style={{ flex: 2, justifyContent: "center" }}>{partnerBusy ? "Sending…" : "Send for approval"}</Btn>
+              </div>
+            </Modal>
+          )}
+
           {/* ─ OVERVIEW ─ */}
           {tab === "Pack" && (
             <div style={{ maxWidth: 560, margin: "0 auto", width: "100%" }}>
@@ -16465,7 +16599,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                   </div>
                 </div>
                 <div style={{ display: "flex", gap: 8 }}>
-                  <button type="button" onClick={() => setSection?.("quicktexts")} style={{
+                  <button type="button" onClick={() => switchTab("Messages")} style={{
                     flex: 1, padding: "10px 8px", borderRadius: 10, border: "none", cursor: "pointer",
                     background: C.accentSoft, color: C.accent, fontWeight: 700, fontSize: 13, fontFamily: "inherit",
                   }}>Message</button>
@@ -16836,7 +16970,8 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                       {primaryContact?.relationship && <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{primaryContact.relationship}</div>}
                     </div>
                   </div>
-                  <Btn size="sm" variant="ghost" style={{ width: "100%", justifyContent: "center", marginBottom: 10 }} onClick={() => setSection && setSection("quicktexts")}>Message</Btn>
+                  <Btn size="sm" variant="ghost" style={{ width: "100%", justifyContent: "center", marginBottom: 10 }} onClick={() => switchTab("Messages")}>Message</Btn>
+                  <Btn size="sm" variant="ghost" style={{ width: "100%", justifyContent: "center", marginBottom: 10 }} onClick={() => setSection && setSection("quicktexts")}>Quick Texts</Btn>
                   <div style={{ display: "flex", gap: 10, marginBottom: 14 }}>
                     {primaryContact?.phone && <a href={`tel:${primaryContact.phone}`} style={{ flex: 1, textAlign: "center", fontSize: 12, color: C.muted, textDecoration: "none", padding: "8px", border: `1px solid ${C.border}`, borderRadius: 8 }}>Call</a>}
                     {primaryContact?.email && <a href={`mailto:${primaryContact.email}`} style={{ flex: 1, textAlign: "center", fontSize: 12, color: C.muted, textDecoration: "none", padding: "8px", border: `1px solid ${C.border}`, borderRadius: 8 }}>Email</a>}
@@ -19180,7 +19315,7 @@ const Events = ({ setSection, onOpenCue, onCueEventContext, initialDetailEventId
   const [statusFilter, setStatusFilter] = useState("All");
   const [typeFilter, setTypeFilter] = useState("All");
 
-  const { events, allEvents, setEvents, clients, setClients, venues, setVenues, setQuestionnaireAnswers, setTimelines, setContracts, setInvoices, invoices, setRequests, setQuestionnaireInstances, setEquipment, setWardrobe, equipment, allEquipment, pricingPackages, timeFormat, portalTokens, setPortalTokens } = useScopedApp();
+  const { events, allEvents, setEvents, clients, setClients, venues, setVenues, setQuestionnaireAnswers, setTimelines, setContracts, setInvoices, invoices, setRequests, setQuestionnaireInstances, setEquipment, setWardrobe, equipment, allEquipment, pricingPackages, timeFormat, portalTokens, setPortalTokens, activeBusinessId, setActiveBusinessId } = useScopedApp();
   const detailEvent = detailEventId != null ? (events||[]).find(e => String(e.id) === String(detailEventId)) || null : null;
 
   const notifyPhoneIdle = () => {
@@ -19321,6 +19456,16 @@ const Events = ({ setSection, onOpenCue, onCueEventContext, initialDetailEventId
       });
     }
     setToast(ev.recurringRule !== "none" && ev.recurringCount >= 2 ? `${ev.recurringCount} recurring events created!` : "Event added!");
+    return stamped[0]?.id ?? null;
+  };
+
+  const openCreatedEvent = (createdId, businessId) => {
+    if (createdId == null) return;
+    if (businessId && activeBusinessId && activeBusinessId !== "all" && String(activeBusinessId) !== String(businessId)) {
+      setActiveBusinessId(businessId);
+    }
+    markEventNextSteps(createdId);
+    setDetailEventId(createdId);
   };
 
   const handleUpdateEvent = async (updated) => {
@@ -19367,7 +19512,7 @@ const Events = ({ setSection, onOpenCue, onCueEventContext, initialDetailEventId
       <>
         {showModal && <NewEventModal
           onClose={() => { setShowModal(false); notifyPhoneIdle(); }}
-          onSave={(ev) => { handleSaveEvent(ev); setShowModal(false); notifyPhoneIdle(); }}
+          onSave={(ev) => { const createdId = handleSaveEvent(ev); setShowModal(false); openCreatedEvent(createdId, ev.businessId); }}
           onDraftWithCue={() => onOpenCue?.()}
         />}
         {editEvent && <NewEventModal initialData={editEvent} onClose={() => { setEditEvent(null); notifyPhoneIdle(); }} onSave={handleUpdateEvent} onDraftWithCue={() => onOpenCue?.()} />}
@@ -19396,7 +19541,7 @@ const Events = ({ setSection, onOpenCue, onCueEventContext, initialDetailEventId
     <div>
       {showModal && <NewEventModal
         onClose={()=>setShowModal(false)}
-        onSave={handleSaveEvent}
+        onSave={(ev) => { const createdId = handleSaveEvent(ev); setShowModal(false); openCreatedEvent(createdId, ev.businessId); }}
         onDraftWithCue={() => onOpenCue?.()}
       />}
       {editEvent && !detailEvent && <NewEventModal initialData={editEvent} onClose={()=>setEditEvent(null)} onSave={handleUpdateEvent} onDraftWithCue={() => onOpenCue?.()} />}
@@ -20771,39 +20916,6 @@ const applyEquipmentAssignments = (updatedItem, setEquipment, setEvents) => {
   }));
 };
 
-const packageGearIds = (pkg) => (pkg?.equipmentIds || []).map((id) => String(id)).filter(Boolean);
-
-const packageForEvent = (ev, packages) => {
-  const list = packages || [];
-  if (ev?.packageId != null && ev.packageId !== "") {
-    const byId = list.find((row) => String(row.id) === String(ev.packageId));
-    if (byId) return byId;
-  }
-  if (ev?.package) return list.find((row) => row.name === ev.package) || null;
-  return null;
-};
-
-const withPackageGear = (ev, packages) => {
-  const ids = packageGearIds(packageForEvent(ev, packages));
-  if (!ids.length) return ev;
-  const gearIds = [...(ev.gearIds || [])];
-  ids.forEach((id) => { if (!gearIds.some((row) => String(row) === id)) gearIds.push(id); });
-  return { ...ev, gearIds };
-};
-
-const assignGearIdsToEquipment = (equipment, eventId, gearIds) => {
-  const ids = new Set((gearIds || []).map((id) => String(id)));
-  return (equipment || []).map((item) => {
-    if (!ids.has(String(item.id))) return item;
-    const assigned = item.assignedEventIds || [];
-    if (assigned.some((id) => String(id) === String(eventId))) return item;
-    return {
-      ...item,
-      assignedEventIds: [...assigned, eventId],
-      eventDetails: { ...(item.eventDetails || {}), [eventId]: { ...(item.eventDetails?.[eventId] || {}), qty: 1 } },
-    };
-  });
-};
 
 const syncGearToEvent = (equipmentId, eventId, assign, setEquipment, setEvents) => {
   setEvents(prev => prev.map(ev => {
@@ -23069,6 +23181,15 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
   } = useApp();
   const { profile } = useProfile();
   const [tab, setTab] = useState("Overview");
+  React.useEffect(() => {
+    try {
+      const queued = sessionStorage.getItem("cuepoint_openRentalTab");
+      if (queued) {
+        sessionStorage.removeItem("cuepoint_openRentalTab");
+        setTab(queued);
+      }
+    } catch { /* ignore */ }
+  }, [rental?.id]);
   const [packLeg, setPackLeg] = useState(null);
   const [businessPanel, setBusinessPanel] = useState(null); // null | "contract" | "invoices" | "financial"
   const [rentalQLinkCopied, setRentalQLinkCopied] = useState(false);
@@ -23849,6 +23970,8 @@ const EquipmentRentals = ({ embedded = false, setSection }) => {
   const [showNew, setShowNew] = useState(false);
   const [editRental, setEditRental] = useState(null);
   const [detailRentalId, setDetailRentalId] = useState(null);
+  const [rentalSearch, setRentalSearch] = useState("");
+  const [rentalStatusFilter, setRentalStatusFilter] = useState("All");
   const [deleteRental, setDeleteRental] = useState(null);
   const [toast, setToast] = useState(null);
   const invoiceList = (invoiceTemplates != null && invoiceTemplates.length > 0) ? invoiceTemplates : DEFAULT_INVOICE_TEMPLATES;
@@ -23919,6 +24042,13 @@ const EquipmentRentals = ({ embedded = false, setSection }) => {
     }
   };
   const detailRental = detailRentalId == null ? null : (rentals || []).find((r) => String(r.id) === String(detailRentalId)) || null;
+  React.useEffect(() => {
+    const queued = consumeOpenRental();
+    if (queued) setDetailRentalId(queued);
+  }, []);
+  const rentalToday = todayYmd();
+  const visibleRentals = filterByQuery(rentals, rentalSearch, rentalSearchFields)
+    .filter((rental) => rentalMatchesStatusFilter(rental, rentalStatusFilter, rentalToday));
   const upsertRentalVenue = (rental) => {
     if (!rental?.venueFull?.name) return;
     const vf = rental.venueFull;
@@ -24102,6 +24232,23 @@ const EquipmentRentals = ({ embedded = false, setSection }) => {
         {embedded && <p style={{ color: C.muted, fontSize: 13, margin: 0, flex: 1 }}>Gear rentals with renter, venue, contacts, invoices, and contracts.</p>}
         <Btn size="sm" onClick={() => setShowNew(true)}>+ New Rental</Btn>
       </div>
+      {(rentals || []).length > 0 && (
+        <>
+          <ListSearchField
+            id="rentals-list-search"
+            label="Search rentals"
+            value={rentalSearch}
+            onChange={setRentalSearch}
+            placeholder="Event, renter, venue, or status"
+          />
+          <FilterChipRow
+            ariaLabel="Rental status filter"
+            options={["All", "Upcoming", "Out", "Returned"]}
+            value={rentalStatusFilter}
+            onChange={setRentalStatusFilter}
+          />
+        </>
+      )}
       {(rentals || []).length === 0 ? (
         <Card style={{ textAlign: "center", padding: 48 }}>
           <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 8 }}>No rentals yet</div>
@@ -24119,7 +24266,10 @@ const EquipmentRentals = ({ embedded = false, setSection }) => {
               </tr>
             </thead>
             <tbody>
-              {(rentals || []).map((rental, idx) => {
+              {visibleRentals.length === 0 && (
+                <tr><td colSpan={8} style={{ padding: "36px 16px", textAlign: "center", color: C.muted }}>No rentals match that search or filter.</td></tr>
+              )}
+              {visibleRentals.map((rental, idx) => {
                 const { total } = moneyFor(rental);
                 const dates = [rental.startDate, rental.endDate].filter(Boolean).join(" → ") || "—";
                 const venueLabel = rental.venueFull?.name || rental.venue || "—";
@@ -24178,6 +24328,7 @@ const Equipment = () => {
   const [repairItem, setRepairItem] = useState(null);
   const [editItem, setEditItem] = useState(null);
   const [viewItemId, setViewItemId] = useState(null);
+  const [equipmentSearch, setEquipmentSearch] = useState("");
   const [activeTab, setActiveTab] = useState("All Gear");
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [selectedBusiness, setSelectedBusiness] = useState(null);
@@ -24195,6 +24346,10 @@ const Equipment = () => {
     return gearTagLabel(item, businesses) === selectedBusiness || businessTag(item) === selectedBusiness;
   });
   const viewedItem = viewItemId == null ? null : (equipment || []).find((item) => String(item.id) === String(viewItemId)) || null;
+  React.useEffect(() => {
+    const queued = consumeOpenEquipment();
+    if (queued) setViewItemId(queued);
+  }, []);
   const openGear = (item) => setViewItemId(item.id);
   const gearNameButton = (item) => (
     <button
@@ -24221,8 +24376,9 @@ const Equipment = () => {
   const batteryItems = groupEquipmentByCategory(visibleEquipment.filter(e => e.batteryPowered)).flatMap((group) => group.items);
   const needsChargeCount = batteryItems.filter(e => e.chargeStatus === "Needs Charge").length;
   const allCategories = groupEquipmentByCategory(visibleEquipment).map((group) => group.category);
+  const searchedEquipment = filterByQuery(visibleEquipment, equipmentSearch, equipmentSearchFields);
   const gearSections = groupEquipmentByCategory(
-    selectedCategory ? visibleEquipment.filter(e => e.category === selectedCategory) : visibleEquipment
+    selectedCategory ? searchedEquipment.filter(e => e.category === selectedCategory) : searchedEquipment
   );
 
   const REPAIR_STATUS_COLORS = { "Dropped Off": C.muted, "Diagnosed": C.yellow, "Awaiting Parts": C.orange, "In Repair": C.accent, "Ready for Pickup": C.green, "Returned": C.purple };
@@ -24236,10 +24392,10 @@ const Equipment = () => {
   };
 
   const displayItems = activeTab === "Repairs"
-    ? groupEquipmentByCategory(visibleEquipment.filter(e => e.condition === "Needs Repair" || inventoryStatus(e) === "repair")).flatMap((group) => group.items)
+    ? groupEquipmentByCategory(searchedEquipment.filter(e => e.condition === "Needs Repair" || inventoryStatus(e) === "repair")).flatMap((group) => group.items)
     : activeTab === "All Gear" && selectedCategory
-    ? visibleEquipment.filter(e => e.category === selectedCategory)
-    : visibleEquipment;
+    ? searchedEquipment.filter(e => e.category === selectedCategory)
+    : searchedEquipment;
 
   return (
     <div>
@@ -24292,6 +24448,14 @@ const Equipment = () => {
         <Stat label="Needs Repair" value={repairCount.toString()} color={C.red} />
         <Stat label="Categories" value={allCategories.length.toString()} color={C.purple} />
       </div>
+
+      <ListSearchField
+        id="equipment-list-search"
+        label="Search equipment"
+        value={equipmentSearch}
+        onChange={setEquipmentSearch}
+        placeholder="Name, category, notes, or tag ID"
+      />
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
         {["All", ...gearBusinessNames, "Untagged"].map((label) => {
@@ -26286,7 +26450,7 @@ const QuickTexts = () => {
   };
 
   return (
-    <div> <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}> <div> <h2 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", marginBottom: 4 }}>Quick Texts</h2> <p style={{ color: C.muted, fontSize: 13 }}>Copy or send the messages you use every week. Variables fill from the selected event.</p> </div> <Btn size="sm" onClick={() => setShowAdd(s => !s)}>+ Add Custom</Btn> </div>
+    <div> <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}> <div> <h2 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", marginBottom: 4 }}>Quick Texts</h2> <p style={{ color: C.muted, fontSize: 13 }}>Saved SMS and email templates. Event Message opens the client portal thread instead.</p> </div> <Btn size="sm" onClick={() => setShowAdd(s => !s)}>+ Add Custom</Btn> </div>
       {toast && <Toast message={toast} onClose={() => setToast(null)} />}
 
       {sendDraft && (
@@ -34473,9 +34637,9 @@ const MeetingsSection = ({ onOpenEventDetail }) => {
   );
 };
 
-const OwnerPartnerDeskSection = () => {
+const OwnerPartnerDeskSection = ({ onOpenEventDetail }) => {
   const { events, setEvents, setActiveBusinessId } = useApp();
-  return <OwnerPartnerDesk events={events} setEvents={setEvents} setActiveBusinessId={setActiveBusinessId} />;
+  return <OwnerPartnerDesk events={events} setEvents={setEvents} setActiveBusinessId={setActiveBusinessId} onOpenEventDetail={onOpenEventDetail} />;
 };
 
 const SECTION_COMPONENTS = {
@@ -35582,6 +35746,7 @@ const AppInner = () => {
                       timeFormat={timeFormat}
                       questionnaireInstances={questionnaireInstances}
                       requests={requests}
+                      rentals={rentals}
                       notifLog={notifications}
                       onNotifLogChange={onNotifLogChange}
                       taskAlerts={phoneTaskAlerts}
