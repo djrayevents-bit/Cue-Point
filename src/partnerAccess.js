@@ -82,5 +82,6 @@ export function ownerEventFromPartnerRequest(row) {
     deposit: "Pending",
     source: "Partner submission",
     partnerRequestId: row.id,
+    businessId: "biz_rentals",
   };
 }

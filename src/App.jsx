@@ -43,6 +43,14 @@ import {
   overbookMessage, reservationsOnDate, todayYmd, usableQty,
 } from './gearInventory';
 import { MUSIC_PRESET_GENRES, splitMusicList, joinMusicList, songRequestLabel, songListKey, mergeMusicGenres, customMusicGenres, isPresetGenre } from './musicPresets';
+import {
+  ALL_BUSINESSES_ID, DJ_RAY_BUSINESS_ID, RENTALS_BUSINESS_ID,
+  brandingProfileForRecord, createBusinessIdForSelection, ensureBusinessList,
+  equipmentVisibleForBusiness, filterRecordsByBusiness, gearTagLabel,
+  isAllBusinesses, mergeScopedBusinessWrite, migrateBusinessStore, stampRecordBusiness,
+} from './businesses';
+import { BusinessSwitcher, BusinessSelect } from './components/BusinessSwitcher';
+import { BusinessProfiles } from './components/BusinessProfiles';
 // React shim removed - use named imports only
 
 // --- EMAIL NOTIFICATIONS ----------------------------------
@@ -296,6 +304,7 @@ const ALL_SYNC_STORAGE_KEYS = [
   "invoiceTemplates", "rentals", "rentalReturnPickupOptions", "defaultRentalReturnPickupOption",
   "emailSendLog", "automationRuns", "automationRunLog", "automationSettings",
   "notifications",
+  "businesses", "activeBusinessId", "businessMigration", "businessMigrationBackup",
 ];
 
 const storageSyncEventName = (key) => `cuepoint-sync:${key}`;
@@ -345,6 +354,7 @@ const MERGE_ARRAY_KEYS = new Set([
   "events", "clients", "contracts", "invoices", "leads", "equipment", "wardrobe",
   "staff", "requests", "proposals", "blockedDates", "venues", "questionnaireInstances",
   "customQuestionnaires", "expenses", "mileage", "payroll", "automations", "meetings",
+  "businesses", "rentals",
 ]);
 
 /** Object maps keyed by event/id — merge keys so another device's entries aren't wiped. */
@@ -748,6 +758,36 @@ try {
 const AppContext = createContext({});
 const useApp = () => useContext(AppContext);
 
+const useScopedApp = () => {
+  const app = useApp();
+  const activeId = app.activeBusinessId || ALL_BUSINESSES_ID;
+  return {
+    ...app,
+    allEvents: app.events,
+    allClients: app.clients,
+    allLeads: app.leads,
+    allInvoices: app.invoices,
+    allContracts: app.contracts,
+    allRentals: app.rentals,
+    allProposals: app.proposals,
+    allEquipment: app.equipment,
+    events: filterRecordsByBusiness(app.events, activeId),
+    clients: filterRecordsByBusiness(app.clients, activeId),
+    leads: filterRecordsByBusiness(app.leads, activeId),
+    invoices: filterRecordsByBusiness(app.invoices, activeId),
+    contracts: filterRecordsByBusiness(app.contracts, activeId),
+    rentals: filterRecordsByBusiness(app.rentals, activeId, RENTALS_BUSINESS_ID),
+    proposals: filterRecordsByBusiness(app.proposals, activeId),
+    equipment: (app.equipment || []).filter((item) => equipmentVisibleForBusiness(item, activeId, app.businesses)),
+  };
+};
+
+const useRecordBranding = (record) => {
+  const { profile } = useProfile();
+  const { businesses, events, rentals } = useApp();
+  return brandingProfileForRecord(profile, businesses, record, { events, rentals });
+};
+
 
 const DEFAULT_CLIENT_ROLES = [
   "Host", "Bride", "Groom", "Partner", "Father of Bride", "Mother of Bride",
@@ -1100,6 +1140,10 @@ const AppProvider = ({ children }) => {
   const [eventPacks, setEventPacks] = useLocalStorage("eventPacks", null);
   const [invoiceTemplates, setInvoiceTemplates] = useLocalStorage("invoiceTemplates", null);
   const [rentals, setRentals] = useLocalStorage("rentals", []);
+  const [businesses, setBusinesses] = useLocalStorage("businesses", null);
+  const [activeBusinessId, setActiveBusinessId] = useLocalStorage("activeBusinessId", ALL_BUSINESSES_ID);
+  const [businessMigration, setBusinessMigration] = useLocalStorage("businessMigration", null);
+  const [businessMigrationBackup, setBusinessMigrationBackup] = useLocalStorage("businessMigrationBackup", null);
 
   // Soft upgrade: CuePoint DJ Service Invoice defaults for stock + blank rental-era seeds.
   React.useEffect(() => {
@@ -1117,27 +1161,104 @@ const AppProvider = ({ children }) => {
 
   useUserDataRealtimeSync();
 
+  const businessList = ensureBusinessList(businesses, (() => {
+    try { return JSON.parse(localStorage.getItem("cuepoint_djProfile") || "{}"); } catch { return {}; }
+  })());
+
+  React.useEffect(() => {
+    const profile = (() => {
+      try { return JSON.parse(localStorage.getItem("cuepoint_djProfile") || "{}"); } catch { return {}; }
+    })();
+    const migrated = migrateBusinessStore({
+      djProfile: profile,
+      businesses,
+      events, clients, leads, invoices, contracts, proposals, rentals, equipment,
+      businessMigration, businessMigrationBackup,
+    });
+    if (!migrated.changed) {
+      if (!businesses) setBusinesses(migrated.businesses);
+      return;
+    }
+    if (migrated.businessMigrationBackup && !businessMigrationBackup) {
+      setBusinessMigrationBackup(migrated.businessMigrationBackup);
+    }
+    setBusinesses(migrated.businesses);
+    setBusinessMigration(migrated.businessMigration);
+    if (migrated.events !== events) setEvents(migrated.events);
+    if (migrated.clients !== clients) setClients(migrated.clients);
+    if (migrated.leads !== leads) setLeads(migrated.leads);
+    if (migrated.invoices !== invoices) setInvoices(migrated.invoices);
+    if (migrated.contracts !== contracts) setContracts(migrated.contracts);
+    if (migrated.proposals !== proposals) setProposals(migrated.proposals);
+    if (migrated.rentals !== rentals) setRentals(migrated.rentals);
+    if (migrated.equipment !== equipment) setEquipment(migrated.equipment);
+  }, [events, clients, leads, invoices, contracts, proposals, rentals, equipment, businesses, businessMigration, businessMigrationBackup]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const createId = createBusinessIdForSelection(activeBusinessId);
+  const rentalCreateId = createBusinessIdForSelection(activeBusinessId, { rentals: true });
+  const stampNew = (row, fallback) => stampRecordBusiness(row, row?.businessId || fallback);
+  const wrapStamp = (setter, fallback, inherit) => (updater) => {
+    setter((prev) => {
+      const incoming = typeof updater === "function" ? updater(prev) : updater;
+      const next = mergeScopedBusinessWrite(prev, incoming, activeBusinessId, fallback);
+      if (!Array.isArray(next)) return next;
+      return next.map((row) => {
+        if (!row || typeof row !== "object" || row.businessId) return row;
+        const inherited = inherit ? inherit(row, prev) : "";
+        return stampNew(row, inherited || fallback);
+      });
+    });
+  };
+  const setEquipmentOwned = (updater) => {
+    setEquipment((prev) => {
+      const incoming = typeof updater === "function" ? updater(prev) : updater;
+      return mergeScopedBusinessWrite(
+        prev,
+        incoming,
+        activeBusinessId,
+        DJ_RAY_BUSINESS_ID,
+        (row) => equipmentVisibleForBusiness(row, activeBusinessId, businessList),
+      );
+    });
+  };
+  const inheritFromEventOrRental = (row) => {
+    const ev = (events || []).find((item) => String(item.id) === String(row.eventId) || String(item.id) === String(row.linkedEventId));
+    if (ev?.businessId) return ev.businessId;
+    const rental = (rentals || []).find((item) => String(item.id) === String(row.rentalId));
+    if (rental?.businessId) return rental.businessId;
+    return "";
+  };
+  const setEventsOwned = wrapStamp(setEvents, createId);
+  const setClientsOwned = wrapStamp(setClients, createId);
+  const setLeadsOwned = wrapStamp(setLeads, createId);
+  const setProposalsOwned = wrapStamp(setProposals, createId);
+  const setRentalsOwned = wrapStamp(setRentals, rentalCreateId);
+  const setInvoicesOwned = wrapStamp(setInvoices, createId, inheritFromEventOrRental);
+  const setContractsOwned = wrapStamp(setContracts, createId, inheritFromEventOrRental);
+
   return (
     <AppContext.Provider value={{
-      events, setEvents,
-      clients, setClients,
-      contracts, setContracts,
+      events, setEvents: setEventsOwned,
+      clients, setClients: setClientsOwned,
+      contracts, setContracts: setContractsOwned,
       contractTemplates, setContractTemplates,
       timelineTemplates, setTimelineTemplates,
       musicTemplates, setMusicTemplates,
       eventPacks, setEventPacks,
       invoiceTemplates, setInvoiceTemplates,
-      rentals, setRentals,
-      invoices, setInvoices,
-      leads, setLeads,
-      equipment, setEquipment,
+      rentals, setRentals: setRentalsOwned,
+      invoices, setInvoices: setInvoicesOwned,
+      leads, setLeads: setLeadsOwned,
+      equipment, setEquipment: setEquipmentOwned,
       wardrobe, setWardrobe,
       loadoutTemplates, setLoadoutTemplates,
       loadoutSessions, setLoadoutSessions,
       energyLogs, setEnergyLogs,
       staff, setStaff,
       requests, setRequests,
-      proposals, setProposals,
+      proposals, setProposals: setProposalsOwned,
+      businesses: businessList, setBusinesses,
+      activeBusinessId: activeBusinessId || ALL_BUSINESSES_ID, setActiveBusinessId,
       blockedDates, setBlockedDates,
       venues, setVenues,
       timelines, setTimelines,
@@ -2572,7 +2693,7 @@ const resolveSection = (section) => {
 const NAV = NAV_GROUPS.flatMap(g => g.items);
 
 const Sidebar = ({ active, setActive, setView, currentUser, onOpenCue }) => {
-  const { leads } = useApp();
+  const { leads, businesses, activeBusinessId, setActiveBusinessId } = useScopedApp();
   const { profile } = useProfile();
   const displayName = profile?.djName || profile?.businessName || currentUser?.name || "DJ";
   const openLeadsCount = (leads || []).filter(l => l.status !== "Booked" && l.status !== "Lost").length;
@@ -2635,6 +2756,14 @@ const Sidebar = ({ active, setActive, setView, currentUser, onOpenCue }) => {
       {/* Logo */}
       <div style={{ padding: "18px 16px 14px", borderBottom: `1px solid ${C.border}` }}>
         <CuePointLogo size={32} showText textSize={16} />
+        <div style={{ marginTop: 12 }}>
+          <BusinessSwitcher
+            businesses={businesses}
+            activeBusinessId={activeBusinessId}
+            onChange={setActiveBusinessId}
+            compact
+          />
+        </div>
       </div>
 
       {/* Nav */}
@@ -4008,10 +4137,10 @@ const DashboardTasksPanel = ({
 const Dashboard = ({ setSection, onOpenCue, onOpenEventDetail, onOpenNewEvent, onOpenNewLead, initialAddTaskEventId, onAddTaskOpened }) => {
   const { profile } = useProfile();
   const {
-    events, meetings, contracts, invoices, leads, clients, equipment, setEquipment, debriefs, wardrobe, setWardrobe,
+    events, allEvents, meetings, contracts, invoices, leads, clients, equipment, allEquipment, setEquipment, debriefs, wardrobe, setWardrobe,
     blockedDates, pricingPackages, timelines, questionnaireInstances, timeFormat, taskAlertColors, rentals,
     dashboardTodos, setDashboardTodos, taskCompletions, setTaskCompletions, showTasksOnCalendar, setShowTasksOnCalendar,
-  } = useApp();
+  } = useScopedApp();
   const [todoModalOpen, setTodoModalOpen] = useState(false);
   const [editingTodo, setEditingTodo] = useState(null);
   const firstName = profile?.djName || profile?.businessName?.split(" ")[0] || "DJ";
@@ -4167,9 +4296,9 @@ const Dashboard = ({ setSection, onOpenCue, onOpenEventDetail, onOpenNewEvent, o
                 leads={leads}
                 contracts={contracts}
                 invoices={invoices}
-                equipment={equipment}
+                equipment={allEquipment || equipment}
                 wardrobe={wardrobe}
-                events={events}
+                events={allEvents || events}
                 dashboardTodos={dashboardTodos}
                 setDashboardTodos={setDashboardTodos}
                 taskCompletions={taskCompletions}
@@ -4507,9 +4636,9 @@ const ProfileAddressFields = ({ title, street, city, state, zip, onStreetChange,
 
 // --- NEW CLIENT MODAL ------------------------------------
 const NewClientModal = ({ onClose, onSave }) => {
-  const { clientRoles } = useApp();
+  const { clientRoles, businesses, activeBusinessId } = useApp();
   const roles = clientRoles || DEFAULT_CLIENT_ROLES;
-  const [form, setForm] = useState({ firstName: "", lastName: "", business: "", email: "", phone: "", role: "Host", homeAddress: "", businessAddress: "", addressSource: "home", notes: "" });
+  const [form, setForm] = useState({ firstName: "", lastName: "", business: "", email: "", phone: "", role: "Host", homeAddress: "", businessAddress: "", addressSource: "home", notes: "", businessId: createBusinessIdForSelection(activeBusinessId) });
   const [errors, setErrors] = useState({});
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
   const iStyle = { width: "100%", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: BRAND_RADIUS.field, padding: "10px 14px", color: C.text, fontSize: 14, fontFamily: BRAND_FONT, outline: "none", boxSizing: "border-box" };
@@ -4530,6 +4659,7 @@ const NewClientModal = ({ onClose, onSave }) => {
 
   return (
     <Modal title="New Client" subtitle="Add a client to your roster" onClose={onClose}>
+      <BusinessSelect businesses={businesses} value={form.businessId} onChange={v => set("businessId", v)} />
       {/* First / Last */}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 0 }}>
         <div style={{ marginBottom: 16 }}>
@@ -4694,15 +4824,15 @@ const EditClientModal = ({ client, onClose, onSave }) => {
 
 // --- NEW LEAD MODAL --------------------------------------
 const NewLeadModal = ({ onClose, onSave }) => {
-  const { customEventTypes, leadSources: customLeadSources } = useApp();
+  const { customEventTypes, leadSources: customLeadSources, businesses, activeBusinessId } = useApp();
   const typeList = (customEventTypes || DEFAULT_EVENT_TYPES).map(t => t.id || t);
   const sourceList = customLeadSources || DEFAULT_LEAD_SOURCES;
-  const [form, setForm] = useState({ name: "", email: "", phone: "", event: typeList[0] || "Wedding", date: "", budget: "", source: "Instagram", status: "Hot", stage: "New Inquiry", note: "" });
+  const [form, setForm] = useState({ name: "", email: "", phone: "", event: typeList[0] || "Wedding", date: "", budget: "", source: "Instagram", status: "Hot", stage: "New Inquiry", note: "", businessId: createBusinessIdForSelection(activeBusinessId) });
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
   const iStyle = { width: "100%", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: BRAND_RADIUS.field, padding: "10px 14px", color: C.text, fontSize: 14, fontFamily: BRAND_FONT, outline: "none", boxSizing: "border-box" };
   const lStyle = { fontSize: 12, color: C.muted, fontWeight: 600, marginBottom: 6, display: "block", textTransform: "uppercase", letterSpacing: "0.05em" };
   return (
-    <Modal title="New Lead" subtitle="Add a potential client to your pipeline" onClose={onClose}> <Input label="Name / Business" value={form.name} onChange={v => set("name", v)} placeholder="Emily Chang" /> <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 0 }}> <Input label="Email" value={form.email} onChange={v => set("email", v)} placeholder="emily@email.com" type="email" /> <Input label="Phone" value={form.phone} onChange={v => set("phone", v)} placeholder="(555) 000-0000" /> </div> <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}> <div> <label style={lStyle}>Event Type</label> <select value={form.event} onChange={e => set("event", e.target.value)} style={iStyle}>
+    <Modal title="New Lead" subtitle="Add a potential client to your pipeline" onClose={onClose}> <BusinessSelect businesses={businesses} value={form.businessId} onChange={v => set("businessId", v)} /> <Input label="Name / Business" value={form.name} onChange={v => set("name", v)} placeholder="Emily Chang" /> <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 0 }}> <Input label="Email" value={form.email} onChange={v => set("email", v)} placeholder="emily@email.com" type="email" /> <Input label="Phone" value={form.phone} onChange={v => set("phone", v)} placeholder="(555) 000-0000" /> </div> <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}> <div> <label style={lStyle}>Event Type</label> <select value={form.event} onChange={e => set("event", e.target.value)} style={iStyle}>
             {typeList.map(t => <option key={t}>{t}</option>)}
           </select> </div> <Input label="Event Date" value={form.date} onChange={v => set("date", v)} type="date" /> </div> <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}> <Input label="Budget ($)" value={form.budget} onChange={v => set("budget", v)} placeholder="2500" type="number" /> <div> <label style={lStyle}>Lead Source</label> <select value={form.source} onChange={e => set("source", e.target.value)} style={iStyle}>
             {sourceList.map(s => <option key={s}>{s}</option>)}
@@ -5104,7 +5234,7 @@ const ConfirmDelete = ({ label, onConfirm, onClose }) => (
 
 const FollowUpModal = ({ lead, onClose, onSave }) => {
   const { setEmailSendLog } = useApp();
-  const { profile } = useProfile();
+  const profile = useRecordBranding(lead);
   const djName = profile?.djName || profile?.businessName || "Your DJ";
   const leadEmail = String(lead?.email || lead?.clientEmail || "").trim();
   const [method, setMethod] = useState("email");
@@ -5259,7 +5389,7 @@ const FollowUpModal = ({ lead, onClose, onSave }) => {
 
 const ConvertLeadModal = ({ lead, onClose, onConvert }) => {
   const { setEvents, clients, setClients, setContracts, setInvoices, invoices, contractTemplates, timeFormat } = useApp();
-  const { profile } = useProfile();
+  const profile = useRecordBranding(lead);
   const iStyle = { width: "100%", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 8, padding: "9px 12px", color: C.text, fontSize: 13, fontFamily: "inherit", outline: "none", boxSizing: "border-box" };
   const lStyle = { fontSize: 11, color: C.muted, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 5, display: "block" };
 
@@ -5316,6 +5446,7 @@ const ConvertLeadModal = ({ lead, onClose, onConvert }) => {
     const newEvent = {
       id: newId,
       name: ev.name,
+      businessId: lead.businessId || DJ_RAY_BUSINESS_ID,
       client: ev.client,
       clientId,
       date: ev.date,
@@ -5342,7 +5473,7 @@ const ConvertLeadModal = ({ lead, onClose, onConvert }) => {
           ? { ...c, id: c.id ?? clientId, status: "Active", email: c.email || lead.email || "", phone: c.phone || lead.phone || "" }
           : c);
       }
-      return [{ id: clientId, name: lead.name, email: lead.email || "", phone: lead.phone || "", type: lead.event || "Other", status: "Active", notes: lead.note || "" }, ...prev];
+      return [{ id: clientId, name: lead.name, email: lead.email || "", phone: lead.phone || "", type: lead.event || "Other", status: "Active", notes: lead.note || "", businessId: lead.businessId || DJ_RAY_BUSINESS_ID }, ...prev];
     });
 
     let createdInvoiceId = null;
@@ -5357,6 +5488,7 @@ const ConvertLeadModal = ({ lead, onClose, onConvert }) => {
         email: lead.email || "",
         event: ev.name,
         eventId: newEvent.id,
+        businessId: newEvent.businessId,
         eventDate: ev.date,
         issued: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
         due: invoiceDue || ev.date || "",
@@ -5421,6 +5553,7 @@ const ConvertLeadModal = ({ lead, onClose, onConvert }) => {
         event: ev.name,
         eventId: newEvent.id,
         linkedEventId: newEvent.id,
+        businessId: newEvent.businessId,
         eventDate: ev.date,
         value: Number(ev.totalFee) || subtotal,
         status: "Draft",
@@ -5684,7 +5817,7 @@ const ConvertLeadModal = ({ lead, onClose, onConvert }) => {
 };
 
 const NewInvoiceModal = ({ onClose, onSave }) => {
-  const { clients, events } = useApp();
+  const { clients, events, businesses, activeBusinessId } = useScopedApp();
   const iStyle = { width: "100%", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: BRAND_RADIUS.field, padding: "10px 14px", color: C.text, fontSize: 14, fontFamily: BRAND_FONT, outline: "none", boxSizing: "border-box" };
   const lStyle = { fontSize: 11, color: C.muted, fontWeight: 700, marginBottom: 5, display: "block", textTransform: "uppercase", letterSpacing: "0.06em" };
   const [form, setForm] = useState({
@@ -5693,6 +5826,7 @@ const NewInvoiceModal = ({ onClose, onSave }) => {
     lineItems: [_newLI()],
     depositAmount: "", terms: "Due on Receipt", due: "",
     notes: CUEPOINT_INVOICE_NOTES,
+    businessId: createBusinessIdForSelection(activeBusinessId),
   });
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
   const setLI = (id, k, v) => setForm(f => ({ ...f, lineItems: f.lineItems.map(li => li.id === id ? { ...li, [k]: v } : li) }));
@@ -5707,6 +5841,7 @@ const NewInvoiceModal = ({ onClose, onSave }) => {
   };
   return (
     <Modal title="New Invoice" subtitle="Create an itemized invoice for your client" onClose={onClose}>
+      <BusinessSelect businesses={businesses} value={form.businessId} onChange={v => set("businessId", v)} />
       {/* Client autofill */}
       {clients.length > 0 && (
         <div style={{ marginBottom: 16 }}>
@@ -5802,7 +5937,7 @@ const NewInvoiceModal = ({ onClose, onSave }) => {
         const due = form.due || computeDue(form.terms);
         const linkedEv = form.eventId != null ? events.find(e => String(e.id) === String(form.eventId)) : null;
         const clientId = form.clientId ?? linkedEv?.clientId ?? (clients.find(c => c.name === form.client)?.id ?? null);
-        onSave({ id, client: form.client, clientId, email: form.email, event: form.event, eventId: form.eventId || null, eventDate: form.eventDate,
+        onSave({ id, client: form.client, clientId, email: form.email, event: form.event, eventId: form.eventId || null, eventDate: form.eventDate, businessId: form.businessId || linkedEv?.businessId || createBusinessIdForSelection(activeBusinessId),
           lineItems: form.lineItems, amount: total, depositAmount: Number(form.depositAmount)||0,
           depositPaid: 0, depositPaidDate: null, depositPayMethod: null,
           balancePaid: 0, balancePaidDate: null, balancePayMethod: null,
@@ -6875,7 +7010,8 @@ const formatInvoiceNumber = (id) => {
 };
 
 // Send Contract Modal - auto-fills variables from event details
-const ContractPDFView = ({ contract, profile, onClose }) => {
+const ContractPDFView = ({ contract, profile: incomingProfile, onClose }) => {
+  const profile = useRecordBranding(contract) || incomingProfile;
   const handlePrint = () => window.print();
   const signedDate = contract.signed || new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
   const headerConfig = { ...DEFAULT_CONTRACT_HEADER_CONFIG, ...(contract.headerConfig || {}) };
@@ -6916,8 +7052,9 @@ const ContractPDFView = ({ contract, profile, onClose }) => {
 };
 
 // --- INVOICE EDIT + PDF -----------------------------------
-const InvoicePDFView = ({ invoice, profile, onClose }) => {
+const InvoicePDFView = ({ invoice, profile: incomingProfile, onClose }) => {
   const { events, paymentMethods, timeFormat } = useApp();
+  const profile = useRecordBranding(invoice) || incomingProfile;
   const SERIF = 'Georgia, "Times New Roman", Times, serif';
   const lineItems = invoice.lineItems?.length
     ? invoice.lineItems
@@ -7138,7 +7275,7 @@ const Financials = ({ initialTab }) => {
   const [pdfInvoice, setPdfInvoice] = useState(null);
   const [toast, setToast] = useState(null);
   const [filterYear, setFilterYear] = useState(new Date().getFullYear());
-  const { invoices, setInvoices, expenses, setExpenses, mileage, setMileage, payroll, setPayroll, events, setEvents, staff, debriefs } = useApp();
+  const { invoices, setInvoices, expenses, setExpenses, mileage, setMileage, payroll, setPayroll, events, setEvents, staff, debriefs } = useScopedApp();
   const { profile } = useProfile();
 
   const [showNewExpense, setShowNewExpense] = useState(false);
@@ -12157,7 +12294,7 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened }) => {
   // Lead detail panel state — hoisted to avoid hooks-in-conditional violation
   const [leadEditMode, setLeadEditMode] = useState(false);
   const [leadEditForm, setLeadEditForm] = useState({});
-  const { leads, setLeads, pricingPackages, addOns } = useApp();
+  const { leads, setLeads, pricingPackages, addOns } = useScopedApp();
   const { profile: leadCueProfile } = useProfile();
 
   useEffect(() => {
@@ -12841,7 +12978,7 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened }) => {
 // --- SETTINGS ---------------------------------------------
 const Settings = () => {
   const { profile, setProfile } = useProfile();
-  const { notifPrefs, setNotifPrefs, customEventTypes, setCustomEventTypes } = useApp();
+  const { notifPrefs, setNotifPrefs, customEventTypes, setCustomEventTypes, businesses, setBusinesses } = useApp();
   const eventTypes = customEventTypes || DEFAULT_EVENT_TYPES; // synced with Preferences
   const [newTypeName, setNewTypeName] = useState("");
   const [newTypeDesc, setNewTypeDesc] = useState("");
@@ -12911,6 +13048,7 @@ const Settings = () => {
 
   return (
     <div> <div style={{ marginBottom: 24 }}> <h2 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", marginBottom: 4 }}>Account & Brand</h2> <p style={{ color: C.muted, fontSize: 13 }}>Your identity, colors, and how clients see you</p> </div>
+    <BusinessProfiles businesses={businesses} setBusinesses={setBusinesses} profile={profile} />
     {saved && (
       <div style={{ background: C.green + "18", border: `1px solid ${C.green}40`, borderRadius: 10, padding: "12px 18px", marginBottom: 20, fontSize: 13, color: C.green, fontWeight: 700 }}>
         Settings saved! Changes are now live across the app.
@@ -13952,7 +14090,7 @@ const EntityLookup = ({ items, placeholder, getLabel, getSub, onPick, emptyHint,
 // --- NEW EVENT MODAL --------------------------------------
 const NewEventModal = ({ onClose, onSave, initialData = null, onDraftWithCue }) => {
   const isEdit = !!initialData;
-  const { clients, venues, events, rentals, pricingPackages: pkgsCtx, addOns: addOnsCtx, customEventTypes, customQuestionnaires, questionnaireAnswers, setQuestionnaireAnswers, timelines, setTimelines, staff: staffList, staffRoles, timeFormat } = useApp();
+  const { clients, venues, events, rentals, pricingPackages: pkgsCtx, addOns: addOnsCtx, customEventTypes, customQuestionnaires, questionnaireAnswers, setQuestionnaireAnswers, timelines, setTimelines, staff: staffList, staffRoles, timeFormat, businesses, activeBusinessId } = useApp();
   const { profile: cueProfile } = useProfile();
   const packages = pkgsCtx || [];
   const addOns = addOnsCtx || [];
@@ -14005,6 +14143,7 @@ const NEW_EVENT_STAGE_HEADERS = {
     return {
       eventType: isKnown ? (ev.type || "") : "Other",
       customType: isKnown ? "" : (ev.type || ""),
+      businessId: ev.businessId || createBusinessIdForSelection(activeBusinessId),
       eventName: ev.name || "",
       date: ev.date || "",
       startTime: to24HourString(ev.startTime) || ev.startTime || "",
@@ -14066,6 +14205,7 @@ const NEW_EVENT_STAGE_HEADERS = {
 
   const [form, setForm] = useState(() => mapEventToForm(initialData) || {
     eventType: "", customType: "",
+    businessId: createBusinessIdForSelection(activeBusinessId),
     eventName: "", date: "", startTime: "", endTime: "", setupTime: "", status: "Confirmed",
     venueId: "", venueName: "", venueAddress: "", venueCity: "", venueState: "", venueZip: "", venueContact: "",
     venuePhone: "", venueRoom: "", indoorOutdoor: "Indoor", guests: "", hasPA: false, hasDanceFloor: true,
@@ -14259,6 +14399,7 @@ const NEW_EVENT_STAGE_HEADERS = {
     const ev = {
       ...(initialData || {}),
       name: form.eventName || `${primaryContact.first || ""} ${primaryContact.last || ""} ${displayType}`.trim(),
+      businessId: form.businessId || createBusinessIdForSelection(activeBusinessId),
       client: `${primaryContact.first || ""} ${primaryContact.last || ""}`.trim(),
       clientEmail: primaryContact.email || "",
       clientPhone: primaryContact.phone || "",
@@ -14468,6 +14609,7 @@ const NEW_EVENT_STAGE_HEADERS = {
                 <input value={form.eventName||""} onChange={e => { set("eventName", e.target.value); setErrors(p=>({...p,eventName:""})); }} placeholder="e.g. Johnson Wedding" style={{ ...inputStyle, borderColor: errors.eventName ? C.red : C.border }} />
                 {errors.eventName && <div style={{ fontSize:11, color:C.red, marginTop:3 }}>{errors.eventName}</div>}
               </div>
+              <BusinessSelect businesses={businesses} value={form.businessId} onChange={(v) => set("businessId", v)} />
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16, marginBottom: 16 }}>
                 <div>
                   {reqLabel("Event Date", true)}
@@ -15459,7 +15601,14 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
         balance: Math.max(0, (Number(fields.totalFee ?? e.totalFee) || 0) - (Number(e.depositPaid) || 0) - (Number(e.balancePaid) || 0)),
       };
     });
-    setEvents(mergedEvents);
+    setEvents((prev) => (prev || []).map(e => {
+      if (String(e.id) !== String(ev.id)) return e;
+      const next = withPackageGear({ ...e, ...fields, packageId: fields.packageId, package: fields.package }, pricingPackages);
+      return {
+        ...next,
+        balance: Math.max(0, (Number(fields.totalFee ?? e.totalFee) || 0) - (Number(e.depositPaid) || 0) - (Number(e.balancePaid) || 0)),
+      };
+    }));
     if (addedIds.length) {
       setEquipment((prev) => assignGearIdsToEquipment(prev, ev.id, addedIds));
       const names = addedIds.map((id) => (equipment || []).find((item) => String(item.id) === id)?.name).filter(Boolean);
@@ -17620,8 +17769,8 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
             const remaining = Math.max(0, totalFee - totalPaid);
             const payPct = totalFee > 0 ? Math.min(100, Math.round(totalPaid / totalFee * 100)) : 0;
             const applyPayment = (payload) => {
-              const { invoices: nextInv, invoice } = recordEventInvoicePayment(invoices, ev, payload);
-              setInvoices(nextInv);
+              const { invoice } = recordEventInvoicePayment(invoices, ev, payload);
+              setInvoices((prev) => recordEventInvoicePayment(prev, ev, payload).invoices);
               setEvents(prev => applyInvoiceToLinkedEvent(prev, invoice));
             };
             const contractBadge = (() => {
@@ -18516,7 +18665,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                       event={ev}
                       events={events}
                       rentals={rentals}
-                      equipment={equipment}
+                      equipment={allEquipment || equipment}
                       onApplyScan={(item, opts) => {
                         setEvents((prev) => prev.map((row) => String(row.id) === String(ev.id) ? applyScanToEvent(row, item.id, packLeg, opts) : row));
                         if (opts?.addToList) {
@@ -18990,7 +19139,7 @@ const Events = ({ setSection, onOpenCue, onCueEventContext, initialDetailEventId
   const [statusFilter, setStatusFilter] = useState("All");
   const [typeFilter, setTypeFilter] = useState("All");
 
-  const { events, setEvents, clients, setClients, venues, setVenues, setQuestionnaireAnswers, setTimelines, setContracts, setInvoices, invoices, setRequests, setQuestionnaireInstances, setEquipment, setWardrobe, equipment, pricingPackages, timeFormat, portalTokens, setPortalTokens } = useApp();
+  const { events, allEvents, setEvents, clients, setClients, venues, setVenues, setQuestionnaireAnswers, setTimelines, setContracts, setInvoices, invoices, setRequests, setQuestionnaireInstances, setEquipment, setWardrobe, equipment, allEquipment, pricingPackages, timeFormat, portalTokens, setPortalTokens } = useScopedApp();
   const detailEvent = detailEventId != null ? (events||[]).find(e => String(e.id) === String(detailEventId)) || null : null;
 
   const notifyPhoneIdle = () => {
@@ -19135,7 +19284,7 @@ const Events = ({ setSection, onOpenCue, onCueEventContext, initialDetailEventId
 
   const handleUpdateEvent = async (updated) => {
     const updatedWithBalance = withPackageGear({ ...updated, id: editEvent.id, balance: Math.max(0, (Number(updated.totalFee) || 0) - (Number(updated.depositPaid) || 0) - (Number(updated.balancePaid) || 0)) }, pricingPackages);
-    const mergedEvents = (events || []).map(e => e.id === editEvent.id ? updatedWithBalance : e);
+    const mergedEvents = (allEvents || events || []).map(e => e.id === editEvent.id ? updatedWithBalance : e);
     setEvents(mergedEvents);
     setEquipment((prev) => assignGearIdsToEquipment(prev, updatedWithBalance.id, packageGearIds(packageForEvent(updatedWithBalance, pricingPackages))));
     // Date/reschedule edits must not leave the client portal stuck on a stale expiry.
@@ -19225,7 +19374,7 @@ const Events = ({ setSection, onOpenCue, onCueEventContext, initialDetailEventId
             const { data: { session } } = await supabase.auth.getSession();
             if (session?.user?.id) {
               const uid = session.user.id;
-              const updatedEvents = (events||[]).filter(e=>e.id!==eid);
+              const updatedEvents = (allEvents||events||[]).filter(e=>e.id!==eid);
               await supabase.from("user_data").upsert({ user_id: uid, key: "events", value: updatedEvents, updated_at: new Date().toISOString() }, { onConflict: "user_id,key" });
             }
           } catch(e) { console.error("Delete sync failed", e); }
@@ -19971,7 +20120,7 @@ const Venues = () => {
 // --- CLIENT PORTAL ----------------------------------------
 const ClientPortal = ({ initialTab, setSection }) => {
   const { profile, setProfile } = useProfile();
-  const { events, invoices, contracts, requests, setRequests, timelines, questionnaireInstances, setQuestionnaireInstances, customQuestionnaires } = useApp();
+  const { events, invoices, contracts, requests, setRequests, timelines, questionnaireInstances, setQuestionnaireInstances, customQuestionnaires } = useScopedApp();
   const [tab, setTab] = useState(initialTab || "Dashboard");
   const [selectedEventId, setSelectedEventId] = useState(null);
   const [portalEnabled, setPortalEnabled] = useLocalStorage("portalEnabled", false);
@@ -20870,6 +21019,8 @@ const EquipmentDetailModal = ({ item, events, onClose, onEdit, onAssign, onNfc }
 };
 
 const EditEquipmentModal = ({ item, categories, locations, onClose, onSave }) => {
+  const { businesses } = useApp();
+  const gearBusinessNames = (businesses || []).map((row) => row.name);
   const CATEGORIES = categories || DEFAULT_EQUIPMENT_CATEGORIES;
   const LOCS = locations || DEFAULT_EQUIPMENT_LOCATIONS;
   const CONDITIONS = ["Excellent", "Good", "Fair", "Needs Repair"];
@@ -20920,7 +21071,7 @@ const EditEquipmentModal = ({ item, categories, locations, onClose, onSave }) =>
           <label style={lStyle}>Business tag (optional)</label>
           <select value={ef.businessTag || ""} onChange={e => sef("businessTag", e.target.value)} style={iStyle}>
             <option value="">Untagged</option>
-            {DEFAULT_GEAR_BUSINESSES.map(b => <option key={b}>{b}</option>)}
+            {gearBusinessNames.map(b => <option key={b}>{b}</option>)}
           </select>
         </div>
       </div>
@@ -20955,7 +21106,7 @@ const EditEquipmentModal = ({ item, categories, locations, onClose, onSave }) =>
           <div style={{ fontSize: 11, color: C.muted }}>Show this item in New Rental → Gear</div>
         </div>
       </div>
-      <ModalFooter onClose={onClose} saveLabel="Save Changes" onSave={() => { if (ef.name) onSave({ ...ef, quantity: Number(ef.quantity) || 1, rentalRate: ef.rentalRate === "" || ef.rentalRate == null ? "" : Number(ef.rentalRate), availableToRent: !!ef.availableToRent, inventoryStatus: ef.inventoryStatus || "available", businessTag: ef.businessTag || "", photo: ef.photo || "" }); }} />
+      <ModalFooter onClose={onClose} saveLabel="Save Changes" onSave={() => { if (ef.name) onSave({ ...ef, quantity: Number(ef.quantity) || 1, rentalRate: ef.rentalRate === "" || ef.rentalRate == null ? "" : Number(ef.rentalRate), availableToRent: !!ef.availableToRent, inventoryStatus: ef.inventoryStatus || "available", businessTag: ef.businessTag || "", businessId: (businesses || []).find((row) => row.name === ef.businessTag)?.id || "", photo: ef.photo || "" }); }} />
     </Modal>
   );
 };
@@ -21263,6 +21414,8 @@ const GearPhotoField = ({ value, onChange }) => {
 };
 
 const AddEquipmentModal = ({ categories, locations, onClose, onSave }) => {
+  const { businesses } = useApp();
+  const gearBusinessNames = (businesses || []).map((row) => row.name);
   const CATS = categories || DEFAULT_EQUIPMENT_CATEGORIES;
   const LOCS = locations || DEFAULT_EQUIPMENT_LOCATIONS;
   const [form, setForm] = useState({
@@ -21319,7 +21472,7 @@ const AddEquipmentModal = ({ categories, locations, onClose, onSave }) => {
           <label style={lStyle}>Business tag (optional)</label>
           <select value={form.businessTag} onChange={e => set("businessTag", e.target.value)} style={iStyle}>
             <option value="">Untagged</option>
-            {DEFAULT_GEAR_BUSINESSES.map(b => <option key={b}>{b}</option>)}
+            {gearBusinessNames.map(b => <option key={b}>{b}</option>)}
           </select>
         </div>
       </div>
@@ -21420,6 +21573,7 @@ const AddEquipmentModal = ({ categories, locations, onClose, onSave }) => {
             availableToRent: !!form.availableToRent,
             inventoryStatus: form.inventoryStatus || "available",
             businessTag: form.businessTag || "",
+            businessId: (businesses || []).find((row) => row.name === form.businessTag)?.id || "",
             photo: form.photo || "",
           });
         }
@@ -21626,12 +21780,14 @@ const RENTAL_STAGE_HEADERS = {
 
 const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTemplates, initialData, onClose, onSave }) => {
   const editing = !!initialData;
-  const {
+    const {
     events,
     rentals,
     staff: staffList,
     rentalReturnPickupOptions,
     defaultRentalReturnPickupOption,
+    businesses,
+    activeBusinessId,
   } = useApp();
   const returnPickupOptions = rentalReturnPickupOptions || DEFAULT_RENTAL_RETURN_PICKUP_OPTIONS;
   const defaultReturnPickup = returnPickupOptions.includes(defaultRentalReturnPickupOption)
@@ -21658,6 +21814,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
         }];
     return {
       eventName: initialData?.eventName || initialData?.name || "",
+      businessId: initialData?.businessId || createBusinessIdForSelection(activeBusinessId, { rentals: true }),
       fulfillmentType: initialData?.fulfillmentType === "dropoff" ? "dropoff" : "pickup",
       returnPickupOption: initialData?.returnPickupOption || defaultReturnPickup,
       client: initialData?.client || "",
@@ -22002,6 +22159,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
       id: initialData?.id || Date.now(),
       eventName: form.eventName.trim(),
       name: form.eventName.trim(),
+      businessId: form.businessId || createBusinessIdForSelection(activeBusinessId, { rentals: true }),
       fulfillmentType: form.fulfillmentType === "dropoff" ? "dropoff" : "pickup",
       returnPickupOption: form.returnPickupOption || defaultReturnPickup,
       client: clientName,
@@ -22112,6 +22270,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
                   />
                   {errors.eventName && <div style={{ fontSize: 11, color: C.red, marginTop: 3 }}>{errors.eventName}</div>}
                 </div>
+                <BusinessSelect businesses={businesses} value={form.businessId} onChange={(v) => set("businessId", v)} />
                 <div style={{ marginBottom: 16 }}>
                   {reqLabel("Rental type", true)}
                   <select
@@ -23597,7 +23756,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
 };
 
 const EquipmentRentals = ({ embedded = false, setSection }) => {
-  const { equipment, clients, venues, setVenues, invoices, setInvoices, contracts, setContracts, contractTemplates, invoiceTemplates, rentals, setRentals } = useApp();
+  const { equipment, clients, venues, setVenues, invoices, setInvoices, contracts, setContracts, contractTemplates, invoiceTemplates, rentals, setRentals, allEquipment, allRentals, businesses } = useScopedApp();
   const { profile } = useProfile();
   const [showNew, setShowNew] = useState(false);
   const [editRental, setEditRental] = useState(null);
@@ -23650,7 +23809,7 @@ const EquipmentRentals = ({ embedded = false, setSection }) => {
     const id = makeInvoiceId();
     const dates = [rental.startDate, rental.endDate].filter(Boolean).join(" to ");
     setInvoices((prev) => [{
-      id, client: rental.client, clientId: rental.clientId, email: rental.email,
+      id, client: rental.client, clientId: rental.clientId, email: rental.email, businessId: rental.businessId,
       event: `${rental.eventName || rental.name || "Gear rental"}${dates ? ` · ${dates}` : ""}`, eventId: null, eventDate: rental.startDate || "",
       lineItems: lines, amount: total, depositAmount: deposit,
       depositPaid: 0, depositPaidDate: null, depositPayMethod: null,
@@ -23683,8 +23842,8 @@ const EquipmentRentals = ({ embedded = false, setSection }) => {
       client_name: rental.client,
       client_email: rental.email,
       client_phone: rental.phone || "",
-      business_name: profile?.businessName || profile?.djName || "",
-      dj_name: profile?.djName || profile?.fullName || "",
+      business_name: brandingProfileForRecord(profile, businesses, rental)?.businessName || profile?.businessName || profile?.djName || "",
+      dj_name: brandingProfileForRecord(profile, businesses, rental)?.djName || profile?.djName || profile?.fullName || "",
       event_name: rental.eventName || rental.name || (venueLabel ? `Gear rental · ${venueLabel}` : "Gear rental"),
       event_date: dates,
       venue_name: venueLabel,
@@ -23696,7 +23855,7 @@ const EquipmentRentals = ({ embedded = false, setSection }) => {
     const today = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" });
     const id = Date.now();
     setContracts((prev) => [{
-      id, name: `${rental.eventName || rental.name || rental.client || "Gear"} Rental`, client: rental.client, clientId: rental.clientId, email: rental.email,
+      id, name: `${rental.eventName || rental.name || rental.client || "Gear"} Rental`, client: rental.client, clientId: rental.clientId, email: rental.email, businessId: rental.businessId,
       event: rental.eventName || rental.name || "Gear rental", eventDate: rental.startDate || "", value: total, status: "Awaiting Signature",
       template: template.name, templateId: template.id, rentalId: rental.id,
       filledBody: fillRentalContract(template.body || "", fields),
@@ -23715,7 +23874,7 @@ const EquipmentRentals = ({ embedded = false, setSection }) => {
         {toast && <Toast message={toast} onClose={() => setToast(null)} />}
         {editRental && (
           <RentalModal
-            equipment={equipment || []}
+            equipment={allEquipment || equipment || []}
             clients={clients || []}
             venues={venues || []}
             invoiceTemplates={invoiceList}
@@ -23762,7 +23921,7 @@ const EquipmentRentals = ({ embedded = false, setSection }) => {
       {toast && <Toast message={toast} onClose={() => setToast(null)} />}
       {showNew && (
         <RentalModal
-          equipment={equipment || []}
+            equipment={allEquipment || equipment || []}
           clients={clients || []}
           venues={venues || []}
           invoiceTemplates={invoiceList}
@@ -23779,7 +23938,7 @@ const EquipmentRentals = ({ embedded = false, setSection }) => {
       )}
       {editRental && (
         <RentalModal
-          equipment={equipment || []}
+            equipment={allEquipment || equipment || []}
           clients={clients || []}
           venues={venues || []}
           invoiceTemplates={invoiceList}
@@ -23884,12 +24043,18 @@ const Equipment = () => {
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [selectedBusiness, setSelectedBusiness] = useState(null);
   const [availabilityDate, setAvailabilityDate] = useState(todayYmd());
-  const { equipment, setEquipment, events, setEvents, rentals, equipmentCategories, equipmentLocations } = useApp();
+  const { equipment, setEquipment, events, setEvents, rentals, equipmentCategories, equipmentLocations, businesses, activeBusinessId } = useApp();
   const isPhone = useIsPhoneViewport(768);
   const CATEGORIES = equipmentCategories || DEFAULT_EQUIPMENT_CATEGORIES;
   const LOCATIONS = equipmentLocations || DEFAULT_EQUIPMENT_LOCATIONS;
   const condColor = { Excellent: C.green, Good: C.accent, Fair: C.yellow, "Needs Repair": C.red };
-  const visibleEquipment = (equipment || []).filter((item) => !selectedBusiness || (selectedBusiness === "Untagged" ? !businessTag(item) : businessTag(item) === selectedBusiness));
+  const gearBusinessNames = (businesses || []).map((row) => row.name);
+  const visibleEquipment = (equipment || []).filter((item) => {
+    if (!equipmentVisibleForBusiness(item, activeBusinessId, businesses)) return false;
+    if (!selectedBusiness) return true;
+    if (selectedBusiness === "Untagged") return !businessTag(item);
+    return gearTagLabel(item, businesses) === selectedBusiness || businessTag(item) === selectedBusiness;
+  });
   const viewedItem = viewItemId == null ? null : (equipment || []).find((item) => String(item.id) === String(viewItemId)) || null;
   const openGear = (item) => setViewItemId(item.id);
   const gearNameButton = (item) => (
@@ -23990,7 +24155,7 @@ const Equipment = () => {
       </div>
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
-        {["All", ...DEFAULT_GEAR_BUSINESSES, "Untagged"].map((label) => {
+        {["All", ...gearBusinessNames, "Untagged"].map((label) => {
           const active = label === "All" ? !selectedBusiness : selectedBusiness === label;
           return (
             <button key={label} type="button" onClick={() => setSelectedBusiness(label === "All" ? null : label)}
@@ -26629,7 +26794,7 @@ const generateICS = (events, leads, blockedDates, timeFormat = DEFAULT_TIME_FORM
 };
 
 const AvailabilityChecker = ({ initialTab, setSection }) => {
-  const { events, leads, blockedDates, setBlockedDates, timeFormat, meetings, rentals, meetingSettings, setMeetingSettings } = useApp();
+  const { events, leads, blockedDates, setBlockedDates, timeFormat, meetings, rentals, meetingSettings, setMeetingSettings } = useScopedApp();
   const [viewDate, setViewDate]   = useState(new Date());
   const [toast, setToast]         = useState(null);
   // ── US Holidays ───────────────────────────────────────────────────────────
@@ -29814,7 +29979,7 @@ const RentalClientPortal = ({ setSection }) => {
   const {
     rentals, invoices, contracts, questionnaireInstances,
     rentalQuestionnaireTokens, setRentalQuestionnaireTokens,
-  } = useApp();
+  } = useScopedApp();
   const [tab, setTab] = useState("Dashboard");
   const [selectedRentalId, setSelectedRentalId] = useState(null);
   const [rentalPortalEnabled, setRentalPortalEnabled] = useLocalStorage("rentalPortalEnabled", true);
@@ -31166,7 +31331,7 @@ const Templates = ({ setSection, onOpenEventDetail, forceKind = null }) => {
     rentals,
     events, setEvents, setTimelines,
     customEventTypes, portalTokens, setPortalTokens, timeFormat,
-    pricingPackages, addOns, equipment, setEquipment,
+    pricingPackages, addOns, equipment, setEquipment, businesses,
   } = useApp();
   const { profile } = useProfile();
   const pricingPkgList = (pricingPackages && pricingPackages.length) ? pricingPackages : [];
@@ -31589,7 +31754,7 @@ const Templates = ({ setSection, onOpenEventDetail, forceKind = null }) => {
       const primary = (ev.contacts || [])[0] || {};
       const clientName = `${primary.first || ""} ${primary.last || ""}`.trim() || ev.client || "";
       const today = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" });
-      const fields = buildContractMergeFieldsFromEvent(ev, profile, timeFormat);
+      const fields = buildContractMergeFieldsFromEvent(ev, brandingProfileForRecord(profile, businesses, ev, { events }), timeFormat);
       const cnt = {
         id: Date.now() + Math.floor(Math.random() * 1000),
         name: `${ev.name || "Event"} Agreement`,
@@ -34003,7 +34168,7 @@ const Clients = () => {
   const [editClient, setEditClient] = useState(null);
   const [deleteClient, setDeleteClient] = useState(null);
   const [toast, setToast] = useState(null);
-  const { clients, setClients, events, invoices } = useApp();
+  const { clients, setClients, events, invoices } = useScopedApp();
 
   // Derive real event count + total spent from live data rather than stored snapshot
   const clientStats = (c) => {
@@ -34514,7 +34679,8 @@ const AppInner = () => {
     dashboardTodos, setDashboardTodos, taskCompletions, setTaskCompletions, taskAlertColors,
     meetings, setMeetings, meetingSettings, setMeetingSettings, blockedDates, timeFormat,
     questionnaireInstances, requests, notifications, setNotifications,
-  } = useApp();
+    businesses, activeBusinessId, setActiveBusinessId,
+  } = useScopedApp();
   const onNotifLogChange = React.useCallback((next) => {
     setNotifications(Array.isArray(next) ? next : []);
   }, [setNotifications]);
@@ -35198,6 +35364,9 @@ const AppInner = () => {
                       setSection={setSection}
                       profile={profile}
                       setProfile={setProfile}
+                      businesses={businesses}
+                      activeBusinessId={activeBusinessId}
+                      setActiveBusinessId={setActiveBusinessId}
                       events={events}
                       leads={leads}
                       invoices={invoices}

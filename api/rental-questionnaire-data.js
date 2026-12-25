@@ -9,6 +9,7 @@ const { createClient } = require("@supabase/supabase-js");
 const { resolveRentalQAccess } = require("./_lib/rentalQTokens");
 const { isRateLimited, clientIp } = require("./_lib/rateLimit");
 const { applyCors } = require("./_lib/cors");
+const { brandingProfileForRecord } = require("./_lib/businesses");
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -227,6 +228,7 @@ module.exports = async function handler(req, res) {
 
   const readKeys = [
     "djProfile",
+    "businesses",
     "rentals",
     "questionnaireInstances",
     "customQuestionnaires",
@@ -253,7 +255,7 @@ module.exports = async function handler(req, res) {
     .filter(Boolean);
 
   const buildLoadPayload = () => ({
-    djProfile: publicDjProfile(blob.djProfile),
+    djProfile: publicDjProfile(brandingProfileForRecord(blob.djProfile, blob.businesses, thisRental, { rentals: blob.rentals })),
     customQuestionnaires: blob.customQuestionnaires ?? [],
     rental: publicRental(thisRental),
     questionnaireInstances,
