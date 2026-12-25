@@ -6,10 +6,17 @@
     <meta name="theme-color" content="#6C4DF6" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <!-- Absolute base keeps /app/portal/... deep links loading /assets (not nested relative paths). Capacitor builds override via vite base "./". -->
-    <title>CuePoint</title>
+    <title>Cue-Point Planning</title>
     <style>
       * { margin: 0; padding: 0; box-sizing: border-box; }
       html, body, #root { height: 100%; width: 100%; }
+      :focus-visible { outline: 3px solid #4C32D4; outline-offset: 2px; }
+      .cp-skip-link {
+        position: absolute; left: 12px; top: -48px; z-index: 10000;
+        background: #16161A; color: #fff; padding: 8px 12px; border-radius: 8px;
+        font: 700 14px/1.2 -apple-system, "Segoe UI", system-ui, sans-serif;
+      }
+      .cp-skip-link:focus { top: 12px; }
       body {
       background: #F1F1F6;
       color: #16161A;
@@ -18,7 +25,7 @@
       ::-webkit-scrollbar { width: 5px; height: 5px; }
       ::-webkit-scrollbar-track { background: transparent; }
       ::-webkit-scrollbar-thumb { background: #D1D1D9; border-radius: 3px; }
-      input::placeholder, textarea::placeholder { color: #8E8E93; }
+      input::placeholder, textarea::placeholder { color: #5C5C66; }
       * { -webkit-font-smoothing: antialiased; }
       @media print {
         @page { margin: 0.5in; size: letter; }
@@ -68,6 +75,7 @@
   <link rel="manifest" href="/manifest.json" />
 </head>
   <body>
+    <a class="cp-skip-link" href="#root">Skip to main content</a>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

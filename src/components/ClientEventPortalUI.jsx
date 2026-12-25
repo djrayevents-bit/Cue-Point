@@ -3,6 +3,7 @@ import { BRAND_FONT, BRAND_RADIUS, TYPE } from "../brand";
 import { CueMark } from "./CuePointLogo";
 import { formatDisplayTime, formatTimeRange } from "../timeFormat";
 import { MUSIC_PRESET_GENRES, splitMusicList, joinMusicList, customMusicGenres } from "../musicPresets";
+import { FormConsent, PrivacyTermsNotice, PublicLegalFooter, useDocumentTitle, useSessionConsent } from "./PublicLegal";
 
 const FONT = BRAND_FONT;
 const CARD_R = BRAND_RADIUS.card;
@@ -124,9 +125,18 @@ function WaveMark({ color, size = 36 }) {
 }
 
 function PortalCard({ children, style, onClick }) {
+  const interactive = typeof onClick === "function";
   return (
     <div
       onClick={onClick}
+      onKeyDown={interactive ? (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onClick(e);
+        }
+      } : undefined}
+      role={interactive ? "button" : undefined}
+      tabIndex={interactive ? 0 : undefined}
       style={{
         background: "#FBFBFD",
         border: "1px solid #EEEEF2",
@@ -141,7 +151,7 @@ function PortalCard({ children, style, onClick }) {
   );
 }
 
-function Kicker({ children, color = "#8E8E93", style }) {
+function Kicker({ children, color = "#4B4B55", style }) {
   return (
     <div style={{ ...TYPE.label, color, marginBottom: 6, ...style }}>{children}</div>
   );
@@ -219,7 +229,7 @@ function Ring({ pct, brand, size = 92, stroke = 8 }) {
       </svg>
       <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
         <div style={{ fontSize: 18, fontWeight: 900, color: "#16161A", letterSpacing: "-0.03em", lineHeight: 1 }}>{Math.round(pct)}%</div>
-        <div style={{ fontSize: 10, fontWeight: 700, color: "#8E8E93", marginTop: 2 }}>ready</div>
+        <div style={{ fontSize: 10, fontWeight: 700, color: "#4B4B55", marginTop: 2 }}>ready</div>
       </div>
     </div>
   );
@@ -230,7 +240,7 @@ function PageHead({ title, subtitle, right }) {
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, marginBottom: 22, flexWrap: "wrap" }}>
       <div>
         <h1 style={{ ...TYPE.pageTitle, color: "#16161A", margin: 0 }}>{title}</h1>
-        {subtitle && <div style={{ fontSize: 14, color: "#8E8E93", marginTop: 6, fontWeight: 500 }}>{subtitle}</div>}
+        {subtitle && <div style={{ fontSize: 14, color: "#4B4B55", marginTop: 6, fontWeight: 500 }}>{subtitle}</div>}
       </div>
       {right}
     </div>
@@ -413,7 +423,7 @@ function OverviewPage(props) {
           <div style={{ flex: 1, minWidth: 180 }}>
             <Kicker color={brand}>Next up</Kicker>
             <div style={{ fontSize: 18, fontWeight: 800, color: "#16161A", letterSpacing: "-0.02em" }}>{nextUp.title}</div>
-            <div style={{ fontSize: 13, color: "#8E8E93", marginTop: 4 }}>{nextUp.sub}</div>
+            <div style={{ fontSize: 13, color: "#4B4B55", marginTop: 4 }}>{nextUp.sub}</div>
           </div>
           <PrimaryBtn brand={brand} onClick={() => setSection(nextUp.section)}>
             Continue <Icon d={ICONS.arrow} size={16} color="#fff" />
@@ -431,7 +441,7 @@ function OverviewPage(props) {
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontWeight: 800, fontSize: 14, color: "#16161A" }}>{t.title}</div>
-              <div style={{ fontSize: 12, color: "#8E8E93", marginTop: 2 }}>{t.sub}</div>
+              <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 2 }}>{t.sub}</div>
               {t.pct != null && <div style={{ marginTop: 8 }}><ProgressBar pct={t.pct} brand={brand} height={6} /></div>}
             </div>
             {t.cta === "button" ? (
@@ -442,7 +452,7 @@ function OverviewPage(props) {
           </PortalCard>
         ))}
         {tasks.length === 0 && (
-          <PortalCard style={{ padding: 18, color: "#8E8E93", fontSize: 13 }}>You're all caught up — {djName} has everything needed.</PortalCard>
+          <PortalCard style={{ padding: 18, color: "#4B4B55", fontSize: 13 }}>You're all caught up — {djName} has everything needed.</PortalCard>
         )}
       </div>
     </>
@@ -459,14 +469,14 @@ function OverviewPage(props) {
           <div key={s.label} style={s.fullWidth && !isMobile ? { gridColumn: "1 / -1" } : undefined}>
             <Kicker>{s.label}</Kicker>
             <div style={{ fontWeight: 800, fontSize: 14, color: "#16161A", lineHeight: 1.35 }}>{s.value}</div>
-            {s.sub && <div style={{ fontSize: 12, color: "#8E8E93", marginTop: 3, lineHeight: 1.4 }}>{s.sub}</div>}
+            {s.sub && <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 3, lineHeight: 1.4 }}>{s.sub}</div>}
           </div>
         ))}
         {packageInfo?.name && (
           <div>
             <Kicker>Package</Kicker>
             <div style={{ fontWeight: 800, fontSize: 14, color: "#16161A", lineHeight: 1.35 }}>{packageInfo.name}</div>
-            {money?.total > 0 && <div style={{ fontSize: 12, color: "#8E8E93", marginTop: 3 }}>{dollars(money.total)}</div>}
+            {money?.total > 0 && <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 3 }}>{dollars(money.total)}</div>}
           </div>
         )}
       </div>
@@ -693,7 +703,7 @@ function PaymentsPage({ brand, money, invoices, allowPayments, profile, djName, 
         {/* Schedule */}
         <PortalCard style={{ padding: "22px 24px" }}>
           <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 4 }}>Payment schedule</div>
-          <div style={{ fontSize: 13, color: "#8E8E93", marginBottom: 18 }}>
+          <div style={{ fontSize: 13, color: "#4B4B55", marginBottom: 18 }}>
             How your event fee breaks down.
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -721,7 +731,7 @@ function PaymentsPage({ brand, money, invoices, allowPayments, profile, djName, 
                     <div style={{ fontWeight: 800, fontSize: 14, color: "#16161A" }}>{step.label}</div>
                     <div style={{ fontWeight: 900, fontSize: 15, letterSpacing: "-0.02em" }}>{dollars(step.amount)}</div>
                   </div>
-                  <div style={{ fontSize: 12, color: step.done ? "#16A34A" : "#8E8E93", marginTop: 4, fontWeight: 600 }}>
+                  <div style={{ fontSize: 12, color: step.done ? "#16A34A" : "#4B4B55", marginTop: 4, fontWeight: 600 }}>
                     {step.done
                       ? `Paid${step.date ? ` · ${step.date}` : ""}`
                       : step.due}
@@ -737,7 +747,7 @@ function PaymentsPage({ brand, money, invoices, allowPayments, profile, djName, 
           <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 4 }}>
             {money.due > 0 ? "How to pay" : "Questions?"}
           </div>
-          <div style={{ fontSize: 13, color: "#8E8E93", marginBottom: 16, lineHeight: 1.5 }}>
+          <div style={{ fontSize: 13, color: "#4B4B55", marginBottom: 16, lineHeight: 1.5 }}>
             {money.due > 0
               ? (payOptions.length
                 ? "Use one of the options your DJ set up for this event."
@@ -754,7 +764,7 @@ function PaymentsPage({ brand, money, invoices, allowPayments, profile, djName, 
                   padding: "12px 14px", borderRadius: 12, background: "#F8F8FB", border: "1px solid #EEEEF2",
                 }}>
                   <div style={{ fontWeight: 800, fontSize: 13, color: "#16161A" }}>{opt.label}</div>
-                  {opt.detail && <div style={{ fontSize: 12, color: "#8E8E93", marginTop: 4, lineHeight: 1.45 }}>{opt.detail}</div>}
+                  {opt.detail && <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 4, lineHeight: 1.45 }}>{opt.detail}</div>}
                 </div>
               ))}
             </div>
@@ -779,7 +789,7 @@ function PaymentsPage({ brand, money, invoices, allowPayments, profile, djName, 
                 }}>@</div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 800, fontSize: 13, color: "#16161A" }}>Email {djName}</div>
-                  <div style={{ fontSize: 12, color: "#8E8E93", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{contactEmail}</div>
+                  <div style={{ fontSize: 12, color: "#4B4B55", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{contactEmail}</div>
                 </div>
               </button>
             )}
@@ -796,7 +806,7 @@ function PaymentsPage({ brand, money, invoices, allowPayments, profile, djName, 
               </div>
             )}
             {!contactEmail && !contactPhone && payOptions.length === 0 && (
-              <div style={{ fontSize: 13, color: "#8E8E93", lineHeight: 1.5 }}>
+              <div style={{ fontSize: 13, color: "#4B4B55", lineHeight: 1.5 }}>
                 Payment options aren’t listed yet — check your emails from {djName}.
               </div>
             )}
@@ -825,7 +835,7 @@ function PaymentsPage({ brand, money, invoices, allowPayments, profile, djName, 
                   }}>$</div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: 800, fontSize: 14 }}>{invoiceTitle(inv)}</div>
-                    <div style={{ fontSize: 12, color: "#8E8E93", marginTop: 2 }}>
+                    <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 2 }}>
                       {[inv.id, inv.issued ? `Issued ${inv.issued}` : null].filter(Boolean).join(" · ")}
                     </div>
                   </div>
@@ -848,7 +858,7 @@ function PaymentsPage({ brand, money, invoices, allowPayments, profile, djName, 
         <div style={{ fontWeight: 800, fontSize: 16, marginBottom: history.length ? 14 : 8 }}>Payment activity</div>
         {history.length === 0 ? (
           <div style={{
-            fontSize: 13, color: "#8E8E93", lineHeight: 1.55, padding: "12px 14px",
+            fontSize: 13, color: "#4B4B55", lineHeight: 1.55, padding: "12px 14px",
             background: "#F8F8FB", borderRadius: 12, border: "1px solid #EEEEF2",
           }}>
             Nothing recorded yet. Once {djName} logs a payment, it’ll show up here.
@@ -866,7 +876,7 @@ function PaymentsPage({ brand, money, invoices, allowPayments, profile, djName, 
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontWeight: 800, fontSize: 14 }}>{row.title}</div>
-              <div style={{ fontSize: 12, color: "#8E8E93", marginTop: 2 }}>
+              <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 2 }}>
                 {[row.date, row.method].filter(Boolean).join(" · ")}
               </div>
             </div>
@@ -883,6 +893,11 @@ function PaymentsPage({ brand, money, invoices, allowPayments, profile, djName, 
 /* ------------------------------------------------------------------ */
 function QuestionnairePage({ brand, iStyle, questionnaire, QuestionAnswerInput }) {
   const { questions, sections, answers, answeredCount, total, onSave } = questionnaire;
+  const [consent, setConsent] = useSessionConsent("cuepoint_event_q_consent");
+  const saveAnswer = (id, val) => {
+    if (!consent) return;
+    onSave?.(id, val);
+  };
   const fieldStyle = {
     ...iStyle,
     width: "100%",
@@ -958,13 +973,13 @@ function QuestionnairePage({ brand, iStyle, questionnaire, QuestionAnswerInput }
             <div style={{ fontWeight: 800, fontSize: 16, color: "#16161A", letterSpacing: "-0.02em" }}>
               {sec.label || sec.id}
             </div>
-            <div style={{ fontSize: 12, color: "#8E8E93", marginTop: 2, fontWeight: 600 }}>
+            <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 2, fontWeight: 600 }}>
               {qs.length} question{qs.length === 1 ? "" : "s"}
             </div>
           </div>
           <div style={{
             background: complete ? "#E8F8EF" : "#F6F6FA",
-            color: complete ? "#16A34A" : "#8E8E93",
+            color: complete ? "#16A34A" : "#4B4B55",
             fontWeight: 800, fontSize: 11, padding: "5px 10px", borderRadius: PILL,
             whiteSpace: "nowrap",
           }}>
@@ -990,7 +1005,7 @@ function QuestionnairePage({ brand, iStyle, questionnaire, QuestionAnswerInput }
                   <PortalQuestionField
                     q={q}
                     value={answers[q.id]?.answer || ""}
-                    onChange={(val) => onSave(q.id, val)}
+                    onChange={(val) => saveAnswer(q.id, val)}
                     brand={brand}
                     iStyle={fieldStyle}
                     QuestionAnswerInput={QuestionAnswerInput}
@@ -1018,10 +1033,18 @@ function QuestionnairePage({ brand, iStyle, questionnaire, QuestionAnswerInput }
         }
       />
       {questions.length === 0 ? (
-        <PortalCard><div style={{ fontSize: 14, color: "#8E8E93" }}>Your DJ hasn’t assigned a questionnaire yet.</div></PortalCard>
+        <PortalCard><div style={{ fontSize: 14, color: "#4B4B55" }}>Your DJ hasn’t assigned a questionnaire yet.</div></PortalCard>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-          {blocks.map((b, i) => renderBlock(b.sec, b.qs, i))}
+          <PortalCard>
+            <FormConsent id="event-questionnaire-consent" checked={consent} onChange={setConsent} />
+            {!consent ? (
+              <p style={{ margin: "10px 0 0", fontSize: 13, color: "#4B4B55" }}>Agree before answering so we can save your questionnaire.</p>
+            ) : null}
+          </PortalCard>
+          <div style={{ opacity: consent ? 1 : 0.55, pointerEvents: consent ? "auto" : "none" }} aria-disabled={!consent}>
+            {blocks.map((b, i) => renderBlock(b.sec, b.qs, i))}
+          </div>
         </div>
       )}
     </div>
@@ -1059,11 +1082,11 @@ function DocumentsPage({
         }}
       >
         <div style={{ width: 36, height: 36, borderRadius: 10, background: "#F6F6FA", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-          <Icon d={ICONS.documents} size={16} color="#8E8E93" />
+          <Icon d={ICONS.documents} size={16} color="#4B4B55" />
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontWeight: 800, fontSize: 14, color: "#16161A" }}>{invoiceTitle(inv)}</div>
-          <div style={{ fontSize: 12, color: "#8E8E93", marginTop: 2 }}>
+          <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 2 }}>
             {inv.id ? `INV-${inv.id}` : "Invoice"}
             {inv.issued ? ` · ${inv.issued}` : inv.due ? ` · Due ${inv.due}` : ""}
             {` · ${dollars(inv.amount)}`}
@@ -1098,7 +1121,7 @@ function DocumentsPage({
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontWeight: 800, fontSize: 14 }}>{activeContract?.name || activeContract?.title || "DJ Services Contract"}</div>
-              <div style={{ fontSize: 12, color: "#8E8E93", marginTop: 2 }}>
+              <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 2 }}>
                 {contractSigned
                   ? `Signed by both${activeContract?.signed || activeContract?.signedDate ? ` · ${activeContract.signed || activeContract.signedDate}` : ""}`
                   : activeContract ? "Awaiting signature" : "No contract yet"}
@@ -1123,7 +1146,7 @@ function DocumentsPage({
         </div>
         <PortalCard style={{ padding: "4px 18px" }}>
           {(invoices || []).length === 0
-            ? <div style={{ fontSize: 13, color: "#8E8E93", padding: "14px 0" }}>No invoices yet.</div>
+            ? <div style={{ fontSize: 13, color: "#4B4B55", padding: "14px 0" }}>No invoices yet.</div>
             : invoiceRows}
         </PortalCard>
       </div>
@@ -1139,7 +1162,7 @@ function DocumentsPage({
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 10 }}>
               <div>
                 <div style={{ fontWeight: 800, fontSize: 14 }}>Event details</div>
-                <div style={{ fontSize: 12, color: "#8E8E93", marginTop: 2 }}>
+                <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 2 }}>
                   {qTotal ? `${qAnswered} of ${qTotal}` : "Questionnaire"}
                 </div>
               </div>
@@ -1239,13 +1262,13 @@ function TimelinePage({ brand, items, onAddComment }) {
       />
       <PortalCard>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
-          <div style={{ fontSize: 12, color: "#8E8E93" }}>View only · edited by your DJ</div>
+          <div style={{ fontSize: 12, color: "#4B4B55" }}>View only · edited by your DJ</div>
           <div style={{ background: tint(brand, 0.12), color: brand, fontWeight: 800, fontSize: 12, padding: "5px 12px", borderRadius: PILL }}>
             Read only
           </div>
         </div>
         {(!items || items.length === 0) && (
-          <div style={{ fontSize: 14, color: "#8E8E93" }}>Your DJ hasn’t published a run of show yet.</div>
+          <div style={{ fontSize: 14, color: "#4B4B55" }}>Your DJ hasn’t published a run of show yet.</div>
         )}
         <div style={{ position: "relative" }}>
           {(items || []).map((item, idx) => {
@@ -1256,7 +1279,7 @@ function TimelinePage({ brand, items, onAddComment }) {
             const playlistOpen = !!openPlaylists[id];
             return (
               <div key={id} style={{ display: "grid", gridTemplateColumns: "88px 18px 1fr", gap: 12, paddingBottom: 22 }}>
-                <div style={{ fontSize: 13, fontWeight: 800, color: "#8E8E93", paddingTop: 2 }}>{item.time ? formatDisplayTime(item.time) || item.time : "—"}</div>
+                <div style={{ fontSize: 13, fontWeight: 800, color: "#4B4B55", paddingTop: 2 }}>{item.time ? formatDisplayTime(item.time) || item.time : "—"}</div>
                 <div style={{ position: "relative", display: "flex", justifyContent: "center" }}>
                   {idx < items.length - 1 && (
                     <div style={{ position: "absolute", top: 12, bottom: -22, width: 2, background: "#EEEFF4" }} />
@@ -1265,13 +1288,13 @@ function TimelinePage({ brand, items, onAddComment }) {
                 </div>
                 <div>
                   <div style={{ fontWeight: 800, fontSize: 15, color: "#16161A" }}>{item.event || item.label}</div>
-                  {item.note && <div style={{ fontSize: 13, color: "#8E8E93", marginTop: 3 }}>{item.note}</div>}
+                  {item.note && <div style={{ fontSize: 13, color: "#4B4B55", marginTop: 3 }}>{item.note}</div>}
                   {music.kind === "special" && music.song?.title && (
                     <div style={{
                       marginTop: 8, padding: "10px 12px", borderRadius: 12, background: "#F8F8FB", border: "1px solid #EEEEF2",
                       display: "flex", alignItems: "center", gap: 10,
                     }}>
-                      {music.song.albumArt && <img src={music.song.albumArt} alt="" style={{ width: 36, height: 36, borderRadius: 8, objectFit: "cover" }} />}
+                      {music.song.albumArt && <img src={music.song.albumArt} alt="Album art" style={{ width: 36, height: 36, borderRadius: 8, objectFit: "cover" }} />}
                       <div>
                         <div style={{ fontSize: 11, fontWeight: 800, color: brand, letterSpacing: "0.04em", marginBottom: 2 }}>SPECIAL SONG</div>
                         <div style={{ fontSize: 13, fontWeight: 700, color: "#16161A" }}>
@@ -1293,14 +1316,14 @@ function TimelinePage({ brand, items, onAddComment }) {
                       >
                         <span style={{
                           transform: playlistOpen ? "rotate(90deg)" : "none", transition: "transform 0.15s",
-                          color: "#8E8E93", fontSize: 14, fontWeight: 700, width: 14,
+                          color: "#4B4B55", fontSize: 14, fontWeight: 700, width: 14,
                         }}>›</span>
                         <div style={{ flex: 1 }}>
                           <div style={{ fontSize: 13, fontWeight: 800, color: "#16161A" }}>
                             Playlist · {music.songs.length} song{music.songs.length === 1 ? "" : "s"}
                           </div>
                           {!playlistOpen && music.songs[0]?.title && (
-                            <div style={{ fontSize: 12, color: "#8E8E93", marginTop: 2 }}>
+                            <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 2 }}>
                               {music.songs[0].title}{music.songs.length > 1 ? ` +${music.songs.length - 1} more` : ""}
                             </div>
                           )}
@@ -1347,7 +1370,7 @@ function TimelinePage({ brand, items, onAddComment }) {
                           }}
                         />
                         <PrimaryBtn brand={brand} onClick={() => submitComment(item)} style={{ boxShadow: "none", padding: "8px 14px" }}>Send</PrimaryBtn>
-                        <button type="button" onClick={() => setCommentOpen((p) => ({ ...p, [id]: false }))} style={{ background: "none", border: "none", color: "#8E8E93", fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: FONT }}>Cancel</button>
+                        <button type="button" onClick={() => setCommentOpen((p) => ({ ...p, [id]: false }))} style={{ background: "none", border: "none", color: "#4B4B55", fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: FONT }}>Cancel</button>
                       </div>
                     )}
                   </div>
@@ -1549,10 +1572,10 @@ function MusicPage({
         width: 8, height: 8, borderRadius: "50%", flexShrink: 0,
         background: kind === "must" ? "#16A34A" : "#DC2626",
       }} />
-      {r.albumArt && <img src={r.albumArt} alt="" style={{ width: 32, height: 32, borderRadius: 6, objectFit: "cover" }} />}
+      {r.albumArt && <img src={r.albumArt} alt="Album art" style={{ width: 32, height: 32, borderRadius: 6, objectFit: "cover" }} />}
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontWeight: 700, fontSize: 13 }}>{r.song || r.title}</div>
-        {r.artist && <div style={{ fontSize: 11, color: "#8E8E93" }}>{r.artist}</div>}
+        {r.artist && <div style={{ fontSize: 11, color: "#4B4B55" }}>{r.artist}</div>}
       </div>
       <button type="button" onClick={() => (kind === "must" ? removeMustRow(r) : removeSkipRow(r))} aria-label="Remove"
         style={{ background: "none", border: "none", cursor: "pointer", color: "#A1A1AA", fontSize: 16, lineHeight: 1 }}>×</button>
@@ -1599,7 +1622,7 @@ function MusicPage({
         <PortalCard style={{ marginBottom: 14, padding: 18 }}>
           <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 12 }}>Songs in this playlist</div>
           {songs.length === 0 ? (
-            <div style={{ fontSize: 13, color: "#8E8E93", marginBottom: 14 }}>
+            <div style={{ fontSize: 13, color: "#4B4B55", marginBottom: 14 }}>
               Nothing here yet — search below to add the first song.
             </div>
           ) : (
@@ -1613,7 +1636,7 @@ function MusicPage({
                   }}
                 >
                   {song.albumArt
-                    ? <img src={song.albumArt} alt="" style={{ width: 40, height: 40, borderRadius: 8, objectFit: "cover", flexShrink: 0 }} />
+                    ? <img src={song.albumArt} alt="Album art" style={{ width: 40, height: 40, borderRadius: 8, objectFit: "cover", flexShrink: 0 }} />
                     : (
                       <div style={{
                         width: 40, height: 40, borderRadius: 8, flexShrink: 0,
@@ -1626,7 +1649,7 @@ function MusicPage({
                     )}
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: 800, fontSize: 14 }}>{song.title}</div>
-                    {song.artist && <div style={{ fontSize: 12, color: "#8E8E93", marginTop: 2 }}>{song.artist}</div>}
+                    {song.artist && <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 2 }}>{song.artist}</div>}
                   </div>
                   {song.addedBy === "client" && (
                     <button
@@ -1686,7 +1709,7 @@ function MusicPage({
       {moments.length === 0 && (
         <PortalCard style={{ marginBottom: 14 }}>
           <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 4 }}>Music moments</div>
-          <div style={{ fontSize: 13, color: "#8E8E93" }}>
+          <div style={{ fontSize: 13, color: "#4B4B55" }}>
             {firstName} hasn’t opened any playlist or key-song moments for you yet. You can still share a Spotify playlist, genres{allowMustDoNotPlay ? ", and must / do-not-play lists" : ""} below.
           </div>
         </PortalCard>
@@ -1694,7 +1717,7 @@ function MusicPage({
       {moments.length > 0 && (
         <div style={{ marginBottom: 22 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 14, flexWrap: "wrap" }}>
-            <div style={{ ...TYPE.label, color: "#8E8E93" }}>Sections · open one to add songs</div>
+            <div style={{ ...TYPE.label, color: "#4B4B55" }}>Sections · open one to add songs</div>
             <span style={{ fontSize: 12, fontWeight: 800, color: brand }}>{filledCount}/{moments.length} ready</span>
           </div>
           <div>
@@ -1726,7 +1749,7 @@ function MusicPage({
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
                         <div style={{ minWidth: 0, flex: 1 }}>
                           <div style={{ fontWeight: 800, fontSize: 16, color: "#16161A" }}>{m.name}</div>
-                          <div style={{ fontSize: 12, color: "#8E8E93", fontWeight: 600, marginTop: 4 }}>
+                          <div style={{ fontSize: 12, color: "#4B4B55", fontWeight: 600, marginTop: 4 }}>
                             {[
                               m.time || null,
                               songCount > 0
@@ -1759,7 +1782,7 @@ function MusicPage({
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, marginBottom: 12 }}>
                       <div>
                         <div style={{ fontWeight: 800, fontSize: 16, color: "#16161A" }}>{m.name}</div>
-                        {m.time && <div style={{ fontSize: 12, color: "#8E8E93", fontWeight: 700, marginTop: 3 }}>{m.time}</div>}
+                        {m.time && <div style={{ fontSize: 12, color: "#4B4B55", fontWeight: 700, marginTop: 3 }}>{m.time}</div>}
                       </div>
                       <span style={{
                         fontSize: 10, fontWeight: 800, letterSpacing: "0.06em",
@@ -1770,14 +1793,14 @@ function MusicPage({
                     </div>
                     {m.song?.title && (
                       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
-                        {m.song.albumArt && <img src={m.song.albumArt} alt="" style={{ width: 40, height: 40, borderRadius: 8, objectFit: "cover" }} />}
+                        {m.song.albumArt && <img src={m.song.albumArt} alt="Album art" style={{ width: 40, height: 40, borderRadius: 8, objectFit: "cover" }} />}
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontWeight: 800, fontSize: 14 }}>{m.song.title}</div>
-                          {m.song.artist && <div style={{ fontSize: 12, color: "#8E8E93" }}>{m.song.artist}</div>}
+                          {m.song.artist && <div style={{ fontSize: 12, color: "#4B4B55" }}>{m.song.artist}</div>}
                         </div>
                         {m.song.addedBy === "client" && onClearRunSheetSpecial && (
                           <button type="button" onClick={() => onClearRunSheetSpecial(m.id)}
-                            style={{ background: "none", border: "none", color: "#8E8E93", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: FONT }}>
+                            style={{ background: "none", border: "none", color: "#4B4B55", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: FONT }}>
                             Clear
                           </button>
                         )}
@@ -1814,7 +1837,7 @@ function MusicPage({
       <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 14 }}>
         <PortalCard style={{ padding: "16px 18px" }}>
           <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 2 }}>Share a playlist</div>
-          <div style={{ fontSize: 12, color: "#8E8E93", marginBottom: 12 }}>Spotify or Apple Music link for {firstName}.</div>
+          <div style={{ fontSize: 12, color: "#4B4B55", marginBottom: 12 }}>Spotify or Apple Music link for {firstName}.</div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             <input
               value={playlistDraft}
@@ -1833,14 +1856,14 @@ function MusicPage({
           {playlistUrl && (
             <div style={{ display: "flex", gap: 12, marginTop: 10, alignItems: "center" }}>
               <a href={playlistUrl} target="_blank" rel="noopener noreferrer" style={{ fontSize: 13, fontWeight: 700, color: brand, textDecoration: "none" }}>Open saved →</a>
-              <button type="button" onClick={clearPlaylistLink} style={{ background: "none", border: "none", color: "#8E8E93", fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: FONT }}>Clear</button>
+              <button type="button" onClick={clearPlaylistLink} style={{ background: "none", border: "none", color: "#4B4B55", fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: FONT }}>Clear</button>
             </div>
           )}
         </PortalCard>
 
         <PortalCard style={{ padding: "16px 18px" }}>
           <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 2 }}>Genres</div>
-          <div style={{ fontSize: 12, color: "#8E8E93", marginBottom: 12 }}>Tap what you love.</div>
+          <div style={{ fontSize: 12, color: "#4B4B55", marginBottom: 12 }}>Tap what you love.</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
             {PORTAL_GENRES.map((g) => {
               const on = (genres || []).includes(g);
@@ -1901,11 +1924,11 @@ function MusicPage({
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
                 <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#16A34A" }} />
                 <div style={{ fontWeight: 800, fontSize: 14 }}>Must play</div>
-                <span style={{ fontSize: 12, color: "#8E8E93", marginLeft: "auto" }}>{mustList.length}</span>
+                <span style={{ fontSize: 12, color: "#4B4B55", marginLeft: "auto" }}>{mustList.length}</span>
               </div>
               {mustList.slice(0, 6).map((r) => songRow(r, "must"))}
-              {mustList.length > 6 && <div style={{ fontSize: 12, color: "#8E8E93", padding: "6px 0" }}>+{mustList.length - 6} more</div>}
-              {mustList.length === 0 && <div style={{ fontSize: 12, color: "#8E8E93", marginBottom: 8 }}>Songs you want heard.</div>}
+              {mustList.length > 6 && <div style={{ fontSize: 12, color: "#4B4B55", padding: "6px 0" }}>+{mustList.length - 6} more</div>}
+              {mustList.length === 0 && <div style={{ fontSize: 12, color: "#4B4B55", marginBottom: 8 }}>Songs you want heard.</div>}
               {SongSearch && <SongSearch placeholder="Search…" onAdd={(song) => onAddMust(song)} eventId={eventId} token={token} brandColor={brand} iStyle={fieldStyle} />}
               <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
                 <input ref={mustRef} value={mustPlay} onChange={(e) => setMustPlay(e.target.value)}
@@ -1918,11 +1941,11 @@ function MusicPage({
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
                 <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#DC2626" }} />
                 <div style={{ fontWeight: 800, fontSize: 14 }}>Do not play</div>
-                <span style={{ fontSize: 12, color: "#8E8E93", marginLeft: "auto" }}>{skipList.length}</span>
+                <span style={{ fontSize: 12, color: "#4B4B55", marginLeft: "auto" }}>{skipList.length}</span>
               </div>
               {skipList.slice(0, 6).map((r) => songRow(r, "skip"))}
-              {skipList.length > 6 && <div style={{ fontSize: 12, color: "#8E8E93", padding: "6px 0" }}>+{skipList.length - 6} more</div>}
-              {skipList.length === 0 && <div style={{ fontSize: 12, color: "#8E8E93", marginBottom: 8 }}>Songs to skip.</div>}
+              {skipList.length > 6 && <div style={{ fontSize: 12, color: "#4B4B55", padding: "6px 0" }}>+{skipList.length - 6} more</div>}
+              {skipList.length === 0 && <div style={{ fontSize: 12, color: "#4B4B55", marginBottom: 8 }}>Songs to skip.</div>}
               {SongSearch && <SongSearch placeholder="Search…" onAdd={(song) => onAddSkip(song)} eventId={eventId} token={token} brandColor="#DC2626" iStyle={fieldStyle} />}
               <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
                 <input value={doNotPlay} onChange={(e) => setDoNotPlay(e.target.value)}
@@ -1938,14 +1961,14 @@ function MusicPage({
       {guestList.length > 0 ? (
         <PortalCard>
           <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 4 }}>Guest requests</div>
-          <div style={{ fontSize: 13, color: "#8E8E93" }}>
+          <div style={{ fontSize: 13, color: "#4B4B55" }}>
             {guestList.length} guest request{guestList.length === 1 ? "" : "s"} waiting for your OK.
           </div>
           {guestList.map((r) => (
             <div key={r.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderTop: "1px solid #F0F0F5", marginTop: 8 }}>
               <div style={{ flex: 1 }}>
                 <div style={{ fontWeight: 700, fontSize: 13 }}>{r.song}</div>
-                {r.artist && <div style={{ fontSize: 11, color: "#8E8E93" }}>{r.artist}</div>}
+                {r.artist && <div style={{ fontSize: 11, color: "#4B4B55" }}>{r.artist}</div>}
               </div>
               <button type="button" onClick={() => { onAddMust({ title: r.song, artist: r.artist, albumArt: r.albumArt, link: r.spotifyUrl }); onRemoveRequest(r.id); }}
                 style={{ background: tint(brand, 0.1), color: brand, border: "none", borderRadius: 10, padding: "6px 10px", fontWeight: 800, fontSize: 12, cursor: "pointer", fontFamily: FONT }}>Must</button>
@@ -2007,7 +2030,7 @@ function MessagesPage({ brand, djName, profile, clientName, messages = [], onSen
         </div>
         <div style={{ flex: 1, padding: 20, display: "flex", flexDirection: "column", gap: 14, background: "#FAFAFC" }}>
           {thread.length === 0 ? (
-            <div style={{ color: "#8E8E93", fontSize: 13, textAlign: "center", padding: "24px 8px" }}>
+            <div style={{ color: "#4B4B55", fontSize: 13, textAlign: "center", padding: "24px 8px" }}>
               Write a message and { (profile.djName || djName).split(" ")[0] } will see it in CuePoint.
             </div>
           ) : thread.map((m) => {
@@ -2093,6 +2116,7 @@ export default function ClientEventPortalUI(props) {
   } = props;
   const isFocused = !!focusedPage;
   const isMobile = useIsMobile(720);
+  useDocumentTitle(`Client portal — ${djName || "DJ Ray Events"}`);
 
   const brand = brandColor || "#6C4DF6";
   const allowTimeline = portalSettings.allowTimeline !== false;
@@ -2345,12 +2369,12 @@ export default function ClientEventPortalUI(props) {
     }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 8px 22px" }}>
         {logoPhoto
-          ? <img src={logoPhoto} alt="" style={{ width: 36, height: 36, borderRadius: 10, objectFit: "contain" }} />
+          ? <img src={logoPhoto} alt={`${djName} logo`} style={{ width: 36, height: 36, borderRadius: 10, objectFit: "contain" }} />
           : <WaveMark color={brand} />
         }
         <div style={{ minWidth: 0 }}>
           <div style={{ fontWeight: 800, fontSize: 15, color: "#16161A", fontFamily: headingFont, lineHeight: 1.2 }}>{djName}</div>
-          <div style={{ fontSize: 11, color: "#8E8E93", marginTop: 2 }}>{profile.tagline || "Client portal"}</div>
+          <div style={{ fontSize: 11, color: "#4B4B55", marginTop: 2 }}>{profile.tagline || "Client portal"}</div>
         </div>
       </div>
 
@@ -2370,7 +2394,7 @@ export default function ClientEventPortalUI(props) {
                 fontWeight: active ? 800 : 600, fontSize: 14, fontFamily: FONT, cursor: "pointer", textAlign: "left",
               }}
             >
-              <Icon d={item.icon} size={17} color={active ? brand : "#8E8E93"} />
+              <Icon d={item.icon} size={17} color={active ? brand : "#4B4B55"} />
               <span style={{ flex: 1 }}>{item.label}</span>
               {item.badge ? (
                 <span style={{
@@ -2384,11 +2408,11 @@ export default function ClientEventPortalUI(props) {
       </nav>
 
       <div style={{ background: "#F6F6FA", borderRadius: 16, padding: "14px 16px", marginTop: 16 }}>
-        <div style={{ ...TYPE.label, color: "#8E8E93", marginBottom: 4 }}>Countdown</div>
+        <div style={{ ...TYPE.label, color: "#4B4B55", marginBottom: 4 }}>Countdown</div>
         <div style={{ fontSize: 22, fontWeight: 900, letterSpacing: "-0.03em" }}>
           {days == null ? "—" : days === 0 ? "Today" : days > 0 ? `${days} day${days === 1 ? "" : "s"}` : "Done"}
         </div>
-        <div style={{ fontSize: 12, color: "#8E8E93", marginTop: 4 }}>
+        <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 4 }}>
           {formatEventDate(ev?.date, { weekday: "long", month: "long", day: "numeric" })}
           {ev?.startTime ? ` · ${formatDisplayTime(ev.startTime)}` : ""}
         </div>
@@ -2401,7 +2425,7 @@ export default function ClientEventPortalUI(props) {
         }}>{clientInitials}</div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontWeight: 800, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{clientName}</div>
-          <div style={{ fontSize: 11, color: "#8E8E93" }}>Signed in as {signedInAs}</div>
+          <div style={{ fontSize: 11, color: "#4B4B55" }}>Signed in as {signedInAs}</div>
         </div>
       </div>
     </aside>
@@ -2433,7 +2457,7 @@ export default function ClientEventPortalUI(props) {
             <div onClick={(e) => e.stopPropagation()} style={{ height: "100%" }}>{sidebar}</div>
           </div>
         )}
-        <main style={{
+        <main id="main-content" style={{
           flex: 1, minWidth: 0,
           minHeight: isMobile ? "100%" : 0,
           overflowY: isMobile ? "visible" : "auto",
@@ -2445,7 +2469,7 @@ export default function ClientEventPortalUI(props) {
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 14 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
                 {logoPhoto
-                  ? <img src={logoPhoto} alt="" style={{ width: 34, height: 34, borderRadius: 10, objectFit: "contain" }} />
+                  ? <img src={logoPhoto} alt={`${djName} logo`} style={{ width: 34, height: 34, borderRadius: 10, objectFit: "contain" }} />
                   : <WaveMark color={brand} size={34} />}
                 <div style={{ fontWeight: 800, fontSize: 15, fontFamily: headingFont, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{djName}</div>
               </div>
@@ -2458,11 +2482,11 @@ export default function ClientEventPortalUI(props) {
           {isFocused && (
             <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 20 }}>
               {logoPhoto
-                ? <img src={logoPhoto} alt="" style={{ width: 32, height: 32, borderRadius: 8, objectFit: "contain" }} />
+                ? <img src={logoPhoto} alt={`${djName} logo`} style={{ width: 32, height: 32, borderRadius: 8, objectFit: "contain" }} />
                 : <WaveMark color={brand} />}
               <div>
                 <div style={{ fontWeight: 800, fontSize: 15, fontFamily: headingFont, lineHeight: 1.2 }}>{djName}</div>
-                <div style={{ fontSize: 12, color: "#8E8E93" }}>{clientName}</div>
+                <div style={{ fontSize: 12, color: "#4B4B55" }}>{clientName}</div>
               </div>
             </div>
           )}
@@ -2536,11 +2560,13 @@ export default function ClientEventPortalUI(props) {
           {activeSection === "contract" && allowContract && PortalContractSection && (
             <PortalContractSection key={`contract-${sectionVisit}`} evContracts={props.contracts} iStyle={iStyle} brandColor={brand} onSignContract={signPortalContract} setSection={go} />
           )}
+          <PrivacyTermsNotice action="using this portal" />
+          <PublicLegalFooter businessName={djName} email={profile?.email} phone={profile?.phone} extra="Client portal" />
         </main>
       </div>
 
       {!isFocused && isMobile && (
-        <nav style={{
+        <nav aria-label="Portal" style={{
           position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 60,
           background: "rgba(255,255,255,0.96)", borderTop: "1px solid #EEEFF3",
           display: "grid", gridTemplateColumns: `repeat(${Math.max(nav.length, 1)}, 1fr)`,
@@ -2559,12 +2585,12 @@ export default function ClientEventPortalUI(props) {
                 style={{
                   position: "relative", border: "none", background: "none", cursor: "pointer",
                   display: "flex", flexDirection: "column", alignItems: "center", gap: 4,
-                  padding: "6px 4px", fontFamily: FONT, color: active ? brand : "#8E8E93",
+                  padding: "6px 4px", fontFamily: FONT, color: active ? brand : "#4B4B55",
                   minHeight: 52,
                 }}
               >
                 <span style={{ position: "relative", display: "inline-flex" }}>
-                  <Icon d={item.icon} size={20} color={active ? brand : "#8E8E93"} />
+                  <Icon d={item.icon} size={20} color={active ? brand : "#4B4B55"} />
                   {item.badge ? (
                     <span style={{
                       position: "absolute", top: -6, right: -10, minWidth: 16, height: 16, borderRadius: 99,
@@ -2581,7 +2607,7 @@ export default function ClientEventPortalUI(props) {
       )}
 
       {showContractModal && PortalContractSection && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(22,22,26,0.45)", zIndex: 80, overflowY: "auto", padding: 24 }}>
+        <div role="dialog" aria-modal="true" aria-label="Sign contract" style={{ position: "fixed", inset: 0, background: "rgba(22,22,26,0.45)", zIndex: 80, overflowY: "auto", padding: 24 }}>
           <div style={{ maxWidth: 640, margin: "0 auto" }}>
             <PortalContractSection evContracts={props.contracts} iStyle={iStyle} brandColor={brand} onSignContract={signPortalContract} setSection={() => setShowContractModal(false)} />
             <button type="button" onClick={() => setShowContractModal(false)} style={{

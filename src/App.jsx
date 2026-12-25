@@ -53,6 +53,12 @@ import {
 } from './businesses';
 import { BusinessSwitcher, BusinessSelect } from './components/BusinessSwitcher';
 import { BusinessProfiles } from './components/BusinessProfiles';
+import {
+  EsignConsent, FormConsent, PrivacyTermsNotice, PublicLegalFooter, SkipToMain, useDocumentTitle,
+} from './components/PublicLegal';
+import {
+  honestBookingIntro, honestBookingStats, honestBookingTestimonial,
+} from './publicCopy';
 // React shim removed - use named imports only
 
 // --- EMAIL NOTIFICATIONS ----------------------------------
@@ -926,7 +932,7 @@ const venueLabelFromNominatim = (item) => {
   return [venueName, city, state].filter(Boolean).join(", ");
 };
 
-const VenueLocationInput = ({ value, onChange, placeholder, style, gridColumn }) => {
+const VenueLocationInput = ({ value, onChange, placeholder, style, gridColumn, id }) => {
   const [suggestions, setSuggestions] = useState([]);
   const [loading, setLoading] = useState(false);
   const timer = React.useRef(null);
@@ -951,6 +957,7 @@ const VenueLocationInput = ({ value, onChange, placeholder, style, gridColumn })
         value={value}
         onChange={e => { onChange(e.target.value); fetchSuggestions(e.target.value); }}
         onBlur={() => setTimeout(() => setSuggestions([]), 200)}
+        id={id}
         placeholder={placeholder}
         autoComplete="street-address"
         name="venue"
@@ -963,13 +970,13 @@ const VenueLocationInput = ({ value, onChange, placeholder, style, gridColumn })
             const label = venueLabelFromNominatim(item);
             const sub = item.display_name.split(",").slice(1, 3).join(",").trim();
             return (
-              <div key={item.place_id || idx} onMouseDown={() => { onChange(label); setSuggestions([]); }}
-                style={{ padding: "10px 14px", cursor: "pointer", borderBottom: idx < suggestions.length - 1 ? `1px solid ${C.border}` : "none" }}
+              <button type="button" key={item.place_id || idx} onMouseDown={() => { onChange(label); setSuggestions([]); }}
+                style={{ display: "block", width: "100%", textAlign: "left", background: "transparent", border: "none", padding: "10px 14px", cursor: "pointer", borderBottom: idx < suggestions.length - 1 ? `1px solid ${C.border}` : "none", fontFamily: BRAND_FONT }}
                 onMouseEnter={e => { e.currentTarget.style.background = C.surfaceAlt; }}
                 onMouseLeave={e => { e.currentTarget.style.background = "transparent"; }}>
                 <div style={{ fontSize: 13, fontWeight: 600, color: C.text }}>{label}</div>
                 {sub && <div style={{ fontSize: 11, color: C.muted, marginTop: 1 }}>{sub}</div>}
-              </div>
+              </button>
             );
           })}
         </div>
@@ -4473,15 +4480,22 @@ const Dashboard = ({ setSection, onOpenCue, onOpenEventDetail, onOpenNewEvent, o
 
 // --- SHARED MODAL WRAPPER --------------------------------
 const Modal = ({ title, subtitle, onClose, children, width = 520 }) => {
+  const titleId = React.useId();
+  const dialogRef = React.useRef(null);
   useEffect(() => {
+    const previouslyFocused = document.activeElement;
+    dialogRef.current?.focus();
     const handler = (e) => { if (e.key === "Escape") onClose(); };
     document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
+    return () => {
+      document.removeEventListener("keydown", handler);
+      if (previouslyFocused && typeof previouslyFocused.focus === "function") previouslyFocused.focus();
+    };
   }, [onClose]);
   return (
-  <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 24, overflowY: "auto" }}> <div style={{ background: C.surface, borderRadius: 14, width: "100%", maxWidth: width, border: `1px solid ${C.border}`, maxHeight: "90vh", overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,0.3)" }}> <div style={{ padding: "20px 22px 16px", borderBottom: `1px solid ${C.border}`, display: "flex", justifyContent: "space-between", alignItems: "flex-start", position: "sticky", top: 0, background: C.surface, zIndex: 1 }}> <div> <div style={{ fontSize: 16, fontWeight: 700, letterSpacing: "-0.01em" }}>{title}</div>
+  <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 24, overflowY: "auto" }}> <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} style={{ background: C.surface, borderRadius: 14, width: "100%", maxWidth: width, border: `1px solid ${C.border}`, maxHeight: "90vh", overflowY: "auto", boxShadow: "0 20px 60px rgba(0,0,0,0.3)" }}> <div style={{ padding: "20px 22px 16px", borderBottom: `1px solid ${C.border}`, display: "flex", justifyContent: "space-between", alignItems: "flex-start", position: "sticky", top: 0, background: C.surface, zIndex: 1 }}> <div> <div id={titleId} style={{ fontSize: 16, fontWeight: 700, letterSpacing: "-0.01em" }}>{title}</div>
           {subtitle && <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{subtitle}</div>}
-        </div> <button onClick={onClose} style={{ background: C.surfaceAlt, border: `1px solid ${C.border}`, color: C.muted, width: 26, height: 26, borderRadius: 6, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, lineHeight: 1 }}>×</button> </div> <div style={{ padding: 22 }}>{children}</div> </div> </div>
+        </div> <button type="button" aria-label="Close dialog" onClick={onClose} style={{ background: C.surfaceAlt, border: `1px solid ${C.border}`, color: C.muted, width: 26, height: 26, borderRadius: 6, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, lineHeight: 1 }}>×</button> </div> <div style={{ padding: 22 }}>{children}</div> </div> </div>
   );
 };
 
@@ -10690,9 +10704,9 @@ const FormSetupTab = ({ formConfig, setFormConfig, allEventTypes, pricingSetting
   const stats = Array.isArray(page.stats) && page.stats.length
     ? page.stats
     : [
-        { value: "300+", label: "Weddings played" },
-        { value: "15 yrs", label: "Behind the decks" },
-        { value: "5.0", label: "140 five-star reviews" },
+        { value: "", label: "" },
+        { value: "", label: "" },
+        { value: "", label: "" },
       ];
 
   const patchPage = (patch) => setPricingSettings(p => ({
@@ -10800,8 +10814,8 @@ const FormSetupTab = ({ formConfig, setFormConfig, allEventTypes, pricingSetting
         <div style={{ marginTop: 4 }}>
           <div style={{ fontSize: 11, color: C.muted, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 4, fontFamily: BRAND_FONT }}>Sections to show</div>
           <Toggle on={showGallery} onToggle={() => patchPage({ showGallery: !showGallery })} label="Recent nights gallery" desc="A strip of photos from past events" />
-          <Toggle on={showStats} onToggle={() => patchPage({ showStats: !showStats })} label="Highlight stats bar" desc="Weddings played, years, star rating" />
-          <Toggle on={showTestimonial} onToggle={() => patchPage({ showTestimonial: !showTestimonial })} label="Client testimonial" desc="A featured quote on the booking page" />
+          <Toggle on={showStats} onToggle={() => patchPage({ showStats: !showStats })} label="Highlight stats bar" desc="Only real figures you enter below are shown" />
+          <Toggle on={showTestimonial} onToggle={() => patchPage({ showTestimonial: !showTestimonial })} label="Client testimonial" desc="Shown only when you add a real client quote" />
         </div>
       </Card>
 
@@ -10844,7 +10858,7 @@ const FormSetupTab = ({ formConfig, setFormConfig, allEventTypes, pricingSetting
           <div style={{ padding: "16px 22px 20px", borderTop: `1px solid ${C.border}` }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
               <div style={{ fontWeight: 700, fontSize: 14, color: C.text, fontFamily: BRAND_FONT }}>Highlight stats</div>
-              <span style={{ fontSize: 12, color: C.muted, fontFamily: BRAND_FONT }}>Shared across all pages</span>
+              <span style={{ fontSize: 12, color: C.muted, fontFamily: BRAND_FONT }}>Leave blank unless the figure is accurate</span>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
               {stats.slice(0, 3).map((s, i) => (
@@ -28697,6 +28711,7 @@ const PortalContractSection = ({ evContracts, iStyle, brandColor, onSignContract
   const [sigSubmitted, setSigSubmitted] = React.useState(false);
   const [sigError, setSigError] = React.useState("");
   const [sigSaving, setSigSaving] = React.useState(false);
+  const [esignConsent, setEsignConsent] = React.useState(false);
   const activeContract = evContracts[0];
 
   const backBtn = (
@@ -28744,8 +28759,9 @@ const PortalContractSection = ({ evContracts, iStyle, brandColor, onSignContract
         <div style={portalContractCardStyle}>
           <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 16 }}>Sign This Contract</div>
           <div style={{ marginBottom: 12 }}>
-            <label style={{ fontSize: 11, color: "#71717A", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", display: "block", marginBottom: 6 }}>Full Legal Name</label>
+            <label htmlFor="portal-sign-name" style={{ fontSize: 11, color: "#3F3F46", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", display: "block", marginBottom: 6 }}>Full Legal Name</label>
             <input
+              id="portal-sign-name"
               type="text"
               autoComplete="name"
               value={sigName}
@@ -28755,21 +28771,21 @@ const PortalContractSection = ({ evContracts, iStyle, brandColor, onSignContract
             />
           </div>
           <div style={{ marginBottom: 16 }}>
-            <label style={{ fontSize: 11, color: "#71717A", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", display: "block", marginBottom: 6 }}>Signature Preview</label>
-            <div onClick={() => setSigClicked(true)}
-              style={{ height: 80, background: sigClicked ? "#F9F9FB" : "#FAFAFA", border: `2px dashed ${sigClicked ? "#16A34A" : "#E4E4E8"}`, borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+            <div id="portal-sign-preview-label" style={{ fontSize: 11, color: "#3F3F46", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", display: "block", marginBottom: 6 }}>Signature Preview</div>
+            <button type="button" onClick={() => setSigClicked(true)} aria-labelledby="portal-sign-preview-label"
+              style={{ width: "100%", height: 80, background: sigClicked ? "#F9F9FB" : "#FAFAFA", border: `2px dashed ${sigClicked ? "#16A34A" : "#E4E4E8"}`, borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
               {sigClicked && sigName
                 ? <span style={{ fontFamily: "cursive", fontSize: 28, color: brandColor }}>{sigName}</span>
-                : <span style={{ color: "#A1A1AA", fontSize: 13 }}>{sigClicked ? "Type your name above" : "Tap here to sign"}</span>}
-            </div>
+                : <span style={{ color: "#3F3F46", fontSize: 13 }}>{sigClicked ? "Type your name above" : "Activate to sign"}</span>}
+            </button>
           </div>
-          <div style={{ fontSize: 11, color: "#A1A1AA", marginBottom: 16, lineHeight: 1.6 }}>
-            By signing, you confirm you have read and agree to the terms. Your electronic signature is legally binding.
+          <div style={{ marginBottom: 16 }}>
+            <EsignConsent checked={esignConsent} onChange={setEsignConsent} id="event-esign-consent" />
           </div>
-          {sigError && <div style={{ fontSize: 12, color: "#DC2626", marginBottom: 12 }}>{sigError}</div>}
+          {sigError && <div role="alert" aria-live="polite" style={{ fontSize: 12, color: "#DC2626", marginBottom: 12 }}>{sigError}</div>}
           <button
             type="button"
-            disabled={!sigName.trim() || !sigClicked || sigSaving}
+            disabled={!sigName.trim() || !sigClicked || !esignConsent || sigSaving}
             onClick={async () => {
               setSigError("");
               setSigSaving(true);
@@ -28792,8 +28808,8 @@ const PortalContractSection = ({ evContracts, iStyle, brandColor, onSignContract
                 setSigSaving(false);
               }
             }}
-            style={{ width: "100%", padding: "14px", background: !sigName.trim() || !sigClicked || sigSaving ? "#E4E4E8" : brandColor, color: !sigName.trim() || !sigClicked || sigSaving ? "#A1A1AA" : "#fff", border: "none", borderRadius: 10, fontWeight: 700, fontSize: 15, cursor: !sigName.trim() || !sigClicked || sigSaving ? "not-allowed" : "pointer" }}>
-            {sigSaving ? "Saving…" : !sigName.trim() ? "Enter your name above" : !sigClicked ? "Tap the signature box first" : " Sign Contract"}
+            style={{ width: "100%", padding: "14px", background: !sigName.trim() || !sigClicked || !esignConsent || sigSaving ? "#E4E4E8" : brandColor, color: !sigName.trim() || !sigClicked || !esignConsent || sigSaving ? "#3F3F46" : "#fff", border: "none", borderRadius: 10, fontWeight: 700, fontSize: 15, cursor: !sigName.trim() || !sigClicked || !esignConsent || sigSaving ? "not-allowed" : "pointer" }}>
+            {sigSaving ? "Saving…" : !sigName.trim() ? "Enter your name above" : !sigClicked ? "Activate the signature box first" : !esignConsent ? "Confirm electronic signature consent" : "Sign Contract"}
           </button>
         </div>
       )}
@@ -29437,6 +29453,7 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
   const [submittedName, setSubmittedName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const [formConsent, setFormConsent] = useState(false);
 
   useEffect(() => {
     if (previewData) {
@@ -29485,6 +29502,7 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
   const page = pricingSettings.page || {};
   const brandColor = profile?.brandColor || BRAND_ACCENT;
   const businessName = profile?.businessName || profile?.djName || "Your DJ";
+  useDocumentTitle(`Booking Request — ${businessName}`);
   const djShort = profile?.djName || businessName;
   const firstName = publicGreetingName(profile?.djName || businessName);
   const logoPhoto = profile?.logoPhoto;
@@ -29516,25 +29534,20 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
   const typePage = (page.byType || {})[typePageKey] || (page.byType || {})[eventTypeLabel] || {};
 
   const showGallery = page.showGallery !== false;
-  const showStats = page.showStats !== false;
-  const showTestimonial = page.showTestimonial !== false;
   const galleryPhotos = Array.isArray(page.galleryPhotos) ? page.galleryPhotos.filter(Boolean) : [];
-  const stats = Array.isArray(page.stats) && page.stats.length
-    ? page.stats.slice(0, 3)
-    : [
-        { value: "300+", label: "Weddings played" },
-        { value: "15 yrs", label: "Behind the decks" },
-        { value: "5.0 ", label: "140 five-star reviews" },
-      ];
+  const stats = honestBookingStats(page.stats);
+  const showStats = page.showStats !== false && stats.length > 0;
 
   const headline = typePage.headline
     || pricingSettings.heading
-    || `Your night, scored by ${firstName}.`;
-  const intro = typePage.intro
-    || pricingSettings.bio
-    || `${firstName} brings 15 years of reading dance floors — and a booking process that replies in 24 hours.`;
-  const testimonial = typePage.testimonial
-    || `"${firstName} read the room perfectly — the dance floor never emptied. Booking was effortless." — Happy clients`;
+    || `Request ${firstName} for your event.`;
+  const intro = honestBookingIntro({
+    intro: typePage.intro,
+    bio: pricingSettings.bio,
+    firstName,
+  });
+  const testimonial = honestBookingTestimonial(typePage.testimonial);
+  const showTestimonial = page.showTestimonial !== false && !!testimonial;
   const testimonialParts = (() => {
     const raw = String(testimonial || "").trim();
     const split = raw.split(/\s+[—–-]\s+/);
@@ -29628,11 +29641,16 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
     for (const q of customQuestions) {
       if (q.required && !(form.customAnswers[q.id] || "").trim()) return false;
     }
+    if (!formConsent) return false;
     return true;
   })();
 
   const handleSubmit = async () => {
     if (submitting || !valid) return;
+    if (!formConsent) {
+      setSubmitError("Please agree to the Privacy Policy and Terms of Service.");
+      return;
+    }
     if (!djHandle) {
       setSubmitError("This booking link is missing a DJ handle.");
       return;
@@ -29761,15 +29779,18 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
       >
         {submitting ? "Sending…" : "Send booking request →"}
       </button>
+      <div style={{ marginTop: 14 }}>
+        <FormConsent id="booking-consent" checked={formConsent} onChange={setFormConsent} />
+      </div>
       {submitError && (
-        <div style={{ marginTop: 12, fontSize: 13, color: C.red || "#DC2626", textAlign: "center", fontWeight: 600, lineHeight: 1.4 }}>
+        <div role="alert" aria-live="polite" style={{ marginTop: 12, fontSize: 13, color: C.red || "#DC2626", textAlign: "center", fontWeight: 600, lineHeight: 1.4 }}>
           {submitError}
         </div>
       )}
       <div style={{ display: "flex", justifyContent: "center", gap: 16, marginTop: 12, fontSize: 12, color: C.muted }}>
-        <span>No payment now</span>
+        <span>No payment on this form</span>
         <span>·</span>
-        <span>Reply in 24h</span>
+        <span>Estimate only until confirmed</span>
       </div>
     </div>
   );
@@ -29822,15 +29843,16 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
 
   return (
     <div style={{ minHeight: "100vh", background: C.bg, fontFamily: BRAND_FONT, color: C.text }}>
+      <SkipToMain />
       {/* Header */}
-      <div style={{
+      <header style={{
         background: C.surface, borderBottom: `1px solid ${C.border}`, padding: "14px 28px",
         display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16,
         position: "sticky", top: 0, zIndex: 20,
       }}>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           {logoPhoto
-            ? <img src={logoPhoto} alt="" style={{ width: 36, height: 36, borderRadius: BRAND_RADIUS.icon, objectFit: "cover" }} />
+            ? <img src={logoPhoto} alt={`${businessName} logo`} style={{ width: 36, height: 36, borderRadius: BRAND_RADIUS.icon, objectFit: "cover" }} />
             : <CuePointLogo size={36} />}
           <div>
             <div style={{ fontWeight: 800, fontSize: 15, letterSpacing: "-0.02em", color: C.text }}>{businessName}</div>
@@ -29851,9 +29873,9 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
             <CuePointLogo size={16} showText textSize={12} />
           </div>
         </div>
-      </div>
+      </header>
 
-      <div style={{ maxWidth: 1120, margin: "0 auto", padding: "28px 20px 64px" }}>
+      <main id="main-content" style={{ maxWidth: 1120, margin: "0 auto", padding: "28px 20px 64px" }}>
         {/* Hero */}
         <div style={{
           background: `linear-gradient(135deg, ${brandColor}0F 0%, ${C.surface} 42%, ${C.surface} 100%)`,
@@ -29886,7 +29908,7 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
             boxShadow: "0 12px 32px rgba(108,77,246,0.25)",
           }}>
             {logoPhoto
-              ? <img src={logoPhoto} alt={djShort} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              ? <img src={logoPhoto} alt={`${djShort} logo`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
               : (
                 <div style={{ textAlign: "center", color: "rgba(255,255,255,0.9)", padding: 16 }}>
                         <div style={{ fontSize: 13, fontWeight: 700 }}>{firstName}</div>
@@ -29904,7 +29926,7 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
             <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 12 }}>
               {galleryPhotos.slice(0, 4).map((src, i) => (
                 <div key={i} style={{ aspectRatio: "1", borderRadius: BRAND_RADIUS.field, overflow: "hidden", background: C.surfaceAlt }}>
-                  <img src={src} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                  <img src={src} alt={`Event photo ${i + 1} from ${businessName}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                 </div>
               ))}
             </div>
@@ -29926,12 +29948,13 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
                       ? (/coverage/i.test(hours) ? hours.replace(/hours?/i, "hrs") : `${hours.replace(/hours?/i, "hrs")} of coverage`)
                       : null;
                     return (
-                      <div key={pkg.id} onClick={() => set("selectedPkg", pkg.id)}
+                      <button type="button" key={pkg.id} onClick={() => set("selectedPkg", pkg.id)}
+                        aria-pressed={sel}
                         style={{
                           position: "relative", background: C.surface, borderRadius: BRAND_RADIUS.card, padding: "22px 18px 18px",
-                          border: `2px solid ${sel ? brandColor : C.border}`, cursor: "pointer",
+                          border: `2px solid ${sel ? brandColor : C.border}`, cursor: "pointer", textAlign: "left",
                           boxShadow: sel ? `0 0 0 4px ${brandColor}18, 0 10px 28px ${brandColor}18` : "0 2px 8px rgba(22,22,26,0.04)",
-                          transition: "all 0.15s",
+                          transition: "all 0.15s", fontFamily: BRAND_FONT, width: "100%",
                         }}>
                         {pkg.popular && (
                           <div style={{
@@ -29962,7 +29985,7 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
                             </div>
                           ))}
                         </div>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
@@ -29996,7 +30019,7 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
                             borderRadius: BRAND_RADIUS.icon, overflow: "hidden",
                             background: C.surfaceAlt, aspectRatio: "16/10",
                           }}>
-                            <img src={a.imageUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                            <img src={a.imageUrl} alt={a.name || "Add-on photo"} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                           </div>
                         )}
                         <div style={{ marginTop: "auto", display: "flex", justifyContent: "flex-end" }}>
@@ -30019,22 +30042,22 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
               }}>
                 {showField("name") && (
                   <div>
-                    <label style={lStyle}>Full Name {isReq("name") && <span style={{ color: brandColor }}>*</span>}</label>
-                    <input value={form.name} onChange={e => set("name", e.target.value)} placeholder="Sarah Johnson" style={iStyle} />
+                    <label htmlFor="book-name" style={lStyle}>Full Name {isReq("name") && <span style={{ color: brandColor }}>*</span>}</label>
+                    <input id="book-name" value={form.name} onChange={e => set("name", e.target.value)} placeholder="Full name" autoComplete="name" style={iStyle} />
                   </div>
                 )}
                 {(showField("email") || showField("phone")) && (
                   <div style={{ display: "grid", gridTemplateColumns: showField("email") && showField("phone") ? "1fr 1fr" : "1fr", gap: 14 }}>
                     {showField("email") && (
                       <div>
-                        <label style={lStyle}>Email {isReq("email") && <span style={{ color: brandColor }}>*</span>}</label>
-                        <input type="email" value={form.email} onChange={e => set("email", e.target.value)} placeholder="sarah@email.com" style={iStyle} />
+                        <label htmlFor="book-email" style={lStyle}>Email {isReq("email") && <span style={{ color: brandColor }}>*</span>}</label>
+                        <input id="book-email" type="email" value={form.email} onChange={e => set("email", e.target.value)} placeholder="you@email.com" autoComplete="email" style={iStyle} />
                       </div>
                     )}
                     {showField("phone") && (
                       <div>
-                        <label style={lStyle}>Phone {isReq("phone") && <span style={{ color: brandColor }}>*</span>}</label>
-                        <input value={form.phone} onChange={e => set("phone", e.target.value)} placeholder="(555) 000-0000" style={iStyle} />
+                        <label htmlFor="book-phone" style={lStyle}>Phone {isReq("phone") && <span style={{ color: brandColor }}>*</span>}</label>
+                        <input id="book-phone" type="tel" value={form.phone} onChange={e => set("phone", e.target.value)} placeholder="(555) 000-0000" autoComplete="tel" style={iStyle} />
                       </div>
                     )}
                   </div>
@@ -30043,43 +30066,43 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
                   <div style={{ display: "grid", gridTemplateColumns: showField("date") && showField("guestCount") ? "1fr 1fr" : "1fr", gap: 14 }}>
                     {showField("date") && (
                       <div>
-                        <label style={lStyle}>Event Date {isReq("date") && <span style={{ color: brandColor }}>*</span>}</label>
-                        <input type="date" value={form.date} onChange={e => set("date", e.target.value)} style={iStyle} />
+                        <label htmlFor="book-date" style={lStyle}>Event Date {isReq("date") && <span style={{ color: brandColor }}>*</span>}</label>
+                        <input id="book-date" type="date" value={form.date} onChange={e => set("date", e.target.value)} style={iStyle} />
                       </div>
                     )}
                     {showField("guestCount") && (
                       <div>
-                        <label style={lStyle}>Guest Count {isReq("guestCount") && <span style={{ color: brandColor }}>*</span>}</label>
-                        <input type="number" value={form.guestCount} onChange={e => set("guestCount", e.target.value)} placeholder="120" style={iStyle} />
+                        <label htmlFor="book-guests" style={lStyle}>Guest Count {isReq("guestCount") && <span style={{ color: brandColor }}>*</span>}</label>
+                        <input id="book-guests" type="number" value={form.guestCount} onChange={e => set("guestCount", e.target.value)} placeholder="120" style={iStyle} />
                       </div>
                     )}
                   </div>
                 )}
                 {showField("venue") && (
                   <div>
-                    <label style={lStyle}>Venue / Location {isReq("venue") && <span style={{ color: brandColor }}>*</span>}</label>
-                    <VenueLocationInput value={form.venue} onChange={v => set("venue", v)} placeholder="The Grand Ballroom, Chicago" style={iStyle} />
+                    <label htmlFor="book-venue" style={lStyle}>Venue / Location {isReq("venue") && <span style={{ color: brandColor }}>*</span>}</label>
+                    <VenueLocationInput id="book-venue" value={form.venue} onChange={v => set("venue", v)} placeholder="Venue name and city" style={iStyle} />
                   </div>
                 )}
                 {customQuestions.map(q => (
                   <div key={q.id}>
-                    <label style={lStyle}>{q.label} {q.required && <span style={{ color: brandColor }}>*</span>}</label>
+                    <label htmlFor={`book-q-${q.id}`} style={lStyle}>{q.label} {q.required && <span style={{ color: brandColor }}>*</span>}</label>
                     {q.type === "textarea" ? (
-                      <textarea value={form.customAnswers[q.id] || ""} onChange={e => setForm(p => ({ ...p, customAnswers: { ...p.customAnswers, [q.id]: e.target.value } }))} placeholder={q.placeholder || ""} rows={3} style={{ ...iStyle, resize: "vertical" }} />
+                      <textarea id={`book-q-${q.id}`} value={form.customAnswers[q.id] || ""} onChange={e => setForm(p => ({ ...p, customAnswers: { ...p.customAnswers, [q.id]: e.target.value } }))} placeholder={q.placeholder || ""} rows={3} style={{ ...iStyle, resize: "vertical" }} />
                     ) : q.type === "select" ? (
-                      <select value={form.customAnswers[q.id] || ""} onChange={e => setForm(p => ({ ...p, customAnswers: { ...p.customAnswers, [q.id]: e.target.value } }))} style={iStyle}>
+                      <select id={`book-q-${q.id}`} value={form.customAnswers[q.id] || ""} onChange={e => setForm(p => ({ ...p, customAnswers: { ...p.customAnswers, [q.id]: e.target.value } }))} style={iStyle}>
                         <option value="">Select...</option>
                         {(q.options || []).map(o => <option key={o}>{o}</option>)}
                       </select>
                     ) : (
-                      <input value={form.customAnswers[q.id] || ""} onChange={e => setForm(p => ({ ...p, customAnswers: { ...p.customAnswers, [q.id]: e.target.value } }))} placeholder={q.placeholder || ""} style={iStyle} />
+                      <input id={`book-q-${q.id}`} value={form.customAnswers[q.id] || ""} onChange={e => setForm(p => ({ ...p, customAnswers: { ...p.customAnswers, [q.id]: e.target.value } }))} placeholder={q.placeholder || ""} style={iStyle} />
                     )}
                   </div>
                 ))}
                 {showField("notes") && (
                   <div>
-                    <label style={lStyle}>Tell {firstName} about your event</label>
-                    <textarea value={form.notes} onChange={e => set("notes", e.target.value)} placeholder="Vibe, must-plays, anything we should know…" rows={4} style={{ ...iStyle, resize: "vertical" }} />
+                    <label htmlFor="book-notes" style={lStyle}>Tell {firstName} about your event</label>
+                    <textarea id="book-notes" value={form.notes} onChange={e => set("notes", e.target.value)} placeholder="Vibe, must-plays, anything we should know…" rows={4} style={{ ...iStyle, resize: "vertical" }} />
                   </div>
                 )}
               </div>
@@ -30103,12 +30126,13 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
                 <div style={{ fontSize: 15, lineHeight: 1.6, fontStyle: "italic", marginBottom: 14, opacity: 0.95 }}>
                   “{testimonialParts.quote}”
                 </div>
-                <div style={{ fontSize: 12, opacity: 0.7 }}>{testimonialParts.attrib}</div>
+                <div style={{ fontSize: 12, opacity: 0.85 }}>{testimonialParts.attrib}</div>
               </div>
             )}
           </div>
         </div>
-      </div>
+        <PublicLegalFooter businessName={businessName} email={profile?.email} phone={profile?.phone} extra="Booking request" />
+      </main>
 
       <style>{`
         @media (max-width: 900px) {
@@ -34507,14 +34531,22 @@ const AuthShell = ({ children, topRight, footerItems }) => (
       <CuePointLogo size={32} showText textSize={17} variant="dark" />
       {topRight}
     </div>
-    <div style={{ position: "relative", zIndex: 1, flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "12px 20px 40px" }}>
+    <main id="main-content" style={{ position: "relative", zIndex: 1, flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "12px 20px 40px" }}>
       {children}
       {footerItems && (
-        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 22, marginTop: 28, fontSize: 12, color: "rgba(255,255,255,0.45)", fontWeight: 500 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 22, marginTop: 28, fontSize: 12, color: "rgba(255,255,255,0.78)", fontWeight: 500 }}>
           {footerItems.map(t => <div key={t}>{t}</div>)}
         </div>
       )}
-    </div>
+      <footer style={{ marginTop: 22, textAlign: "center", fontSize: 12, color: "rgba(255,255,255,0.78)", lineHeight: 1.6 }}>
+        <div>DJ Ray Events · Rhode Island</div>
+        <div style={{ display: "flex", justifyContent: "center", gap: 12, flexWrap: "wrap", marginTop: 6 }}>
+          <a href="/privacy" style={{ color: "#fff", fontWeight: 700 }}>Privacy Policy</a>
+          <a href="/terms" style={{ color: "#fff", fontWeight: 700 }}>Terms of Service</a>
+          <a href="/contact" style={{ color: "#fff", fontWeight: 700 }}>Contact</a>
+        </div>
+      </footer>
+    </main>
   </div>
 );
 
@@ -35416,8 +35448,8 @@ const AppInner = () => {
     window.location.href = "/";
   };
   useEffect(() => {
-    const titles = { loading:"CuePoint Planning", login:"Sign In — CuePoint Planning", signup:"Create Account — CuePoint Planning", onboarding:"Getting Started — CuePoint Planning", app:"Dashboard — CuePoint Planning" };
-    document.title = titles[screen] || "CuePoint Planning";
+    const titles = { loading:"Cue-Point Planning", login:"Sign In — Cue-Point Planning", signup:"Create Account — Cue-Point Planning", onboarding:"Getting Started — Cue-Point Planning", app:"Dashboard — Cue-Point Planning" };
+    document.title = titles[screen] || "Cue-Point Planning";
   }, [screen]);
 
   return (

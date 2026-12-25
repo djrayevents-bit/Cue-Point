@@ -3,6 +3,7 @@ import { BRAND_FONT, BRAND_RADIUS, TYPE } from "../brand";
 import { CueMark } from "./CuePointLogo";
 import { formatDisplayTime } from "../timeFormat";
 import { invoicePaidAmount } from "../eventMoney";
+import { EsignConsent, FormConsent, PrivacyTermsNotice, PublicLegalFooter, useDocumentTitle, useSessionConsent } from "./PublicLegal";
 
 const FONT = BRAND_FONT;
 const PILL = BRAND_RADIUS.pill;
@@ -141,6 +142,9 @@ export default function ClientRentalPortalUI({
   const [signDrawn, setSignDrawn] = useState(false);
   const [signing, setSigning] = useState(false);
   const [signErr, setSignErr] = useState("");
+  const [esignConsent, setEsignConsent] = useState(false);
+  const [qConsent, setQConsent] = useSessionConsent("cuepoint_rental_q_consent");
+  useDocumentTitle(`Rental portal — ${profile.businessName || profile.djName || "Rentals & Productions"}`);
 
   const qTotal = questionnaire?.total || 0;
   const qAnswered = questionnaire?.answeredCount || 0;
@@ -196,7 +200,7 @@ export default function ClientRentalPortalUI({
   const dateLine = [fmtDate(rental?.startDate, { month: "short", day: "numeric", year: "numeric" }), fmtDate(rental?.endDate, { month: "short", day: "numeric", year: "numeric" })].filter(Boolean).join(" → ");
 
   const handleSign = async () => {
-    if (!contract || !signDrawn || !String(signName).trim()) return;
+    if (!contract || !signDrawn || !String(signName).trim() || !esignConsent) return;
     setSigning(true);
     setSignErr("");
     try {
@@ -219,11 +223,11 @@ export default function ClientRentalPortalUI({
     }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 8px 22px" }}>
         {logoPhoto
-          ? <img src={logoPhoto} alt="" style={{ width: 36, height: 36, borderRadius: 10, objectFit: "contain" }} />
+          ? <img src={logoPhoto} alt={`${djName} logo`} style={{ width: 36, height: 36, borderRadius: 10, objectFit: "contain" }} />
           : <CueMark size={36} tileFill={brand} barFill="#fff" />}
         <div style={{ minWidth: 0 }}>
           <div style={{ fontWeight: 800, fontSize: 15, color: "#16161A", lineHeight: 1.2 }}>{djName}</div>
-          <div style={{ fontSize: 11, color: "#8E8E93", marginTop: 2 }}>Rental portal</div>
+          <div style={{ fontSize: 11, color: "#4B4B55", marginTop: 2 }}>Rental portal</div>
         </div>
       </div>
       <nav style={{ flex: 1, display: "flex", flexDirection: "column", gap: 4 }}>
@@ -237,7 +241,7 @@ export default function ClientRentalPortalUI({
               border: "none", borderRadius: 12, padding: "10px 12px",
               fontWeight: on ? 800 : 600, fontSize: 14, fontFamily: FONT, cursor: "pointer", textAlign: "left",
             }}>
-              <Icon d={item.icon} size={17} color={on ? brand : "#8E8E93"} />
+              <Icon d={item.icon} size={17} color={on ? brand : "#4B4B55"} />
               <span style={{ flex: 1 }}>{item.label}</span>
               {item.badge ? (
                 <span style={{
@@ -250,13 +254,13 @@ export default function ClientRentalPortalUI({
         })}
       </nav>
       <div style={{ background: "#F6F6FA", borderRadius: 16, padding: "14px 16px", marginTop: 16 }}>
-        <div style={{ ...TYPE.label, color: "#8E8E93", marginBottom: 4 }}>
+        <div style={{ ...TYPE.label, color: "#4B4B55", marginBottom: 4 }}>
           {rental?.fulfillmentType === "dropoff" ? "Drop-off" : "Pickup"}
         </div>
         <div style={{ fontSize: 22, fontWeight: 900, letterSpacing: "-0.03em" }}>
           {days == null ? "—" : days === 0 ? "Today" : days > 0 ? `${days} day${days === 1 ? "" : "s"}` : "Done"}
         </div>
-        <div style={{ fontSize: 12, color: "#8E8E93", marginTop: 4 }}>
+        <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 4 }}>
           {fmtDate(rental?.startDate, { weekday: "long", month: "long", day: "numeric" })}
           {rental?.pickupTime ? ` · ${formatDisplayTime(rental.pickupTime)}` : ""}
         </div>
@@ -268,7 +272,7 @@ export default function ClientRentalPortalUI({
         }}>{initials(clientName)}</div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontWeight: 800, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{clientName}</div>
-          <div style={{ fontSize: 11, color: "#8E8E93" }}>Rental client</div>
+          <div style={{ fontSize: 11, color: "#4B4B55" }}>Rental client</div>
         </div>
       </div>
     </aside>
@@ -291,17 +295,17 @@ export default function ClientRentalPortalUI({
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12, marginBottom: 18 }}>
         <Card>
-          <div style={{ fontSize: 11, fontWeight: 700, color: "#8E8E93", textTransform: "uppercase", letterSpacing: "0.06em" }}>Status</div>
+          <div style={{ fontSize: 11, fontWeight: 700, color: "#4B4B55", textTransform: "uppercase", letterSpacing: "0.06em" }}>Status</div>
           <div style={{ fontWeight: 800, fontSize: 16, marginTop: 6 }}>
             {contract?.status === "Signed" ? "Agreement signed" : contract ? "Agreement pending" : "In progress"}
           </div>
         </Card>
         <Card>
-          <div style={{ fontSize: 11, fontWeight: 700, color: "#8E8E93", textTransform: "uppercase", letterSpacing: "0.06em" }}>Gear</div>
+          <div style={{ fontSize: 11, fontWeight: 700, color: "#4B4B55", textTransform: "uppercase", letterSpacing: "0.06em" }}>Gear</div>
           <div style={{ fontWeight: 800, fontSize: 16, marginTop: 6 }}>{gearItems.length} item{gearItems.length === 1 ? "" : "s"}</div>
         </Card>
         <Card>
-          <div style={{ fontSize: 11, fontWeight: 700, color: "#8E8E93", textTransform: "uppercase", letterSpacing: "0.06em" }}>Balance</div>
+          <div style={{ fontSize: 11, fontWeight: 700, color: "#4B4B55", textTransform: "uppercase", letterSpacing: "0.06em" }}>Balance</div>
           <div style={{ fontWeight: 800, fontSize: 16, marginTop: 6 }}>{invoice ? dollars(due) : "—"}</div>
         </Card>
       </div>
@@ -330,7 +334,7 @@ export default function ClientRentalPortalUI({
           <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 8 }}>Venue</div>
           <div style={{ fontWeight: 700, fontSize: 14 }}>{rental.venue || "Venue"}</div>
           {rental.venueAddress && <div style={{ fontSize: 13, color: "#6B6B76", marginTop: 4, lineHeight: 1.45 }}>{rental.venueAddress}</div>}
-          {rental.venueRoom && <div style={{ fontSize: 12, color: "#8E8E93", marginTop: 6 }}>Room · {rental.venueRoom}</div>}
+          {rental.venueRoom && <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 6 }}>Room · {rental.venueRoom}</div>}
         </Card>
       )}
     </div>
@@ -350,7 +354,7 @@ export default function ClientRentalPortalUI({
           }}>
             <div>
               <div style={{ fontWeight: 700, fontSize: 14 }}>{it.name}</div>
-              {it.category && <div style={{ fontSize: 12, color: "#8E8E93", marginTop: 2 }}>{it.category}</div>}
+              {it.category && <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 2 }}>{it.category}</div>}
             </div>
             <div style={{ fontWeight: 800, fontSize: 14 }}>×{it.qty || 1}</div>
           </div>
@@ -415,10 +419,14 @@ export default function ClientRentalPortalUI({
             </Card>
           ))}
           {qTotal > 0 && (
+            <>
+            <div style={{ marginBottom: 12 }}>
+              <FormConsent id="rental-q-consent" checked={qConsent} onChange={setQConsent} />
+            </div>
             <button
               type="button"
-              disabled={submittingQ}
-              onClick={() => onSubmitQuestionnaire?.()}
+              disabled={submittingQ || !qConsent}
+              onClick={() => { if (qConsent) onSubmitQuestionnaire?.(); }}
               style={{
                 width: "100%", padding: "14px 18px", border: "none", borderRadius: 12,
                 background: brand, color: "#fff", fontWeight: 800, fontSize: 15, fontFamily: FONT,
@@ -427,6 +435,7 @@ export default function ClientRentalPortalUI({
             >
               {submittingQ ? "Sending…" : "Submit form"}
             </button>
+            </>
           )}
         </>
       )}
@@ -473,8 +482,9 @@ export default function ClientRentalPortalUI({
               dangerouslySetInnerHTML={{ __html: contractBodyHtml(contract.filledBody) }}
             />
           )}
-          <div style={{ fontSize: 11, fontWeight: 700, color: "#8E8E93", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>Full legal name</div>
+          <label htmlFor="rental-sign-name" style={{ display: "block", fontSize: 11, fontWeight: 700, color: "#4B4B55", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>Full legal name</label>
           <input
+            id="rental-sign-name"
             value={signName}
             onChange={(e) => setSignName(e.target.value)}
             style={{
@@ -482,28 +492,33 @@ export default function ClientRentalPortalUI({
               border: "1px solid #E4E4EA", borderRadius: BRAND_RADIUS.field, fontFamily: FONT, fontSize: 14,
             }}
           />
-          <div style={{ fontSize: 11, fontWeight: 700, color: "#8E8E93", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>Signature</div>
-          <div
+          <div id="rental-sign-preview-label" style={{ fontSize: 11, fontWeight: 700, color: "#4B4B55", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>Signature</div>
+          <button
+            type="button"
+            aria-labelledby="rental-sign-preview-label"
             onClick={() => setSignDrawn(true)}
             style={{
-              height: 88, borderRadius: 12, border: `2px dashed ${signDrawn ? brand : "#E4E4EA"}`,
+              width: "100%", height: 88, borderRadius: 12, border: `2px dashed ${signDrawn ? brand : "#E4E4EA"}`,
               display: "grid", placeItems: "center", cursor: "pointer", marginBottom: 14,
               background: signDrawn ? tint(brand, 0.06) : "#FAFAFB",
             }}
           >
             {signDrawn && signName
               ? <span style={{ fontFamily: "cursive", fontSize: 30, color: brand }}>{signName}</span>
-              : <span style={{ color: "#8E8E93", fontSize: 13 }}>Tap to sign</span>}
+              : <span style={{ color: "#4B4B55", fontSize: 13 }}>Activate to sign</span>}
+          </button>
+          <div style={{ marginBottom: 12 }}>
+            <EsignConsent id="rental-esign-consent" checked={esignConsent} onChange={setEsignConsent} />
           </div>
-          {signErr && <div style={{ color: "#B91C1C", fontSize: 13, marginBottom: 10 }}>{signErr}</div>}
+          {signErr && <div role="alert" aria-live="polite" style={{ color: "#B91C1C", fontSize: 13, marginBottom: 10 }}>{signErr}</div>}
           <button
             type="button"
-            disabled={signing || !signDrawn || !String(signName).trim()}
+            disabled={signing || !signDrawn || !String(signName).trim() || !esignConsent}
             onClick={handleSign}
             style={{
               width: "100%", padding: "13px 16px", border: "none", borderRadius: 12,
               background: brand, color: "#fff", fontWeight: 800, fontSize: 14, fontFamily: FONT,
-              cursor: signing ? "wait" : "pointer", opacity: (signing || !signDrawn || !String(signName).trim()) ? 0.6 : 1,
+              cursor: signing ? "wait" : "pointer", opacity: (signing || !signDrawn || !String(signName).trim() || !esignConsent) ? 0.6 : 1,
             }}
           >
             {signing ? "Saving…" : "Sign agreement"}
@@ -524,7 +539,7 @@ export default function ClientRentalPortalUI({
           <div style={{ display: "flex", justifyContent: "space-between", gap: 12, marginBottom: 14 }}>
             <div>
               <div style={{ fontWeight: 800, fontSize: 16 }}>Invoice {invoice.id}</div>
-              <div style={{ fontSize: 12, color: "#8E8E93", marginTop: 4 }}>{invoice.status}</div>
+              <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 4 }}>{invoice.status}</div>
             </div>
             <div style={{ textAlign: "right" }}>
               <div style={{ fontWeight: 900, fontSize: 20 }}>{dollars(invoiceTotal)}</div>
@@ -566,7 +581,7 @@ export default function ClientRentalPortalUI({
       <Card style={{ padding: 0, overflow: "hidden" }}>
         <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12, minHeight: 240, background: "#FAFAFC" }}>
           {(messages || []).length === 0 ? (
-            <div style={{ color: "#8E8E93", fontSize: 13 }}>No messages yet.</div>
+            <div style={{ color: "#4B4B55", fontSize: 13 }}>No messages yet.</div>
           ) : (messages || []).map((m) => {
             const mine = m.sender === "client";
             return (
@@ -582,7 +597,8 @@ export default function ClientRentalPortalUI({
           })}
         </div>
         <div style={{ padding: 12, borderTop: "1px solid #F0F0F5", display: "flex", gap: 8 }}>
-          <input value={draft} onChange={(e) => setDraft(e.target.value.slice(0, 2000))} onKeyDown={(e) => { if (e.key === "Enter") sendMessage(draft); }}
+          <label htmlFor="rental-portal-message" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>Message</label>
+          <input id="rental-portal-message" value={draft} onChange={(e) => setDraft(e.target.value.slice(0, 2000))} onKeyDown={(e) => { if (e.key === "Enter") sendMessage(draft); }}
             placeholder="Write a message…" style={{ flex: 1, border: "1px solid #E6E6EE", borderRadius: 12, padding: "10px 12px", fontFamily: FONT }} />
           <button type="button" disabled={sending} onClick={() => sendMessage(draft)} style={{ border: "none", borderRadius: 12, padding: "10px 14px", background: brand, color: "#fff", fontWeight: 800, cursor: "pointer", fontFamily: FONT }}>Send</button>
         </div>
@@ -607,11 +623,11 @@ export default function ClientRentalPortalUI({
       }} className="rental-portal-mobile-bar">
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           {logoPhoto
-            ? <img src={logoPhoto} alt="" style={{ width: 32, height: 32, borderRadius: 8, objectFit: "contain" }} />
+            ? <img src={logoPhoto} alt={`${djName} logo`} style={{ width: 32, height: 32, borderRadius: 8, objectFit: "contain" }} />
             : <CueMark size={32} tileFill={brand} barFill="#fff" />}
           <div>
             <div style={{ fontWeight: 800, fontSize: 14 }}>{djName}</div>
-            <div style={{ fontSize: 11, color: "#8E8E93" }}>Rental portal</div>
+            <div style={{ fontSize: 11, color: "#4B4B55" }}>Rental portal</div>
           </div>
         </div>
         <button type="button" onClick={() => setNavOpen((v) => !v)} style={{
@@ -633,11 +649,10 @@ export default function ClientRentalPortalUI({
 
       <div style={{ display: "flex", maxWidth: 1100, margin: "0 auto", minHeight: "calc(100vh - 60px)" }}>
         <div className="rental-portal-sidebar-wrap">{sidebar}</div>
-        <main style={{ flex: 1, padding: "20px 16px 48px", maxWidth: 720, width: "100%" }}>
+        <main id="main-content" style={{ flex: 1, padding: "20px 16px 48px", maxWidth: 720, width: "100%" }}>
           {body}
-          <div style={{ textAlign: "center", marginTop: 28, fontSize: 11, color: "#9A9AA3" }}>
-            Powered by CuePoint Planning · Rental client portal
-          </div>
+          <PrivacyTermsNotice action="using this rental portal" />
+          <PublicLegalFooter businessName={djName} email={profile?.email} phone={profile?.phone} extra="Rental client portal" />
         </main>
       </div>
 

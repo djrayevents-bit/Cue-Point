@@ -45,7 +45,7 @@ export const LIGHT_THEME = {
   accentDim: BRAND_ACCENT_SOFT,
   accentGlow: "#6C4DF628",
   accentSoft: BRAND_ACCENT_SOFT,
-  green: "#2FBF6B",
+  green: "#1B7A45",
   purple: "#A056E8",
   orange: "#FF7A3C",
   yellow: "#CA8A04",
@@ -53,8 +53,8 @@ export const LIGHT_THEME = {
   pink: "#EC4899",
   info: "#34A9E0",
   text: BRAND_INK,
-  muted: "#8E8E93",
-  mutedLight: "#AEAEB2",
+  muted: "#4B4B55",
+  mutedLight: "#5C5C66",
   white: "#FFFFFF",
 };
 

@@ -3,37 +3,37 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Contact — CuePoint Planning</title>
+  <title>Contact — Cue-Point</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'DM Sans', sans-serif; background: #fafafa; color: #1a1a2e; min-height: 100vh; display: flex; flex-direction: column; }
-    a { color: #6C4DF6; text-decoration: none; }
+    body { font-family: -apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif; background: #fafafa; color: #1a1a2e; min-height: 100vh; display: flex; flex-direction: column; }
+    a { color: #4c32d4; text-decoration: underline; }
+    :focus-visible { outline: 3px solid #4c32d4; outline-offset: 2px; }
+    .skip-link { position: absolute; left: 12px; top: -48px; background: #1a1a2e; color: #fff; padding: 8px 12px; border-radius: 8px; z-index: 200; }
+    .skip-link:focus { top: 12px; }
     nav {
       background: rgba(255,255,255,0.95); backdrop-filter: blur(10px);
       border-bottom: 1px solid #e4e4e7; padding: 0 40px; height: 64px;
       display: flex; align-items: center; justify-content: space-between; gap: 12px;
     }
     .nav-logo { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; color: #1a1a2e; text-decoration: none; }
-    .nav-logo span { color: #6C4DF6; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; display: block; margin-top: -4px; }
+    .nav-logo span { color: #4c32d4; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; display: block; margin-top: -4px; }
     .main { flex: 1; display: flex; align-items: center; justify-content: center; padding: 60px 24px; }
     .card { background: white; border: 1px solid #e4e4e7; border-radius: 20px; padding: 48px; max-width: 520px; width: 100%; text-align: center; box-shadow: 0 4px 24px rgba(0,0,0,0.06); }
-    .icon { font-size: 48px; margin-bottom: 20px; }
     h1 { font-size: 28px; font-weight: 800; color: #1a1a2e; margin-bottom: 8px; letter-spacing: -0.02em; }
-    .sub { font-size: 15px; color: #71717a; margin-bottom: 32px; line-height: 1.6; }
+    .sub { font-size: 15px; color: #3f3f46; margin-bottom: 32px; line-height: 1.6; }
     .email-box { background: #f4f4f5; border: 1px solid #e4e4e7; border-radius: 12px; padding: 16px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
     .email-text { font-size: 15px; font-weight: 600; color: #1a1a2e; }
-    .copy-btn { background: #6C4DF6; color: white; border: none; border-radius: 8px; padding: 8px 16px; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit; transition: opacity 0.15s; }
-    .copy-btn:hover { opacity: 0.85; }
-    .note { font-size: 13px; color: #a1a1aa; margin-bottom: 32px; }
+    .copy-btn { background: #4c32d4; color: white; border: none; border-radius: 8px; padding: 8px 16px; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit; }
+    .copy-btn:hover { opacity: 0.9; }
+    .note { font-size: 13px; color: #3f3f46; margin-bottom: 32px; }
     .divider { border: none; border-top: 1px solid #e4e4e7; margin: 28px 0; }
-    .back-link { font-size: 14px; color: #6C4DF6; font-weight: 600; }
-    footer { background: #1a1a2e; color: #a1a1aa; text-align: center; padding: 24px; font-size: 13px; }
-    footer a { color: #6C4DF6; }
+    .back-link { font-size: 14px; color: #4c32d4; font-weight: 600; }
+    footer { background: #1a1a2e; color: #d4d4d8; text-align: center; padding: 24px; font-size: 13px; }
+    footer a { color: #c4b5fd; }
     @media (max-width: 640px) {
       nav { padding: 10px 16px; height: auto; min-height: 64px; }
-      nav > a:last-child { padding: 8px 12px !important; white-space: nowrap; font-size: 13px !important; }
       .nav-logo { font-size: 15px; min-width: 0; }
       .main { padding: 32px 16px; }
       .card { padding: 28px 18px; }
@@ -43,42 +43,62 @@
   </style>
 </head>
 <body>
-<nav>
-  <a class="nav-logo" href="/">
-    <img src="/favicon.svg" style="width:28px;height:28px;" alt="CuePoint" />
-    <div>CuePoint Planning<span>DJ Platform</span></div>
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<nav aria-label="Contact">
+  <a class="nav-logo" href="/app">
+    <img src="/favicon.svg" style="width:28px;height:28px;" alt="" />
+    <div>Cue-Point<span>DJ Ray Events</span></div>
   </a>
-  <a href="/" style="background:#6C4DF6;color:white;padding:8px 20px;border-radius:8px;font-weight:700;font-size:14px;">← Back to Home</a>
+  <a href="/app" style="background:#4c32d4;color:white;padding:8px 20px;border-radius:8px;font-weight:700;font-size:14px;text-decoration:none;">Back to sign in</a>
 </nav>
 
-<div class="main">
+<main class="main" id="main-content">
   <div class="card">
-    <div class="icon"></div>
     <h1>Get in Touch</h1>
-    <p class="sub">Have a question, found a bug, or want to share feedback? We read every message — usually respond within 24 hours.</p>
+    <p class="sub">Questions about Cue-Point, DJ Ray Events, or a rental can go to the addresses below. We read every message.</p>
 
     <div class="email-box">
-      <span class="email-text">support@cuepointplanning.com</span>
-      <button class="copy-btn" onclick="
-        navigator.clipboard.writeText('support@cuepointplanning.com');
-        this.textContent = ' Copied';
-        setTimeout(() => this.textContent = 'Copy', 2000);
-      ">Copy</button>
+      <span class="email-text" id="support-email">support@cuepointplanning.com</span>
+      <button class="copy-btn" type="button" id="copy-support" aria-describedby="copy-status">Copy support email</button>
     </div>
-    <p class="note">Copy the email above and paste it into your email client.</p>
+    <div class="email-box">
+      <span class="email-text" id="owner-email">djrayevents@gmail.com</span>
+      <button class="copy-btn" type="button" id="copy-owner" aria-describedby="copy-status">Copy business email</button>
+    </div>
+    <p class="note" id="copy-status" aria-live="polite">Rhode Island · Copy an email above and paste it into your email client.</p>
 
     <hr class="divider" />
-    <p style="font-size:14px;color:#71717a;margin-bottom:16px;">Already a user? Use the <strong>Help</strong> button inside the app to send feedback directly.</p>
+    <p style="font-size:14px;color:#3f3f46;margin-bottom:16px;">Already signed in? Use the Help button inside the app to send feedback directly.</p>
     <a class="back-link" href="/app">Open the App →</a>
   </div>
-</div>
+</main>
 
 <footer>
-  <p>&copy; 2026 CuePoint Planning LLC &middot; All rights reserved &middot; <a href="/privacy.html">Privacy</a> &middot; <a href="/terms.html">Terms</a></p>
+  <p>&copy; 2026 DJ Ray Events · Cue-Point · Rhode Island · <a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Service</a></p>
 </footer>
 
 <script>
-  // Update footer link
+  function copyEmail(value, button) {
+    const status = document.getElementById("copy-status");
+    const done = () => {
+      button.textContent = "Copied";
+      if (status) status.textContent = "Copied " + value;
+      setTimeout(() => { button.textContent = button.id === "copy-support" ? "Copy support email" : "Copy business email"; }, 2000);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(value).then(done).catch(() => {
+        if (status) status.textContent = "Copy failed. Select the email and copy it manually.";
+      });
+    } else if (status) {
+      status.textContent = "Select the email and copy it manually.";
+    }
+  }
+  document.getElementById("copy-support").addEventListener("click", function () {
+    copyEmail("support@cuepointplanning.com", this);
+  });
+  document.getElementById("copy-owner").addEventListener("click", function () {
+    copyEmail("djrayevents@gmail.com", this);
+  });
 </script>
 </body>
 </html>

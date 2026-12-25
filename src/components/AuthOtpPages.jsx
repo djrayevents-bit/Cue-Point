@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { supabase } from '../supabase';
-import { BRAND_ACCENT, BRAND_ACCENT_SOFT, BRAND_FONT, BRAND_GRADIENT, BRAND_INK, BRAND_RADIUS } from '../brand';
+import { BRAND_ACCENT, BRAND_FONT, BRAND_GRADIENT, BRAND_INK, BRAND_RADIUS } from '../brand';
 import {
   formatPhoneInput,
   isValidEmail,
@@ -11,6 +11,7 @@ import {
   verifyEmailOtpOnClient,
 } from '../authOtp';
 import { PUBLIC_SIGNUP_ENABLED } from '../privateOs';
+import { PrivacyTermsNotice, PUBLIC_MUTED } from './PublicLegal';
 
 const AUTH_CARD = {
   width: '100%', maxWidth: 420, background: '#fff', borderRadius: 22,
@@ -23,7 +24,7 @@ const AUTH_INPUT = {
   outline: 'none', boxSizing: 'border-box',
 };
 const AUTH_LABEL = {
-  fontSize: 12, color: '#8E8E93', fontWeight: 700, marginBottom: 7, display: 'block',
+  fontSize: 12, color: PUBLIC_MUTED, fontWeight: 700, marginBottom: 7, display: 'block',
   textTransform: 'uppercase', letterSpacing: '0.2em', fontFamily: BRAND_FONT,
 };
 const AUTH_CTA = {
@@ -49,7 +50,7 @@ const ChannelToggle = ({ channel, onChange }) => (
           border: 'none', borderRadius: 10, padding: '11px 10px',
           fontFamily: BRAND_FONT, fontWeight: 800, fontSize: 13, cursor: 'pointer',
           background: channel === opt.id ? '#fff' : 'transparent',
-          color: channel === opt.id ? BRAND_ACCENT : '#8E8E93',
+          color: channel === opt.id ? BRAND_ACCENT : PUBLIC_MUTED,
           boxShadow: channel === opt.id ? '0 1px 4px rgba(0,0,0,0.08)' : 'none',
         }}
       >
@@ -64,10 +65,11 @@ const focusBorder = {
   onBlur: (e) => { e.target.style.borderColor = '#E4E4EA'; },
 };
 
-const PhoneField = ({ value, onChange, label = 'Mobile number', onEnter }) => (
+const PhoneField = ({ value, onChange, label = 'Mobile number', onEnter, id = 'auth-phone' }) => (
   <div style={{ marginBottom: 18 }}>
-    <label style={AUTH_LABEL}>{label}</label>
+    <label htmlFor={id} style={AUTH_LABEL}>{label}</label>
     <input
+      id={id}
       value={value}
       onChange={(e) => onChange(formatPhoneInput(e.target.value))}
       placeholder="(555) 000-0000"
@@ -78,7 +80,7 @@ const PhoneField = ({ value, onChange, label = 'Mobile number', onEnter }) => (
       style={AUTH_INPUT}
       {...focusBorder}
     />
-    <div style={{ fontSize: 12, color: '#AEAEB2', marginTop: 6 }}>
+    <div style={{ fontSize: 12, color: PUBLIC_MUTED, marginTop: 6 }}>
       US numbers work as 10 digits — we’ll send a text to +1…
     </div>
   </div>
@@ -195,14 +197,14 @@ export function LoginPage({ AuthShell, goToSignup }) {
       topRight={PUBLIC_SIGNUP_ENABLED ? (
         <div style={{ fontSize: 14, color: 'rgba(255,255,255,0.75)' }}>
           New here?{' '}
-          <span onClick={goToSignup} style={{ color: '#fff', fontWeight: 800, cursor: 'pointer' }}>Start free →</span>
+          <button type="button" onClick={goToSignup} style={{ color: '#fff', fontWeight: 800, cursor: 'pointer', background: 'none', border: 'none', fontFamily: BRAND_FONT, fontSize: 14 }}>Start free →</button>
         </div>
       ) : null}
       footerItems={['Password-free', 'Cloud synced', 'Works everywhere']}
     >
       <div style={AUTH_CARD}>
-        <div style={{ fontSize: 28, fontWeight: 900, letterSpacing: '-0.03em', color: BRAND_INK, marginBottom: 6 }}>Welcome back</div>
-        <div style={{ fontSize: 14, color: '#8E8E93', marginBottom: 22 }}>
+        <h1 style={{ fontSize: 28, fontWeight: 900, letterSpacing: '-0.03em', color: BRAND_INK, marginBottom: 6 }}>Welcome back</h1>
+        <div style={{ fontSize: 14, color: PUBLIC_MUTED, marginBottom: 22 }}>
           {step === 'identify'
             ? 'We’ll text or email you a one-time code — no password. Invited partners can sign in with their own email.'
             : `Enter the code we sent to ${maskDestination(channel, sentTo)}.`}
@@ -213,8 +215,9 @@ export function LoginPage({ AuthShell, goToSignup }) {
             <ChannelToggle channel={channel} onChange={(c) => { setChannel(c); setError(''); setInfo(''); setVerifyEmail(''); }} />
             {channel === 'email' ? (
               <div style={{ marginBottom: 18 }}>
-                <label style={AUTH_LABEL}>Email</label>
+                <label htmlFor="login-email" style={AUTH_LABEL}>Email</label>
                 <input
+                  id="login-email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
@@ -238,8 +241,9 @@ export function LoginPage({ AuthShell, goToSignup }) {
 
         {step === 'code' && (
           <div style={{ marginBottom: 18 }}>
-            <label style={AUTH_LABEL}>One-time code</label>
+            <label htmlFor="login-code" style={AUTH_LABEL}>One-time code</label>
             <input
+              id="login-code"
               value={code}
               onChange={(e) => setCode(e.target.value.replace(/[^\d]/g, '').slice(0, 8))}
               placeholder="6-digit code"
@@ -263,7 +267,7 @@ export function LoginPage({ AuthShell, goToSignup }) {
         )}
 
         {info && !error && (
-          <div style={{
+          <div role="status" aria-live="polite" style={{
             background: '#F0F7FF', border: '1px solid #BFDBFE', borderRadius: 10,
             padding: '11px 14px', fontSize: 13, color: '#1D4ED8', marginBottom: 16,
           }}
@@ -273,7 +277,7 @@ export function LoginPage({ AuthShell, goToSignup }) {
         )}
 
         {error && (
-          <div style={{
+          <div role="alert" aria-live="polite" style={{
             background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 10,
             padding: '11px 14px', fontSize: 13, color: '#DC2626', marginBottom: 16,
           }}
@@ -300,12 +304,13 @@ export function LoginPage({ AuthShell, goToSignup }) {
             onClick={sendCode}
             style={{
               width: '100%', marginTop: 12, background: 'none', border: 'none',
-              color: '#8E8E93', fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: BRAND_FONT,
+              color: PUBLIC_MUTED, fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: BRAND_FONT,
             }}
           >
             Resend code
           </button>
         )}
+        <PrivacyTermsNotice action="signing in" />
       </div>
     </AuthShell>
   );
@@ -402,45 +407,34 @@ export function SignupPage({ AuthShell, goToLogin }) {
       topRight={(
         <div style={{ fontSize: 14, color: 'rgba(255,255,255,0.75)' }}>
           Have an account?{' '}
-          <span onClick={goToLogin} style={{ color: '#fff', fontWeight: 800, cursor: 'pointer' }}>Sign in →</span>
+          <button type="button" onClick={goToLogin} style={{ color: '#fff', fontWeight: 800, cursor: 'pointer', background: 'none', border: 'none', fontFamily: BRAND_FONT, fontSize: 14 }}>Sign in →</button>
         </div>
       )}
       footerItems={['Password-free', 'Cloud synced', 'Clients sign from any device']}
     >
       <div style={AUTH_CARD}>
-        <div style={{ fontSize: 26, fontWeight: 900, letterSpacing: '-0.03em', color: BRAND_INK, marginBottom: 18 }}>
+        <h1 style={{ fontSize: 26, fontWeight: 900, letterSpacing: '-0.03em', color: BRAND_INK, marginBottom: 18 }}>
           Create your account
-        </div>
-
-        <div style={{
-          display: 'flex', alignItems: 'center', gap: 16, marginBottom: 20,
-          background: BRAND_ACCENT_SOFT, border: `1px solid ${BRAND_ACCENT}35`,
-          borderRadius: 14, padding: '14px 16px',
-        }}
-        >
-          <div style={{ fontSize: 26, fontWeight: 900, color: BRAND_ACCENT, letterSpacing: '-0.02em', whiteSpace: 'nowrap' }}>
-            $20<span style={{ fontSize: 13, fontWeight: 600 }}>/mo</span>
-          </div>
-          <div>
-            <div style={{ fontSize: 11, fontWeight: 800, color: BRAND_ACCENT, letterSpacing: '0.06em', textTransform: 'uppercase', marginBottom: 2 }}>Founding Member</div>
-            <div style={{ fontSize: 12, color: '#6B6B76', lineHeight: 1.4 }}>Locked for life · first 25 only — then $50/mo</div>
-          </div>
-        </div>
+        </h1>
+        <p style={{ fontSize: 13, color: PUBLIC_MUTED, marginBottom: 18, lineHeight: 1.5 }}>
+          Public sign-up is closed. This screen is unused unless the owner reopens account creation.
+        </p>
 
         {step === 'identify' && (
           <>
-            <div style={{ fontSize: 13, color: '#8E8E93', marginBottom: 10, lineHeight: 1.45 }}>
+            <div style={{ fontSize: 13, color: PUBLIC_MUTED, marginBottom: 10, lineHeight: 1.45 }}>
               How should we send your sign-in codes?
             </div>
             <ChannelToggle channel={channel} onChange={(c) => { setChannel(c); setError(''); }} />
 
             <div style={{ marginBottom: 14 }}>
-              <label style={AUTH_LABEL}>Your DJ / Business Name</label>
-              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. DJ Smith" style={AUTH_INPUT} {...focusBorder} />
+              <label htmlFor="signup-name" style={AUTH_LABEL}>Your DJ / Business Name</label>
+              <input id="signup-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. DJ Smith" style={AUTH_INPUT} {...focusBorder} />
             </div>
             <div style={{ marginBottom: 14 }}>
-              <label style={AUTH_LABEL}>Email {channel === 'sms' ? '(billing & receipts)' : ''}</label>
+              <label htmlFor="signup-email" style={AUTH_LABEL}>Email {channel === 'sms' ? '(billing & receipts)' : ''}</label>
               <input
+                id="signup-email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
@@ -458,11 +452,12 @@ export function SignupPage({ AuthShell, goToLogin }) {
 
         {step === 'code' && (
           <div style={{ marginBottom: 18 }}>
-            <div style={{ fontSize: 14, color: '#8E8E93', marginBottom: 14, lineHeight: 1.5 }}>
+            <div style={{ fontSize: 14, color: PUBLIC_MUTED, marginBottom: 14, lineHeight: 1.5 }}>
               We sent a code to <strong style={{ color: BRAND_INK }}>{maskDestination(channel, sentTo)}</strong>.
             </div>
-            <label style={AUTH_LABEL}>One-time code</label>
+            <label htmlFor="signup-code" style={AUTH_LABEL}>One-time code</label>
             <input
+              id="signup-code"
               value={code}
               onChange={(e) => setCode(e.target.value.replace(/[^\d]/g, '').slice(0, 8))}
               placeholder="6-digit code"
@@ -513,17 +508,14 @@ export function SignupPage({ AuthShell, goToLogin }) {
             onClick={sendCode}
             style={{
               width: '100%', marginTop: 12, background: 'none', border: 'none',
-              color: '#8E8E93', fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: BRAND_FONT,
+              color: PUBLIC_MUTED, fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: BRAND_FONT,
             }}
           >
             Resend code
           </button>
         )}
 
-        <div style={{ fontSize: 12, color: '#AEAEB2', textAlign: 'center', marginTop: 14, lineHeight: 1.55 }}>
-          $20/mo after setup · cancel anytime.<br />
-          By signing up you agree to our <span style={{ color: BRAND_INK, fontWeight: 600 }}>Terms of Service</span>.
-        </div>
+        <PrivacyTermsNotice action="creating an account" style={{ textAlign: 'center' }} />
       </div>
     </AuthShell>
   );
@@ -604,12 +596,14 @@ export function PhoneLoginSetup({ profilePhone, onProfilePhone }) {
   return (
     <div style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid #EEEEF2' }}>
       <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>Text message login</div>
-      <div style={{ fontSize: 12, color: '#8E8E93', marginBottom: 12, lineHeight: 1.45 }}>
+      <div style={{ fontSize: 12, color: PUBLIC_MUTED, marginBottom: 12, lineHeight: 1.45 }}>
         Verify your mobile so you can get a login code by text (same number every time).
       </div>
       {step !== 'done' && (
         <>
+          <label htmlFor="profile-phone" style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 6 }}>Mobile number</label>
           <input
+            id="profile-phone"
             value={phone}
             onChange={(e) => setPhone(formatPhoneInput(e.target.value))}
             placeholder="(555) 000-0000"
@@ -620,17 +614,21 @@ export function PhoneLoginSetup({ profilePhone, onProfilePhone }) {
             }}
           />
           {step === 'code' && (
-            <input
-              value={code}
-              onChange={(e) => setCode(e.target.value.replace(/[^\d]/g, '').slice(0, 8))}
-              placeholder="6-digit code"
-              inputMode="numeric"
-              style={{
-                width: '100%', background: '#fff', border: '1px solid #E4E4EA', borderRadius: 12,
-                padding: '10px 14px', fontSize: 16, fontWeight: 700, letterSpacing: '0.15em',
-                fontFamily: BRAND_FONT, marginBottom: 10, boxSizing: 'border-box',
-              }}
-            />
+            <>
+              <label htmlFor="profile-phone-code" style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 6 }}>Verification code</label>
+              <input
+                id="profile-phone-code"
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/[^\d]/g, '').slice(0, 8))}
+                placeholder="6-digit code"
+                inputMode="numeric"
+                style={{
+                  width: '100%', background: '#fff', border: '1px solid #E4E4EA', borderRadius: 12,
+                  padding: '10px 14px', fontSize: 16, fontWeight: 700, letterSpacing: '0.15em',
+                  fontFamily: BRAND_FONT, marginBottom: 10, boxSizing: 'border-box',
+                }}
+              />
+            </>
           )}
           <button
             type="button"

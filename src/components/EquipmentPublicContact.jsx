@@ -20,6 +20,7 @@ import {
   writeUserDataKey,
 } from "../equipmentScanSessionApi";
 import { isPartnerUser } from "../partnerAccess";
+import { PublicLegalFooter, SkipToMain, useDocumentTitle } from "./PublicLegal";
 
 const fieldStyle = {
   width: "100%",
@@ -36,7 +37,8 @@ const fieldStyle = {
 function PageShell({ children }) {
   return (
     <div style={{ minHeight: "100vh", background: C.bg, color: C.text, fontFamily: BRAND_FONT }}>
-      <main style={{ maxWidth: 520, margin: "0 auto", padding: "28px 18px 48px", display: "flex", flexDirection: "column", gap: 16 }}>
+      <SkipToMain />
+      <main id="main-content" style={{ maxWidth: 520, margin: "0 auto", padding: "28px 18px 48px", display: "flex", flexDirection: "column", gap: 16 }}>
         {children}
       </main>
     </div>
@@ -160,6 +162,7 @@ export function EquipmentTagPublicPage({ id }) {
   }
 
   const shown = contact || DEFAULT_PUBLIC_CONTACT;
+  useDocumentTitle(missing ? "Equipment tag — Cue-Point" : `${shown.businessName} equipment tag`);
 
   return (
     <PageShell>
@@ -203,7 +206,7 @@ export function EquipmentTagPublicPage({ id }) {
         {!missing && contact ? (
           <>
             {shown.logoUrl ? (
-              <img src={shown.logoUrl} alt="" style={{ width: 72, height: 72, objectFit: "cover", borderRadius: 16, margin: "0 auto 12px", display: "block" }} />
+              <img src={shown.logoUrl} alt={`${shown.businessName} logo`} style={{ width: 72, height: 72, objectFit: "cover", borderRadius: 16, margin: "0 auto 12px", display: "block" }} />
             ) : null}
             <p style={{ margin: 0, letterSpacing: "0.14em", textTransform: "uppercase", fontSize: 12, fontWeight: 800, color: C.muted }}>This equipment belongs to</p>
             <h1 style={{ margin: "8px 0 10px", fontSize: 32, lineHeight: 1.15 }}>{shown.businessName}</h1>
@@ -225,6 +228,7 @@ export function EquipmentTagPublicPage({ id }) {
           Owner? Manage this item
         </a>
       )}
+      <PublicLegalFooter businessName={shown.businessName} email={shown.email} phone={shown.phone} extra="Equipment tag" />
     </PageShell>
   );
 }
