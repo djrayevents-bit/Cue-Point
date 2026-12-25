@@ -17,6 +17,24 @@ export const invoicePaidAmount = (inv) => {
   return Number(inv?.paid) || 0;
 };
 
+export const invoiceLineAmount = (li) => {
+  if (li?.amount != null && li.amount !== "" && Number.isFinite(Number(li.amount))) {
+    return Number(li.amount) || 0;
+  }
+  return (Number(li?.qty) || 1) * (Number(li?.rate) || 0);
+};
+
+/** Prefer the stored invoice total (includes rental discounts) over qty × rate. */
+export const invoiceTotalAmount = (inv) => {
+  if (inv?.amount != null && inv.amount !== "" && Number.isFinite(Number(inv.amount))) {
+    return Number(inv.amount) || 0;
+  }
+  if (Array.isArray(inv?.lineItems) && inv.lineItems.length) {
+    return inv.lineItems.reduce((sum, li) => sum + invoiceLineAmount(li), 0);
+  }
+  return 0;
+};
+
 /** Paid totals for an event — invoices (by eventId) are source of truth when present. */
 export const eventPaidTotals = (ev, invoices) => {
   const linked = (invoices || []).filter(i => invoiceLinksToEvent(i, ev));

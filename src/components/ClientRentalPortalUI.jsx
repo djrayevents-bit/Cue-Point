@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { BRAND_FONT, BRAND_RADIUS, TYPE } from "../brand";
 import { CueMark } from "./CuePointLogo";
 import { formatDisplayTime } from "../timeFormat";
+import { invoicePaidAmount } from "../eventMoney";
 
 const FONT = BRAND_FONT;
 const PILL = BRAND_RADIUS.pill;
@@ -20,7 +21,9 @@ function tint(hex, a) {
   return `rgba(${r},${g},${b},${a})`;
 }
 function dollars(n) {
-  return `$${Math.max(0, Math.round(Number(n) || 0)).toLocaleString()}`;
+  const value = Math.round(Number(n) || 0);
+  const abs = Math.abs(value).toLocaleString();
+  return value < 0 ? `−$${abs}` : `$${abs}`;
 }
 function escapeHtml(s) {
   return String(s ?? "")
@@ -124,6 +127,8 @@ export default function ClientRentalPortalUI({
   parsePhotoAnswer,
   onSignContract,
   focusedPage = null,
+  messages = [],
+  onSendMessage,
 }) {
   const brand = profile.brandColor || "#6C4DF6";
   const djName = profile.businessName || profile.djName || "Your DJ";
@@ -143,7 +148,7 @@ export default function ClientRentalPortalUI({
   const contract = contracts[0] || null;
   const invoice = invoices[0] || null;
   const invoiceTotal = Number(invoice?.amount) || 0;
-  const paid = (Number(invoice?.depositPaid) || 0) + (Number(invoice?.balancePaid) || 0) + (Number(invoice?.paid) || 0);
+  const paid = invoicePaidAmount(invoice);
   const due = Math.max(0, invoiceTotal - paid);
   const gearItems = rental?.items || [];
 
@@ -182,6 +187,7 @@ export default function ClientRentalPortalUI({
     qTotal > 0 && { id: "questionnaire", label: "Form", icon: ICONS.questionnaire, badge: qLeft || null },
     { id: "documents", label: "Documents", icon: ICONS.documents, badge: contract && contract.status !== "Signed" ? 1 : null },
     invoices.length > 0 && { id: "payment", label: "Payments", icon: ICONS.payments, badge: due > 0 ? 1 : null },
+    { id: "messages", label: "Messages", icon: ICONS.documents },
   ].filter(Boolean).filter((item) => !focusedPage || item.id === focusedPage);
 
   const active = focusedPage || section || "home";
@@ -536,10 +542,60 @@ export default function ClientRentalPortalUI({
     </div>
   );
 
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [msgErr, setMsgErr] = useState("");
+  const sendMessage = async (text) => {
+    const t = String(text || "").trim().slice(0, 2000);
+    if (!t || sending) return;
+    setSending(true);
+    setMsgErr("");
+    try {
+      await onSendMessage?.(t);
+      setDraft("");
+    } catch (e) {
+      setMsgErr(e?.message || "Could not send that message.");
+    } finally {
+      setSending(false);
+    }
+  };
+  const messagesPage = (
+    <div>
+      <h2 style={{ margin: "0 0 6px", fontSize: 22, fontWeight: 900 }}>Messages</h2>
+      <p style={{ margin: "0 0 16px", fontSize: 13, color: "#6B6B76" }}>Write here and the owner will see it on this rental.</p>
+      <Card style={{ padding: 0, overflow: "hidden" }}>
+        <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12, minHeight: 240, background: "#FAFAFC" }}>
+          {(messages || []).length === 0 ? (
+            <div style={{ color: "#8E8E93", fontSize: 13 }}>No messages yet.</div>
+          ) : (messages || []).map((m) => {
+            const mine = m.sender === "client";
+            return (
+              <div key={m.id} style={{ alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "82%" }}>
+                <div style={{
+                  background: mine ? brand : "#fff", color: mine ? "#fff" : "#16161A",
+                  border: mine ? "none" : "1px solid #EDEDF3",
+                  borderRadius: mine ? "16px 16px 4px 16px" : "16px 16px 16px 4px",
+                  padding: "10px 12px", fontSize: 14, whiteSpace: "pre-wrap",
+                }}>{m.text}</div>
+              </div>
+            );
+          })}
+        </div>
+        <div style={{ padding: 12, borderTop: "1px solid #F0F0F5", display: "flex", gap: 8 }}>
+          <input value={draft} onChange={(e) => setDraft(e.target.value.slice(0, 2000))} onKeyDown={(e) => { if (e.key === "Enter") sendMessage(draft); }}
+            placeholder="Write a message…" style={{ flex: 1, border: "1px solid #E6E6EE", borderRadius: 12, padding: "10px 12px", fontFamily: FONT }} />
+          <button type="button" disabled={sending} onClick={() => sendMessage(draft)} style={{ border: "none", borderRadius: 12, padding: "10px 14px", background: brand, color: "#fff", fontWeight: 800, cursor: "pointer", fontFamily: FONT }}>Send</button>
+        </div>
+        {msgErr ? <div style={{ color: "#B91C1C", fontSize: 12, fontWeight: 700, padding: "0 12px 12px" }}>{msgErr}</div> : null}
+      </Card>
+    </div>
+  );
+
   const body = active === "gear" ? gear
     : active === "questionnaire" ? questionnairePage
     : active === "documents" ? documents
     : active === "payment" ? payment
+    : active === "messages" ? messagesPage
     : home;
 
   return (

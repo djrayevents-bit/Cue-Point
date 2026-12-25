@@ -49,10 +49,16 @@ const daysSince = (raw, from = startOfToday()) => {
 };
 
 const invTotal = (inv) => {
-  if (inv?.lineItems?.length) {
-    return inv.lineItems.reduce((s, li) => s + (Number(li.qty) || 1) * (Number(li.rate) || 0), 0);
+  if (inv?.amount != null && inv.amount !== "" && Number.isFinite(Number(inv.amount))) {
+    return Number(inv.amount) || 0;
   }
-  return Number(inv?.amount) || 0;
+  if (inv?.lineItems?.length) {
+    return inv.lineItems.reduce((s, li) => {
+      if (li?.amount != null && li.amount !== "" && Number.isFinite(Number(li.amount))) return s + (Number(li.amount) || 0);
+      return s + (Number(li.qty) || 1) * (Number(li.rate) || 0);
+    }, 0);
+  }
+  return 0;
 };
 
 const invBalance = (inv) => Math.max(0, invTotal(inv) - invoicePaidAmount(inv));

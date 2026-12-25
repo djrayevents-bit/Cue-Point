@@ -13,6 +13,7 @@ const {
   publicQuestionnaireInstance,
 } = require("./_lib/publicProfile");
 const { sanitizeSignerName, sanitizeSignatureData, serverSignedAt } = require("./_lib/signature");
+const { appendPortalMessage, publicPortalMessage, publicPortalMessages } = require("./_lib/portalMessages");
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -157,6 +158,7 @@ module.exports = async function handler(req, res) {
       requests: arr(blob.requests).filter(r => sameEvent(r, id)).map(publicPortalRequest).filter(Boolean),
       questionnaireInstances: questionnaireInstances.map(publicQuestionnaireInstance).filter(Boolean),
       djTimelines: { [id]: publicPortalTimeline(tl[id] || tl[Number(id)] || []) },
+      messages: publicPortalMessages(thisEvent?.portalMessages),
       pricingPackages: publicPackages,
       pricingAddOns: publicAddOns,
       portalSettings: {
@@ -399,6 +401,33 @@ module.exports = async function handler(req, res) {
       );
       if (tlErr) return res.status(500).json({ error: "Could not save" });
       return res.status(200).json({ ok: true, items: nextItems });
+    }
+
+    if (action === "sendPortalMessage") {
+      if (await isRateLimited(`portal-msg:${ip}:${id}`, { limit: 8, windowMs: 60 * 1000 })) {
+        return res.status(429).json({ error: "Too many messages. Please wait a moment." });
+      }
+      const events = Array.isArray(blob.events) ? blob.events : [];
+      const idx = events.findIndex((e) => String(e.id) === id);
+      if (idx < 0) return res.status(404).json({ error: "Event not found" });
+      const appended = appendPortalMessage(events[idx].portalMessages, {
+        sender: "client",
+        text: req.body?.text,
+      });
+      if (!appended.ok) return res.status(400).json({ error: appended.error });
+      const updatedEvents = events.map((e, i) => (
+        i === idx ? { ...e, portalMessages: appended.messages } : e
+      ));
+      const { error: writeErr } = await supabase.from("user_data").upsert(
+        { user_id: djUserId, key: "events", value: updatedEvents, updated_at: new Date().toISOString() },
+        { onConflict: "user_id,key" }
+      );
+      if (writeErr) return res.status(500).json({ error: "Could not save" });
+      return res.status(200).json({
+        ok: true,
+        message: publicPortalMessage(appended.message),
+        messages: publicPortalMessages(appended.messages),
+      });
     }
 
     if (action === "signContract") {

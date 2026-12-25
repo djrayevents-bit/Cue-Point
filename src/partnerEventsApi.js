@@ -63,7 +63,8 @@ export async function sendOwnerEventForApproval(event, ownerComment) {
     owner_comment: String(ownerComment || "").trim() || null,
   };
 
-  if (existing.data?.id) {
+  const reusable = existing.data?.status === "pending_partner_approval" || existing.data?.status === "changes_requested";
+  if (existing.data?.id && reusable) {
     const { data, error } = await supabase
       .from(TABLE)
       .update(payload)
@@ -81,6 +82,14 @@ export async function sendOwnerEventForApproval(event, ownerComment) {
 
 export async function acceptPartnerSubmission(row, setEvents) {
   const event = ownerEventFromPartnerRequest(row);
+  const { data, error } = await supabase
+    .from(TABLE)
+    .update({ status: "accepted", owner_event_id: event.id })
+    .eq("id", row.id)
+    .eq("status", "submitted")
+    .select("*")
+    .single();
+  if (error) throw error;
   if (typeof setEvents === "function") {
     setEvents((prev) => {
       const list = Array.isArray(prev) ? prev : [];
@@ -90,13 +99,6 @@ export async function acceptPartnerSubmission(row, setEvents) {
       return [event, ...list];
     });
   }
-  const { data, error } = await supabase
-    .from(TABLE)
-    .update({ status: "accepted", owner_event_id: event.id })
-    .eq("id", row.id)
-    .select("*")
-    .single();
-  if (error) throw error;
   return { request: data, event };
 }
 

@@ -30,6 +30,19 @@ const extra = evaluateScan({ item: cable, event, events: [event, other], rentals
 assert(extra.warnings.includes("not_on_list"), "item missing from the event list is flagged");
 assert(extra.warnings.includes("reserved_elsewhere"), "item reserved on another event is flagged");
 
+const rental = { id: 20, startDate: "2026-06-12", endDate: "2026-06-12", gearIds: [7], items: [{ equipmentId: 7, qty: 1 }], gearPack: { toEvent: [], toHome: [] } };
+const rentalSession = makeScanSession({ eventId: 20, mode: "toEvent", now: Date.parse("2026-06-12T12:00:00Z") });
+const rentalScan = evaluateScan({
+  item: speaker,
+  event: rental,
+  events: [],
+  rentals: [rental],
+  session: rentalSession,
+  today: "2026-06-12",
+  now: Date.parse("2026-06-12T13:00:00Z"),
+});
+assert(!rentalScan.warnings.includes("reserved_elsewhere"), "the current rental is not treated as reserved elsewhere");
+
 const added = applyScanToEvent(event, 8, "toEvent", { addToList: true });
 assert(added.gearIds.map(String).includes("8"), "add anyway puts the item on the event");
 assert(packProgress(added, [speaker, cable], "toEvent").packed === 1, "progress counts packed items");

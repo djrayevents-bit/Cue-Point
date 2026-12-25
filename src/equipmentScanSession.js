@@ -44,7 +44,7 @@ export function evaluateScan({
   if (idsInclude(loadedIds, item.id)) warnings.push("duplicate");
 
   const holds = reservationsOnDate(item, today, { events, rentals })
-    .filter((row) => !(row.kind === "event" && String(row.id) === String(event.id)));
+    .filter((row) => String(row.id) !== String(event.id));
   if (holds.length) warnings.push("reserved_elsewhere");
 
   return {
