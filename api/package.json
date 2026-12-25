@@ -6,6 +6,6 @@
     "@supabase/supabase-js": "^2.121.0",
     "@upstash/redis": "^1.41.1",
     "resend": "^6.51.2",
-    "stripe": "^14.21.0"
+    "stripe": "^23.4.0"
   }
 }

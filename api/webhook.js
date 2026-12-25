@@ -1,5 +1,12 @@
-const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
+const Stripe = require("stripe");
 const { createClient } = require("@supabase/supabase-js");
+
+// stripe 23 defaults to 2026-12-16.endive, which removes invoice.subscription
+// and other fields this webhook still reads. Pin the same version as api/stripe.js.
+// Construct per request: stripe 23 throws if the secret key is missing at import.
+function createStripeClient() {
+  return new Stripe(process.env.STRIPE_SECRET_KEY, { apiVersion: "2023-10-16" });
+}
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -88,11 +95,14 @@ module.exports = async (req, res) => {
 
   const sig = req.headers["stripe-signature"];
   const rawBody = await getRawBody(req);
+  const stripe = createStripeClient();
 
   let event;
   try {
     event = stripe.webhooks.constructEvent(rawBody, sig, process.env.STRIPE_WEBHOOK_SECRET);
   } catch (err) {
+    // stripe 23 includes signing-secret length and suffix in some diagnostics.
+    // Keep that detail in server logs only.
     console.error("Webhook signature failed:", err.message);
     return res.status(400).json({ error: "Webhook error" });
   }
