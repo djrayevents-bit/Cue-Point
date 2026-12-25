@@ -167,6 +167,33 @@ export function filterRecordsByBusiness(list, activeId, fallback = DJ_RAY_BUSINE
   return rows.filter((row) => recordMatchesBusiness(row, activeId, fallback));
 }
 
+function recordKey(row) {
+  if (!row || typeof row !== "object") return "";
+  if (row.id != null && row.id !== "") return String(row.id);
+  if (row.token != null && row.token !== "") return String(row.token);
+  return "";
+}
+
+/**
+ * If a write saved only the currently visible business slice, put back every
+ * record the filter was hiding. Visible records still add, edit, delete, and reorder.
+ */
+export function mergeScopedBusinessWrite(prev, next, activeId, fallback = DJ_RAY_BUSINESS_ID, isVisible = null) {
+  if (!Array.isArray(next)) return next;
+  const full = Array.isArray(prev) ? prev : [];
+  if (isAllBusinesses(activeId) || !full.length) return next;
+  const nextIds = new Set(next.map(recordKey).filter(Boolean));
+  const hidden = full.filter((row) => {
+    const key = recordKey(row);
+    if (key && nextIds.has(key)) return false;
+    const visible = typeof isVisible === "function"
+      ? isVisible(row)
+      : recordMatchesBusiness(row, activeId, fallback);
+    return !visible;
+  });
+  return hidden.length ? [...next, ...hidden] : next;
+}
+
 export function createBusinessIdForSelection(activeId, { rentals = false } = {}) {
   if (rentals) {
     if (!isAllBusinesses(activeId)) return String(activeId);

@@ -9,6 +9,7 @@ import {
   equipmentVisibleForBusiness,
   filterRecordsByBusiness,
   mapGearTagToBusinessId,
+  mergeScopedBusinessWrite,
   migrateBusinessStore,
 } from "./businesses.js";
 
@@ -115,5 +116,42 @@ const stale = ensureBusinessList([
   { id: DJ_RAY_BUSINESS_ID, name: "Dev DJ", documentBusinessName: "Dev DJ" },
 ], profile);
 assert(stale[0].name === "DJ Ray Events", "placeholder DJ Ray name picks up the saved profile name");
+
+const bothEvents = [
+  { id: 1, name: "DJ Wedding", businessId: DJ_RAY_BUSINESS_ID },
+  { id: 2, name: "Rentals Gala", businessId: RENTALS_BUSINESS_ID },
+];
+const editedVisibleEvents = [{ id: 1, name: "DJ Wedding updated", businessId: DJ_RAY_BUSINESS_ID }];
+const mergedEvents = mergeScopedBusinessWrite(bothEvents, editedVisibleEvents, DJ_RAY_BUSINESS_ID);
+assert(mergedEvents.some((row) => row.id === 2 && row.name === "Rentals Gala"), "editing a DJ event keeps the rentals event");
+assert(mergedEvents.some((row) => row.id === 1 && row.name === "DJ Wedding updated"), "editing a DJ event saves the visible change");
+const deletedVisibleEvents = mergeScopedBusinessWrite(bothEvents, [], DJ_RAY_BUSINESS_ID);
+assert(deletedVisibleEvents.length === 1 && deletedVisibleEvents[0].id === 2, "deleting the visible DJ event keeps the hidden rentals event");
+
+const bothClients = [
+  { id: 10, name: "Ada", businessId: DJ_RAY_BUSINESS_ID },
+  { id: 11, name: "Bo", businessId: RENTALS_BUSINESS_ID },
+];
+const mergedClients = mergeScopedBusinessWrite(
+  bothClients,
+  [{ id: 11, name: "Bo updated", businessId: RENTALS_BUSINESS_ID }],
+  RENTALS_BUSINESS_ID,
+);
+assert(mergedClients.some((row) => row.id === 10 && row.name === "Ada"), "editing a rentals client keeps the DJ client");
+assert(mergedClients.some((row) => row.id === 11 && row.name === "Bo updated"), "editing a rentals client saves the visible change");
+
+const bothInvoices = [
+  { id: "INV-1", amount: 100, businessId: DJ_RAY_BUSINESS_ID },
+  { id: "INV-2", amount: 200, businessId: RENTALS_BUSINESS_ID },
+];
+const paidVisible = mergeScopedBusinessWrite(
+  bothInvoices,
+  [{ id: "INV-1", amount: 100, paid: 100, businessId: DJ_RAY_BUSINESS_ID }],
+  DJ_RAY_BUSINESS_ID,
+);
+assert(paidVisible.some((row) => row.id === "INV-2" && row.amount === 200), "recording a DJ payment keeps the rentals invoice");
+assert(paidVisible.some((row) => row.id === "INV-1" && row.paid === 100), "recording a DJ payment saves the visible invoice");
+const allWrite = mergeScopedBusinessWrite(bothInvoices, [{ id: "INV-1", amount: 100, businessId: DJ_RAY_BUSINESS_ID }], ALL_BUSINESSES_ID);
+assert(allWrite.length === 1, "All businesses writes are left as the caller saved them");
 
 console.log("businesses tests passed");

@@ -47,7 +47,7 @@ import {
   ALL_BUSINESSES_ID, DJ_RAY_BUSINESS_ID, RENTALS_BUSINESS_ID,
   brandingProfileForRecord, createBusinessIdForSelection, ensureBusinessList,
   equipmentVisibleForBusiness, filterRecordsByBusiness, gearTagLabel,
-  isAllBusinesses, migrateBusinessStore, stampRecordBusiness,
+  isAllBusinesses, mergeScopedBusinessWrite, migrateBusinessStore, stampRecordBusiness,
 } from './businesses';
 import { BusinessSwitcher, BusinessSelect } from './components/BusinessSwitcher';
 import { BusinessProfiles } from './components/BusinessProfiles';
@@ -1199,13 +1199,26 @@ const AppProvider = ({ children }) => {
   const stampNew = (row, fallback) => stampRecordBusiness(row, row?.businessId || fallback);
   const wrapStamp = (setter, fallback, inherit) => (updater) => {
     setter((prev) => {
-      const next = typeof updater === "function" ? updater(prev) : updater;
+      const incoming = typeof updater === "function" ? updater(prev) : updater;
+      const next = mergeScopedBusinessWrite(prev, incoming, activeBusinessId, fallback);
       if (!Array.isArray(next)) return next;
       return next.map((row) => {
         if (!row || typeof row !== "object" || row.businessId) return row;
         const inherited = inherit ? inherit(row, prev) : "";
         return stampNew(row, inherited || fallback);
       });
+    });
+  };
+  const setEquipmentOwned = (updater) => {
+    setEquipment((prev) => {
+      const incoming = typeof updater === "function" ? updater(prev) : updater;
+      return mergeScopedBusinessWrite(
+        prev,
+        incoming,
+        activeBusinessId,
+        DJ_RAY_BUSINESS_ID,
+        (row) => equipmentVisibleForBusiness(row, activeBusinessId, businessList),
+      );
     });
   };
   const inheritFromEventOrRental = (row) => {
@@ -1236,7 +1249,7 @@ const AppProvider = ({ children }) => {
       rentals, setRentals: setRentalsOwned,
       invoices, setInvoices: setInvoicesOwned,
       leads, setLeads: setLeadsOwned,
-      equipment, setEquipment,
+      equipment, setEquipment: setEquipmentOwned,
       wardrobe, setWardrobe,
       loadoutTemplates, setLoadoutTemplates,
       loadoutSessions, setLoadoutSessions,
@@ -4124,7 +4137,7 @@ const DashboardTasksPanel = ({
 const Dashboard = ({ setSection, onOpenCue, onOpenEventDetail, onOpenNewEvent, onOpenNewLead, initialAddTaskEventId, onAddTaskOpened }) => {
   const { profile } = useProfile();
   const {
-    events, meetings, contracts, invoices, leads, clients, equipment, setEquipment, debriefs, wardrobe, setWardrobe,
+    events, allEvents, meetings, contracts, invoices, leads, clients, equipment, allEquipment, setEquipment, debriefs, wardrobe, setWardrobe,
     blockedDates, pricingPackages, timelines, questionnaireInstances, timeFormat, taskAlertColors, rentals,
     dashboardTodos, setDashboardTodos, taskCompletions, setTaskCompletions, showTasksOnCalendar, setShowTasksOnCalendar,
   } = useScopedApp();
@@ -4283,9 +4296,9 @@ const Dashboard = ({ setSection, onOpenCue, onOpenEventDetail, onOpenNewEvent, o
                 leads={leads}
                 contracts={contracts}
                 invoices={invoices}
-                equipment={equipment}
+                equipment={allEquipment || equipment}
                 wardrobe={wardrobe}
-                events={events}
+                events={allEvents || events}
                 dashboardTodos={dashboardTodos}
                 setDashboardTodos={setDashboardTodos}
                 taskCompletions={taskCompletions}
@@ -15588,7 +15601,14 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
         balance: Math.max(0, (Number(fields.totalFee ?? e.totalFee) || 0) - (Number(e.depositPaid) || 0) - (Number(e.balancePaid) || 0)),
       };
     });
-    setEvents(mergedEvents);
+    setEvents((prev) => (prev || []).map(e => {
+      if (String(e.id) !== String(ev.id)) return e;
+      const next = withPackageGear({ ...e, ...fields, packageId: fields.packageId, package: fields.package }, pricingPackages);
+      return {
+        ...next,
+        balance: Math.max(0, (Number(fields.totalFee ?? e.totalFee) || 0) - (Number(e.depositPaid) || 0) - (Number(e.balancePaid) || 0)),
+      };
+    }));
     if (addedIds.length) {
       setEquipment((prev) => assignGearIdsToEquipment(prev, ev.id, addedIds));
       const names = addedIds.map((id) => (equipment || []).find((item) => String(item.id) === id)?.name).filter(Boolean);
@@ -17749,8 +17769,8 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
             const remaining = Math.max(0, totalFee - totalPaid);
             const payPct = totalFee > 0 ? Math.min(100, Math.round(totalPaid / totalFee * 100)) : 0;
             const applyPayment = (payload) => {
-              const { invoices: nextInv, invoice } = recordEventInvoicePayment(invoices, ev, payload);
-              setInvoices(nextInv);
+              const { invoice } = recordEventInvoicePayment(invoices, ev, payload);
+              setInvoices((prev) => recordEventInvoicePayment(prev, ev, payload).invoices);
               setEvents(prev => applyInvoiceToLinkedEvent(prev, invoice));
             };
             const contractBadge = (() => {
