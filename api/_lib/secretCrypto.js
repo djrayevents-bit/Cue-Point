@@ -1,5 +1,5 @@
 /**
- * AES-256-GCM helpers for secrets stored in user_data (e.g. Google OAuth tokens).
+ * AES-256-GCM helpers for secrets stored in user_data (Google Calendar and Zoom OAuth tokens).
  * Env: GOOGLE_TOKEN_ENCRYPTION_KEY or SECRETS_ENCRYPTION_KEY
  *   — 64 hex chars (32 bytes) or base64 that decodes to 32 bytes.
  * When unset, plaintext is stored (compat); set the key in production.
@@ -68,9 +68,10 @@ function decryptToString(payload) {
 }
 
 /**
- * Wrap Google auth blob: encrypt access/refresh tokens; keep status metadata plaintext.
+ * Wrap an OAuth auth blob: encrypt access/refresh tokens; keep status metadata plaintext.
+ * Extra stored keys (e.g. Zoom `personalLink`) stay in `rest` so they survive a round-trip.
  */
-function sealGoogleAuth(value) {
+function sealOAuthAuth(value) {
   if (!value || typeof value !== "object") return value;
   const {
     accessToken,
@@ -114,14 +115,14 @@ function sealGoogleAuth(value) {
   };
 }
 
-function openGoogleAuth(value) {
+function openOAuthAuth(value, { preserveRest = false } = {}) {
   if (!value || typeof value !== "object") return value;
 
   // Encrypted shape
   if (value._enc && value._enc.v === 1) {
     const json = decryptToString(value._enc);
     const secrets = JSON.parse(json || "{}");
-    return {
+    const opened = {
       email: value.email || "",
       connectedAt: value.connectedAt || null,
       pendingNonce: value.pendingNonce || null,
@@ -131,6 +132,11 @@ function openGoogleAuth(value) {
       refreshToken: secrets.refreshToken || "",
       hasRefresh: !!(secrets.refreshToken || secrets.accessToken),
     };
+    if (preserveRest) {
+      const { _enc, accessToken, refreshToken, ...rest } = value;
+      return { ...rest, ...opened };
+    }
+    return opened;
   }
 
   // Legacy plaintext
@@ -140,11 +146,36 @@ function openGoogleAuth(value) {
   };
 }
 
+/**
+ * Wrap Google auth blob: encrypt access/refresh tokens; keep status metadata plaintext.
+ */
+function sealGoogleAuth(value) {
+  return sealOAuthAuth(value);
+}
+
+function openGoogleAuth(value) {
+  return openOAuthAuth(value);
+}
+
+/**
+ * Wrap Zoom auth blob: same AES-GCM envelope as Google Calendar tokens.
+ * `personalLink` and other non-secret metadata stay plaintext.
+ */
+function sealZoomAuth(value) {
+  return sealOAuthAuth(value);
+}
+
+function openZoomAuth(value) {
+  return openOAuthAuth(value, { preserveRest: true });
+}
+
 module.exports = {
   encryptionConfigured,
   encryptString,
   decryptToString,
   sealGoogleAuth,
   openGoogleAuth,
+  sealZoomAuth,
+  openZoomAuth,
   resolveKeyBytes,
 };
