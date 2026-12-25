@@ -3,14 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Privacy Policy — CuePoint Planning</title>
+  <title>Privacy Policy — Cue-Point</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'DM Sans', sans-serif; background: #fafafa; color: #1a1a2e; line-height: 1.7; }
-    a { color: #6C4DF6; text-decoration: none; }
+    body { font-family: -apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif; background: #fafafa; color: #1a1a2e; line-height: 1.7; }
+    a { color: #4c32d4; text-decoration: underline; }
     a:hover { text-decoration: underline; }
+    :focus-visible { outline: 3px solid #4c32d4; outline-offset: 2px; }
+    .skip-link { position: absolute; left: 12px; top: -48px; background: #1a1a2e; color: #fff; padding: 8px 12px; border-radius: 8px; z-index: 200; }
+    .skip-link:focus { top: 12px; }
 
     nav {
       position: sticky; top: 0; z-index: 100;
@@ -21,56 +23,57 @@
       gap: 12px;
     }
     .nav-logo { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; color: #1a1a2e; text-decoration: none; }
-    .nav-logo span { color: #6C4DF6; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; display: block; margin-top: -4px; }
-    .nav-logo svg { width: 28px; height: 28px; }
+    .nav-logo span { color: #4c32d4; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; display: block; margin-top: -4px; }
 
-    .container { max-width: 800px; margin: 0 auto; padding: 60px 24px 100px; }
-    .badge { display: inline-block; background: #6C4DF6; color: white; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; padding: 4px 12px; border-radius: 20px; margin-bottom: 16px; }
+    main.container { max-width: 800px; margin: 0 auto; padding: 60px 24px 100px; }
+    .badge { display: inline-block; background: #4c32d4; color: white; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; padding: 4px 12px; border-radius: 20px; margin-bottom: 16px; }
     h1 { font-size: 40px; font-weight: 800; color: #1a1a2e; margin-bottom: 8px; letter-spacing: -0.02em; }
-    .meta { font-size: 14px; color: #71717a; margin-bottom: 48px; }
-    .intro { font-size: 16px; color: #52525b; background: #f4f4f5; border-left: 3px solid #6C4DF6; padding: 16px 20px; border-radius: 0 8px 8px 0; margin-bottom: 48px; }
+    .meta { font-size: 14px; color: #3f3f46; margin-bottom: 48px; }
+    .intro { font-size: 16px; color: #3f3f46; background: #f4f4f5; border-left: 3px solid #4c32d4; padding: 16px 20px; border-radius: 0 8px 8px 0; margin-bottom: 32px; }
 
     h2 { font-size: 20px; font-weight: 700; color: #1a1a2e; margin: 40px 0 12px; }
     h3 { font-size: 16px; font-weight: 700; color: #1a1a2e; margin: 24px 0 8px; }
-    p { color: #52525b; margin-bottom: 14px; font-size: 15px; }
-    ul { color: #52525b; margin: 0 0 14px 20px; font-size: 15px; }
+    p { color: #3f3f46; margin-bottom: 14px; font-size: 15px; }
+    ul { color: #3f3f46; margin: 0 0 14px 20px; font-size: 15px; }
     ul li { margin-bottom: 6px; }
 
     .section-divider { border: none; border-top: 1px solid #e4e4e7; margin: 40px 0; }
 
-    footer { background: #1a1a2e; color: #a1a1aa; text-align: center; padding: 32px 24px; font-size: 13px; }
-    footer a { color: #6C4DF6; }
+    footer { background: #1a1a2e; color: #d4d4d8; text-align: center; padding: 32px 24px; font-size: 13px; }
+    footer a { color: #c4b5fd; }
     @media (max-width: 640px) {
       nav { padding: 10px 16px; height: auto; min-height: 64px; }
       nav > a:last-child { padding: 8px 12px !important; white-space: nowrap; font-size: 13px !important; }
       .nav-logo { font-size: 15px; min-width: 0; }
-      .container { padding: 36px 16px 72px; }
+      main.container { padding: 36px 16px 72px; }
       h1 { font-size: 30px; }
     }
   </style>
 </head>
 <body>
+<a class="skip-link" href="#main-content">Skip to main content</a>
 
-<nav>
-  <a class="nav-logo" href="/">
-    <img src="/favicon.svg" style="width:28px;height:28px;" alt="CuePoint" />
-    <div>CuePoint Planning<span>DJ Platform</span></div>
+<nav aria-label="Legal">
+  <a class="nav-logo" href="/app">
+    <img src="/favicon.svg" style="width:28px;height:28px;" alt="" />
+    <div>Cue-Point<span>DJ Ray Events</span></div>
   </a>
-  <a href="/" style="background:#6C4DF6;color:white;padding:8px 20px;border-radius:8px;font-weight:700;font-size:14px;">← Back to Home</a>
+  <a href="/app" style="background:#4c32d4;color:white;padding:8px 20px;border-radius:8px;font-weight:700;font-size:14px;text-decoration:none;">Back to sign in</a>
 </nav>
 
-<div class="container">
+<main class="container" id="main-content">
   <div class="badge">Legal</div>
   <h1>Privacy Policy</h1>
   <p class="meta">Last updated: December 25, 2026</p>
+  <p class="intro">This notice describes how Cue-Point collects and uses personal data for DJ Ray Events and its rentals and productions business in Rhode Island. Public self-serve sign-up is closed.</p>
 
   <h2>1. Who We Are</h2>
-  <p>CuePoint Planning is the private business system used by DJ Ray Events and its rentals/productions company in Rhode Island. The site is <a href="https://cuepointplanning.com">cuepointplanning.com</a>. Public self-serve sign-up is closed.</p>
-  <p>Privacy questions: <a href="mailto:djrayevents@gmail.com">djrayevents@gmail.com</a> or <a href="mailto:support@cuepointplanning.com">support@cuepointplanning.com</a>.</p>
+  <p>Cue-Point is the private business system used by DJ Ray Events and its rentals/productions company (currently labeled “Rentals &amp; Productions”) in Rhode Island. The site is <a href="https://cuepointplanning.com">cuepointplanning.com</a>.</p>
+  <p>The controller for this website is DJ Ray Events, operating Cue-Point. Privacy questions: <a href="mailto:djrayevents@gmail.com">djrayevents@gmail.com</a> or <a href="mailto:support@cuepointplanning.com">support@cuepointplanning.com</a>.</p>
 
   <hr class="section-divider" />
 
-  <h2>2. Information We Collect</h2>
+  <h2>2. Categories of Personal Data We Collect</h2>
   <h3>Owner and partner accounts</h3>
   <ul>
     <li>Sign-in email or phone number. Login uses a one-time code, not a password.</li>
@@ -78,29 +81,17 @@
   </ul>
   <h3>Clients, leads, and event guests</h3>
   <ul>
-    <li>Names, emails, phone numbers, event dates, venues, guest counts, and notes</li>
+    <li>Identifiers and contact details: names, emails, and phone numbers</li>
+    <li>Event and rental details: dates, venues, guest counts, delivery or pickup notes, and gear lists</li>
     <li>Contracts, electronic signatures, invoices, deposits, and payment status</li>
-    <li>Music preferences, questionnaire answers, run-of-show details, and portal messages</li>
-    <li>Rental dates, delivery/pickup details, and gear lists needed to fulfill a rental</li>
+    <li>Music preferences, questionnaire answers, run-of-show details, photos a client uploads, and portal messages</li>
   </ul>
   <h3>Collected automatically</h3>
   <ul>
     <li>IP address, browser/device type, and basic request logs from our host</li>
     <li>Hashed IP values used to rate-limit public forms</li>
-    <li>Vercel Web Analytics, if enabled on the hosting account</li>
   </ul>
-  <h3>Service providers</h3>
-  <ul>
-    <li><strong>Supabase:</strong> database and authentication</li>
-    <li><strong>Vercel:</strong> website and API hosting</li>
-    <li><strong>Stripe:</strong> card payments when a Stripe invoice or checkout is used. Card numbers are entered on Stripe, not stored on our servers.</li>
-    <li><strong>Resend:</strong> transactional email, including sign-in codes and event notices</li>
-    <li><strong>Twilio:</strong> optional SMS sign-in codes when SMS is configured</li>
-    <li><strong>Anthropic:</strong> AI planning assistant. Event and business context may be sent to generate a reply.</li>
-    <li><strong>Google / Zoom:</strong> calendar and meeting links if the owner connects those accounts</li>
-    <li><strong>Spotify:</strong> song search. We do not store Spotify user passwords.</li>
-    <li><strong>Cloudflare Turnstile:</strong> optional bot check on public forms</li>
-  </ul>
+  <p>We do not collect precise geolocation for advertising. Address lookup, when used, sends the typed venue or address text to OpenStreetMap Nominatim so a match can be suggested.</p>
 
   <hr class="section-divider" />
 
@@ -112,68 +103,103 @@
     <li>Provide AI suggestions that the owner reviews before using</li>
     <li>Prevent abuse, keep the service secure, and meet legal duties</li>
   </ul>
-  <p>We do not sell personal information. We do not use client lists for third-party advertising.</p>
 
   <hr class="section-divider" />
 
-  <h2>4. Client Portal, Tags, and Calendar Links</h2>
+  <h2>4. Categories of Third Parties</h2>
+  <p>We disclose personal data to service providers that process it for us, or to services the owner connects. These recipients are processors or requested service providers, not buyers of client lists:</p>
+  <ul>
+    <li><strong>Supabase:</strong> database and authentication</li>
+    <li><strong>Vercel:</strong> website and API hosting, including standard request logs</li>
+    <li><strong>Stripe:</strong> card payments when a Stripe invoice or checkout is used. Card numbers are entered on Stripe, not stored on our servers.</li>
+    <li><strong>Resend:</strong> transactional email, including sign-in codes and event notices</li>
+    <li><strong>Twilio:</strong> optional SMS sign-in codes when SMS is configured</li>
+    <li><strong>Anthropic:</strong> AI planning assistant. Event and business context may be sent to generate a reply.</li>
+    <li><strong>Google / Zoom:</strong> calendar and meeting links if the owner connects those accounts</li>
+    <li><strong>Spotify:</strong> song search. We do not store Spotify user passwords.</li>
+    <li><strong>Cloudflare Turnstile:</strong> optional bot check on public forms</li>
+    <li><strong>OpenStreetMap Nominatim:</strong> optional address suggestions when a venue or address is typed</li>
+  </ul>
+  <p>We may also disclose information if the law requires it, or to protect the service, the businesses, or clients.</p>
+
+  <hr class="section-divider" />
+
+  <h2>5. Sale of Personal Data and Targeted Advertising</h2>
+  <p>Cue-Point does <strong>not</strong> sell personal data. Cue-Point does <strong>not</strong> process personal data for targeted advertising. We do not use client lists for third-party advertising.</p>
+
+  <hr class="section-divider" />
+
+  <h2>6. Client Portal, Tags, and Calendar Links</h2>
   <p>Clients open a private portal link to see their event or rental, sign a contract, and submit questionnaires or song requests. Anyone with a live link can see the client-safe details on that page, so links should be shared only with the intended client.</p>
   <p>Public equipment-tag pages show business contact details. The item name appears only if the owner opted in.</p>
   <p>If the owner publishes a calendar feed, anyone with that feed URL can see the event titles and times included in the feed.</p>
 
   <hr class="section-divider" />
 
-  <h2>5. AI Processing</h2>
+  <h2>7. AI Processing</h2>
   <p>When the owner uses CUE, prompts and selected business or event context are sent to Anthropic to produce a suggestion. Clients do not chat with CUE. Do not paste unnecessary sensitive details into AI prompts. Anthropic’s own terms govern its processing.</p>
 
   <hr class="section-divider" />
 
-  <h2>6. Security and Breach Notice</h2>
+  <h2>8. Security and Breach Notice</h2>
   <p>We use HTTPS, access controls, and database row-level security. No method of storage is perfect. If a breach of personal information creates a significant risk of identity theft for a Rhode Island resident, we will notify affected people as required by the Rhode Island Identity Theft Protection Act, generally within 45 days after confirming the breach, and will notify the Attorney General when more than 500 Rhode Island residents are affected.</p>
 
   <hr class="section-divider" />
 
-  <h2>7. Retention and Deletion</h2>
+  <h2>9. Retention and Deletion</h2>
   <p>We keep business records while they are needed to run events, honor contracts, and meet tax or legal duties. Clients and account holders may ask us to access, correct, or delete personal information. We may keep invoices, signed contracts, and payment records when the law or an open dispute requires it. Portal and calendar links can be revoked by the owner.</p>
 
   <hr class="section-divider" />
 
-  <h2>8. Cookies and Local Storage</h2>
+  <h2>10. Cookie &amp; Local Storage Policy</h2>
+  <p>Cue-Point uses only storage that is needed to sign in, keep the app working, or complete a request you started. We do not use advertising cookies, tracking pixels, or third-party analytics scripts in the application.</p>
   <ul>
-    <li>Supabase session storage keeps the owner or partner signed in</li>
-    <li>Browser localStorage caches app data on the owner’s device</li>
-    <li>An operator cookie can remember a signed-in owner browser for equipment-tag taps</li>
-    <li>We do not use advertising cookies</li>
+    <li><strong>Supabase session storage</strong> keeps the owner or partner signed in.</li>
+    <li><strong>Browser localStorage</strong> caches owner app data on the signed-in device, and can cache a client’s own portal data for that portal link.</li>
+    <li><strong>sessionStorage</strong> remembers short-lived screen state, such as returning to an equipment tag after sign-in.</li>
+    <li><strong>Operator cookie</strong> can remember a signed-in owner browser for equipment-tag taps.</li>
+    <li><strong>Cloudflare Turnstile</strong>, if enabled, may set a security cookie or similar token to check that a public form is not automated.</li>
   </ul>
+  <p>Because this storage is essential to the service, we do not show a cookie-consent banner. You can clear site data in your browser, which will sign you out and remove local caches.</p>
+  <p>The owner app uses system fonts. Some legal pages previously loaded fonts from Google; this policy page uses system fonts only.</p>
 
   <hr class="section-divider" />
 
-  <h2>9. Your Choices</h2>
-  <p>You may ask to access, correct, export, or delete personal information, or to stop non-essential messages. Email the contacts above. We will respond within 30 days where we can verify the request. California CCPA rights apply only if a business meets CCPA thresholds; we still offer a practical request path for clients.</p>
+  <h2>11. Rhode Island Privacy Notice and Consumer Rights</h2>
+  <p>This section is the commercial-website notice for the Rhode Island Data Transparency and Privacy Protection Act (RIDTPPA), R.I. Gen. Laws § 6-48.1, effective January 1, 2026.</p>
+  <ul>
+    <li>Categories of personal data collected: see section 2.</li>
+    <li>Categories of third parties: see section 4. We do not sell personal data, so there is no list of buyers.</li>
+    <li>Contact: <a href="mailto:djrayevents@gmail.com">djrayevents@gmail.com</a> or <a href="mailto:support@cuepointplanning.com">support@cuepointplanning.com</a>.</li>
+    <li>Cue-Point does not sell personal data and does not process personal data for targeted advertising.</li>
+  </ul>
+  <p>Rhode Island consumers may ask to know, access, correct, or delete personal data, obtain a portable copy where the law requires it, and opt out of sale, targeted advertising, or certain profiling. Because we do not sell personal data or use it for targeted advertising, those opt-out rights are already respected. We will not discriminate against you for making a privacy request.</p>
+  <p>Email the contacts above. We will respond within 45 days where we can verify the request, and we will explain any extra time the law allows. Some RIDTPPA duties apply only to businesses that meet statutory volume thresholds; we still offer this request path to clients and visitors.</p>
 
   <hr class="section-divider" />
 
-  <h2>10. Children</h2>
+  <h2>12. Children</h2>
   <p>The owner app is not directed at children under 18. Event records may mention minors attending an event when a client provides that information for planning. Contact us to correct or delete that information.</p>
 
   <hr class="section-divider" />
 
-  <h2>11. Changes</h2>
+  <h2>13. Changes</h2>
   <p>We may update this Privacy Policy from time to time. The date at the top will change when we do.</p>
 
   <hr class="section-divider" />
 
-  <h2>12. Contact</h2>
+  <h2>14. Contact</h2>
   <ul>
     <li>Email: <a href="mailto:djrayevents@gmail.com">djrayevents@gmail.com</a></li>
     <li>Support: <a href="mailto:support@cuepointplanning.com">support@cuepointplanning.com</a></li>
     <li>Website: <a href="https://cuepointplanning.com">cuepointplanning.com</a></li>
+    <li>Location: Rhode Island</li>
   </ul>
-</div>
+</main>
 
 <footer>
-  <p style="margin-bottom:8px;">© 2026 CuePoint Planning LLC · All rights reserved</p>
-  <p><a href="/privacy.html">Privacy Policy</a> · <a href="/terms.html">Terms of Service</a> · <a href="/">Back to App</a></p>
+  <p style="margin-bottom:8px;">© 2026 DJ Ray Events · Cue-Point · Rhode Island</p>
+  <p><a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Service</a> · <a href="/contact">Contact</a> · <a href="/app">Back to sign in</a></p>
 </footer>
 
 </body>

@@ -74,6 +74,7 @@ jobs:
           node src/eventMoney.test.js
           node src/portalMessages.test.js
           node src/partnerAccess.test.js
+          node src/publicCopy.test.js
       - name: Build
         run: npm run build
         env:

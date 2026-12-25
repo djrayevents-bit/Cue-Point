@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import CuePointLogo from "./CuePointLogo";
 import { BRAND_ACCENT, BRAND_ACCENT_SOFT, BRAND_FONT, BRAND_GRADIENT, BRAND_INK, LIGHT_THEME } from "../brand";
+import { FormConsent, PublicLegalFooter, useDocumentTitle } from "./PublicLegal";
 import {
   ownerWaitingCount,
   partnerStatusLabel,
@@ -115,6 +116,7 @@ function RequestCard({ row, children }) {
 
 function PartnerSubmitForm({ onSubmit, busy }) {
   const narrow = useNarrow();
+  const [consent, setConsent] = useState(false);
   const [form, setForm] = useState({
     event_name: "", client_name: "", client_email: "", client_phone: "",
     event_date: "", start_time: "", end_time: "", venue: "", event_type: "Wedding",
@@ -126,65 +128,67 @@ function PartnerSubmitForm({ onSubmit, busy }) {
     <form
       onSubmit={(e) => {
         e.preventDefault();
+        if (!consent) return;
         onSubmit(form);
       }}
       style={{ display: "grid", gap: 12 }}
     >
       <div>
-        <label style={labelStyle}>Event name</label>
-        <input required value={form.event_name} onChange={set("event_name")} style={fieldStyle} placeholder="Smith wedding" />
+        <label htmlFor="partner-event-name" style={labelStyle}>Event name</label>
+        <input id="partner-event-name" required value={form.event_name} onChange={set("event_name")} style={fieldStyle} placeholder="Smith wedding" />
       </div>
       <div style={{ display: "grid", gridTemplateColumns: narrow ? "1fr" : "1fr 1fr", gap: 10 }}>
         <div>
-          <label style={labelStyle}>Client</label>
-          <input required value={form.client_name} onChange={set("client_name")} style={fieldStyle} />
+          <label htmlFor="partner-client-name" style={labelStyle}>Client</label>
+          <input id="partner-client-name" required value={form.client_name} onChange={set("client_name")} style={fieldStyle} />
         </div>
         <div>
-          <label style={labelStyle}>Date</label>
-          <input required type="date" value={form.event_date} onChange={set("event_date")} style={fieldStyle} />
+          <label htmlFor="partner-event-date" style={labelStyle}>Date</label>
+          <input id="partner-event-date" required type="date" value={form.event_date} onChange={set("event_date")} style={fieldStyle} />
         </div>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: narrow ? "1fr" : "1fr 1fr", gap: 10 }}>
         <div>
-          <label style={labelStyle}>Client email</label>
-          <input type="email" value={form.client_email} onChange={set("client_email")} style={fieldStyle} />
+          <label htmlFor="partner-client-email" style={labelStyle}>Client email</label>
+          <input id="partner-client-email" type="email" value={form.client_email} onChange={set("client_email")} style={fieldStyle} />
         </div>
         <div>
-          <label style={labelStyle}>Client phone</label>
-          <input value={form.client_phone} onChange={set("client_phone")} style={fieldStyle} />
+          <label htmlFor="partner-client-phone" style={labelStyle}>Client phone</label>
+          <input id="partner-client-phone" value={form.client_phone} onChange={set("client_phone")} style={fieldStyle} />
         </div>
       </div>
       <div>
-        <label style={labelStyle}>Venue</label>
-        <input value={form.venue} onChange={set("venue")} style={fieldStyle} placeholder="Venue name and city" />
+        <label htmlFor="partner-venue" style={labelStyle}>Venue</label>
+        <input id="partner-venue" value={form.venue} onChange={set("venue")} style={fieldStyle} placeholder="Venue name and city" />
       </div>
       <div style={{ display: "grid", gridTemplateColumns: narrow ? "1fr" : "1fr 1fr 1fr", gap: 10 }}>
         <div>
-          <label style={labelStyle}>Type</label>
-          <select value={form.event_type} onChange={set("event_type")} style={fieldStyle}>
+          <label htmlFor="partner-event-type" style={labelStyle}>Type</label>
+          <select id="partner-event-type" value={form.event_type} onChange={set("event_type")} style={fieldStyle}>
             {EVENT_TYPES.map((t) => <option key={t}>{t}</option>)}
           </select>
         </div>
         <div>
-          <label style={labelStyle}>Start</label>
-          <input value={form.start_time} onChange={set("start_time")} style={fieldStyle} placeholder="4:00 PM" />
+          <label htmlFor="partner-start" style={labelStyle}>Start</label>
+          <input id="partner-start" value={form.start_time} onChange={set("start_time")} style={fieldStyle} placeholder="4:00 PM" />
         </div>
         <div>
-          <label style={labelStyle}>End</label>
-          <input value={form.end_time} onChange={set("end_time")} style={fieldStyle} placeholder="10:00 PM" />
+          <label htmlFor="partner-end" style={labelStyle}>End</label>
+          <input id="partner-end" value={form.end_time} onChange={set("end_time")} style={fieldStyle} placeholder="10:00 PM" />
         </div>
       </div>
       <div>
-        <label style={labelStyle}>Guest count</label>
-        <input type="number" min="0" value={form.guest_count} onChange={set("guest_count")} style={fieldStyle} />
+        <label htmlFor="partner-guests" style={labelStyle}>Guest count</label>
+        <input id="partner-guests" type="number" min="0" value={form.guest_count} onChange={set("guest_count")} style={fieldStyle} />
       </div>
       <div>
-        <label style={labelStyle}>Notes</label>
-        <textarea value={form.notes} onChange={set("notes")} rows={4} style={{ ...fieldStyle, resize: "vertical" }} />
+        <label htmlFor="partner-notes" style={labelStyle}>Notes</label>
+        <textarea id="partner-notes" value={form.notes} onChange={set("notes")} rows={4} style={{ ...fieldStyle, resize: "vertical" }} />
       </div>
+      <FormConsent id="partner-consent" checked={consent} onChange={setConsent} />
       <button
         type="submit"
-        disabled={busy}
+        disabled={busy || !consent}
         style={{
           border: "none", borderRadius: 14, padding: "13px 16px", color: "#fff",
           background: BRAND_GRADIENT, fontWeight: 800, fontSize: 15, cursor: "pointer",
@@ -204,6 +208,7 @@ export function PartnerApp({ user, onSignOut }) {
   const [busy, setBusy] = useState(false);
   const [commentById, setCommentById] = useState({});
   const waiting = partnerWaitingCount(rows);
+  useDocumentTitle("Partner desk — Cue-Point");
 
   const load = async () => {
     try {
@@ -347,6 +352,7 @@ export function PartnerApp({ user, onSignOut }) {
             ))}
           </div>
         )}
+        <PublicLegalFooter businessName="DJ Ray Events" extra="Partner desk" />
       </main>
     </div>
   );
