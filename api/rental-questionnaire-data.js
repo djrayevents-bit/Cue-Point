@@ -10,6 +10,7 @@ const { resolveRentalQAccess } = require("./_lib/rentalQTokens");
 const { isRateLimited, clientIp } = require("./_lib/rateLimit");
 const { applyCors } = require("./_lib/cors");
 const { brandingProfileForRecord } = require("./_lib/businesses");
+const { publicQuestionnaireTemplate, publicQuestionnaireInstance } = require("./_lib/publicProfile");
 const { sanitizeSignerName, sanitizeSignatureData, serverSignedAt } = require("./_lib/signature");
 
 const supabase = createClient(
@@ -22,6 +23,8 @@ const PUBLIC_DJ_PROFILE_FIELDS = [
   "businessName",
   "djName",
   "logoPhoto",
+  "bgPhoto",
+  "fullName",
   "city",
   "market",
   "location",
@@ -245,7 +248,10 @@ module.exports = async function handler(req, res) {
 
   const arr = (x) => (Array.isArray(x) ? x : []);
   const thisRental = arr(blob.rentals).find((r) => String(r.id) === id) || null;
-  const questionnaireInstances = arr(blob.questionnaireInstances).filter((q) => sameRentalQ(q, id));
+  const questionnaireInstances = arr(blob.questionnaireInstances)
+    .filter((q) => sameRentalQ(q, id))
+    .map(publicQuestionnaireInstance)
+    .filter(Boolean);
   const contracts = arr(blob.contracts)
     .filter((c) => linksToRental(c, id) || (thisRental?.contractId != null && String(c.id) === String(thisRental.contractId)))
     .map(publicContract)
@@ -257,7 +263,7 @@ module.exports = async function handler(req, res) {
 
   const buildLoadPayload = () => ({
     djProfile: publicDjProfile(brandingProfileForRecord(blob.djProfile, blob.businesses, thisRental, { rentals: blob.rentals })),
-    customQuestionnaires: blob.customQuestionnaires ?? [],
+    customQuestionnaires: arr(blob.customQuestionnaires).map(publicQuestionnaireTemplate).filter(Boolean),
     rental: publicRental(thisRental),
     questionnaireInstances,
     contracts,
@@ -278,7 +284,7 @@ module.exports = async function handler(req, res) {
     const existing = arr(blob.questionnaireInstances);
     const idx = existing.findIndex((q) => sameRentalQ(q, id));
     if (idx >= 0) {
-      return res.status(200).json({ ok: true, instance: existing[idx], created: false });
+      return res.status(200).json({ ok: true, instance: publicQuestionnaireInstance(existing[idx]), created: false });
     }
     if (!thisRental) return res.status(404).json({ error: "Rental not found" });
 
@@ -314,7 +320,7 @@ module.exports = async function handler(req, res) {
       { onConflict: "user_id,key" }
     );
     if (writeErr) return res.status(500).json({ error: "Could not save" });
-    return res.status(200).json({ ok: true, instance, created: true });
+    return res.status(200).json({ ok: true, instance: publicQuestionnaireInstance(instance), created: true });
   }
 
   if (action === "submitAnswers") {
@@ -357,7 +363,7 @@ module.exports = async function handler(req, res) {
       { onConflict: "user_id,key" }
     );
     if (writeErr) return res.status(500).json({ error: "Could not save" });
-    return res.status(200).json({ ok: true, instance: updated });
+    return res.status(200).json({ ok: true, instance: publicQuestionnaireInstance(updated) });
   }
 
   if (action === "signContract") {

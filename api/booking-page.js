@@ -6,6 +6,7 @@ const { createClient } = require("@supabase/supabase-js");
 const { applyCors } = require("./_lib/cors");
 const { resolveUserIdByHandle, profileMatchesHandle, backfillHandleIndex } = require("./_lib/djHandles");
 const { isRateLimited, clientIp } = require("./_lib/rateLimit");
+const { publicBookingPackage, publicBookingAddOn, publicPricingSettings } = require("./_lib/publicProfile");
 
 const ALLOWED_ORIGINS = new Set([
   "https://cuepointplanning.com",
@@ -118,12 +119,10 @@ module.exports = async (req, res) => {
 
     return res.status(200).json({
       djProfile: publicProfile(matchedProfile),
-      pricingPackages: Array.isArray(blob.pricingPackages) ? blob.pricingPackages : [],
-      pricingAddOns: Array.isArray(blob.pricingAddOns) ? blob.pricingAddOns : [],
+      pricingPackages: (Array.isArray(blob.pricingPackages) ? blob.pricingPackages : []).map(publicBookingPackage).filter(Boolean),
+      pricingAddOns: (Array.isArray(blob.pricingAddOns) ? blob.pricingAddOns : []).map(publicBookingAddOn).filter(Boolean),
       inquiryFormConfig: blob.inquiryFormConfig || null,
-      pricingSettings: blob.pricingSettings && typeof blob.pricingSettings === "object"
-        ? blob.pricingSettings
-        : {},
+      pricingSettings: publicPricingSettings(blob.pricingSettings),
     });
   } catch (err) {
     console.error("booking-page error:", err.message);

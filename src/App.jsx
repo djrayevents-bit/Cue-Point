@@ -28672,7 +28672,7 @@ const PortalContractSection = ({ evContracts, iStyle, brandColor, onSignContract
                   contractId: activeContract.id,
                   signerName: sigName.trim(),
                   signedAt: today,
-                  signatureData: true,
+                  signatureData: null,
                 });
                 setSigSubmitted(true);
               } catch (e) {
@@ -28942,7 +28942,7 @@ const StandaloneClientPortal = ({ eventId, token, djHandle, embedded = false, in
     <div style={{ minHeight: "100vh", background: "#F5F5F7", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: BRAND_FONT, padding: 24 }}>
       <div style={{ textAlign: "center", maxWidth: 380 }}>
         <div style={{ fontSize: 22, fontWeight: 900, color: "#1A1A2E", marginBottom: 8 }}>Link Expired or Invalid</div>
-        <div style={{ fontSize: 14, color: "#71717A", lineHeight: 1.7 }}>This portal link is no longer valid. Please contact your DJ for a new link.</div>
+        <div style={{ fontSize: 14, color: "#71717A", lineHeight: 1.7 }}>This portal link is no longer valid. Links expire after 90 days. Please contact your DJ for a new link.</div>
       </div>
     </div>
   );
@@ -29290,6 +29290,16 @@ const StandaloneClientPortal = ({ eventId, token, djHandle, embedded = false, in
   );
 };
 
+/** Prefer a person's name over a leading "DJ" title or a multi-word business label. */
+const publicGreetingName = (name) => {
+  const raw = String(name || "").trim();
+  if (!raw) return "your DJ";
+  const parts = raw.split(/\s+/).filter(Boolean);
+  if (/^dj\.?$/i.test(parts[0]) && parts.length > 1) return parts.slice(1).join(" ");
+  if (parts.length > 2 || /&/.test(raw)) return raw;
+  return parts[0];
+};
+
 // --- STANDALONE BOOKING PAGE ------------------------------
 // Public URL: #/book/djhandle or #/book/djhandle/eventtype
 // Package-based booking flow (simple form mode removed for now)
@@ -29350,7 +29360,7 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
   const brandColor = profile?.brandColor || BRAND_ACCENT;
   const businessName = profile?.businessName || profile?.djName || "Your DJ";
   const djShort = profile?.djName || businessName;
-  const firstName = (profile?.djName || businessName).split(" ")[0];
+  const firstName = publicGreetingName(profile?.djName || businessName);
   const logoPhoto = profile?.logoPhoto;
   const city = profile?.city || profile?.market || profile?.location || "";
   const acceptingYear = new Date().getFullYear();
@@ -30600,7 +30610,7 @@ const StandaloneRentalPortal = ({ rentalId, token, djHandle, initialPage = null 
         <div style={{ textAlign: "center", maxWidth: 400 }}>
           <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>Link unavailable</div>
           <div style={{ fontSize: 14, color: "#6B6B76", lineHeight: 1.5 }}>
-            This rental portal link is invalid or expired. Ask your DJ for a new client portal link.
+            This rental portal link is invalid or expired. Links expire after 90 days. Ask your DJ for a new client portal link.
           </div>
         </div>
       </div>

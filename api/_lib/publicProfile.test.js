@@ -1,5 +1,15 @@
 const assert = require("assert");
-const { publicPortalEvent, publicPortalContract, publicPortalInvoice } = require("./publicProfile");
+const {
+  publicProfile,
+  publicPortalEvent,
+  publicPortalContract,
+  publicPortalInvoice,
+  publicPortalTimeline,
+  publicPortalRequest,
+  publicQuestionnaireInstance,
+  publicBookingPackage,
+  publicBookingAddOn,
+} = require("./publicProfile");
 
 const event = publicPortalEvent({
   id: 12,
@@ -12,8 +22,20 @@ const event = publicPortalEvent({
   totalFee: 2500,
   cost: 400,
   profit: 2100,
-  music: { mustPlay: "September", sections: [{ id: "a", name: "First Dance", type: "special", song: { title: "At Last", artist: "Etta" } }] },
+  music: {
+    mustPlay: "September",
+    sections: [{
+      id: "a",
+      name: "First Dance",
+      type: "special",
+      notes: "Spotlight",
+      songLimit: 1,
+      song: { title: "At Last", artist: "Etta", addedBy: "client", bpm: 90 },
+    }],
+  },
   venueFull: { name: "Hall", address: "1 Main", secretCode: "nope" },
+  selectedAddonsData: [{ id: "ao1", name: "Extra Hour", qty: 1, price: 200, cost: 40 }],
+  portalPayOptions: [{ id: "venmo", label: "Venmo", detail: "@ray", secret: "nope" }],
 });
 
 assert.strictEqual(event.name, "Smith Wedding");
@@ -25,6 +47,21 @@ assert.strictEqual(event.cost, undefined);
 assert.strictEqual(event.profit, undefined);
 assert.strictEqual(event.venueFull.secretCode, undefined);
 assert.strictEqual(event.music.mustPlay, "September");
+assert.strictEqual(event.music.sections[0].notes, "Spotlight");
+assert.strictEqual(event.music.sections[0].song.addedBy, "client");
+assert.strictEqual(event.music.sections[0].song.bpm, undefined);
+assert.strictEqual(event.selectedAddonsData[0].cost, undefined);
+assert.strictEqual(event.portalPayOptions[0].secret, undefined);
+
+const profile = publicProfile({
+  businessName: "Rentals & Productions",
+  bgPhoto: "data:image/png;base64,abc",
+  fullName: "Ray",
+  taxId: "secret",
+});
+assert.strictEqual(profile.bgPhoto, "data:image/png;base64,abc");
+assert.strictEqual(profile.fullName, "Ray");
+assert.strictEqual(profile.taxId, undefined);
 
 const contract = publicPortalContract({
   id: "c1",
@@ -32,9 +69,13 @@ const contract = publicPortalContract({
   filledBody: "Terms",
   internalNotes: "secret",
   status: "Awaiting Signature",
+  event: "Smith Wedding",
+  eventDate: "2026-06-01",
 });
 assert.strictEqual(contract.filledBody, "Terms");
 assert.strictEqual(contract.internalNotes, undefined);
+assert.strictEqual(contract.event, "Smith Wedding");
+assert.strictEqual(contract.eventDate, "2026-06-01");
 
 const invoice = publicPortalInvoice({
   id: "i1",
@@ -44,5 +85,57 @@ const invoice = publicPortalInvoice({
 });
 assert.strictEqual(invoice.amount, 2500);
 assert.strictEqual(invoice.internalMemo, undefined);
+
+const timeline = publicPortalTimeline([{
+  id: "m1",
+  time: "17:00",
+  event: "Guest arrival",
+  note: "Background music",
+  staffPay: 200,
+  playlistSongs: [{ title: "Lovely Day", addedBy: "client", internal: true }],
+  clientComments: [{ id: "c1", text: "Can we start later?", from: "client", staffNote: "nope" }],
+}]);
+assert.strictEqual(timeline[0].note, "Background music");
+assert.strictEqual(timeline[0].staffPay, undefined);
+assert.strictEqual(timeline[0].playlistSongs[0].addedBy, "client");
+assert.strictEqual(timeline[0].playlistSongs[0].internal, undefined);
+assert.strictEqual(timeline[0].clientComments[0].staffNote, undefined);
+
+const request = publicPortalRequest({
+  id: 1,
+  eventId: 12,
+  song: "September",
+  type: "must_play",
+  internalFlag: true,
+});
+assert.strictEqual(request.song, "September");
+assert.strictEqual(request.internalFlag, undefined);
+
+const instance = publicQuestionnaireInstance({
+  id: "q1",
+  eventId: 12,
+  shareToken: "secret-share",
+  recipientEmail: "hidden@example.com",
+  questions: [{ id: "qq1", q: "Arrival?", type: "text", section: "Timing" }],
+  answers: { qq1: { answer: "5pm" } },
+});
+assert.strictEqual(instance.shareToken, undefined);
+assert.strictEqual(instance.recipientEmail, undefined);
+assert.strictEqual(instance.questions[0].q, "Arrival?");
+
+const pkg = publicBookingPackage({
+  id: 1,
+  name: "Gold",
+  price: 1800,
+  equipmentIds: ["g1"],
+  cost: 200,
+});
+assert.strictEqual(pkg.name, "Gold");
+assert.strictEqual(pkg.equipmentIds, undefined);
+assert.strictEqual(pkg.cost, undefined);
+
+const addon = publicBookingAddOn({ id: "ao1", name: "Extra Hour", price: 200, maxQty: 1, cost: 20 });
+assert.strictEqual(addon.maxQty, 1);
+assert.strictEqual(addon.cost, undefined);
 
 console.log("publicProfile.test.js: all passed");
