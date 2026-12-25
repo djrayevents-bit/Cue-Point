@@ -760,9 +760,9 @@ export function EquipmentTagWorkPage({
       {error ? <Banner title="Something went wrong">{error}</Banner> : null}
       {tag && !owner ? (
         <>
-          <h1 style={{ fontSize: 32, margin: 0 }}>{tag.name}</h1>
+          <h1 style={{ fontSize: 32, margin: 0 }}>{tag.name || "Equipment tag"}</h1>
           <p style={{ margin: 0, color: C.muted, lineHeight: 1.5 }}>
-            This screen is for the CuePoint account that owns the tag. Sign in with that account in this browser, then open the tag again. Visitors only see the name.
+            This screen is for the CuePoint account that owns the tag. Sign in with that account in this browser, then open the tag again. Visitors only see the item name if you turned that on for the public page.
           </p>
           <button
             type="button"

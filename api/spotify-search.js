@@ -1,23 +1,7 @@
 const { createClient } = require("@supabase/supabase-js");
 const { resolvePortalAccess } = require("./_lib/portalTokens");
 const ALLOWED_ORIGINS = require("./_lib/allowedOrigins");
-
-const rateLimitMap = new Map();
-const WINDOW_MS = 60 * 1000;
-const MAX_REQUESTS = 20;
-
-function isRateLimited(key) {
-  const now = Date.now();
-  const entry = rateLimitMap.get(key) || { count: 0, start: now };
-  if (now - entry.start > WINDOW_MS) {
-    rateLimitMap.set(key, { count: 1, start: now });
-    return false;
-  }
-  if (entry.count >= MAX_REQUESTS) return true;
-  entry.count++;
-  rateLimitMap.set(key, entry);
-  return false;
-}
+const { isRateLimited } = require("./_lib/rateLimit");
 
 async function resolveAuth(req, supabase) {
   const authHeader = req.headers.authorization;
@@ -26,6 +10,11 @@ async function resolveAuth(req, supabase) {
     const { data: { user }, error } = await supabase.auth.getUser(accessToken);
     if (!error && user) {
       if (require("./_lib/partnerAccess").isPartnerUser(user)) {
+        return { ok: false, status: 403, error: "This account cannot use that CuePoint tool." };
+      }
+      const { isPrivateOs } = require("./_lib/privateOs");
+      const { isOwnerUser } = require("./_lib/partnerAccess");
+      if (isPrivateOs() && !isOwnerUser(user)) {
         return { ok: false, status: 403, error: "This account cannot use that CuePoint tool." };
       }
       return { ok: true, rateKey: `user:${user.id}` };
@@ -113,12 +102,13 @@ module.exports = async (req, res) => {
   const auth = await resolveAuth(req, supabase);
   if (!auth.ok) return res.status(auth.status).json({ error: auth.error });
 
-  if (isRateLimited(auth.rateKey)) {
+  if (await isRateLimited(`spotify:${auth.rateKey}`, { limit: 20, windowMs: 60 * 1000 })) {
     return res.status(429).json({ error: "Too many requests. Please wait a moment." });
   }
 
   const q = req.method === "POST" ? req.body?.q : req.query?.q;
   if (!q || !String(q).trim()) return res.status(400).json({ error: "Query required" });
+  if (String(q).trim().length > 200) return res.status(400).json({ error: "Query too long" });
 
   try {
     const result = await searchSpotify(String(q).trim());

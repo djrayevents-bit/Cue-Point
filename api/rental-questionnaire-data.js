@@ -10,6 +10,7 @@ const { resolveRentalQAccess } = require("./_lib/rentalQTokens");
 const { isRateLimited, clientIp } = require("./_lib/rateLimit");
 const { applyCors } = require("./_lib/cors");
 const { brandingProfileForRecord } = require("./_lib/businesses");
+const { sanitizeSignerName, sanitizeSignatureData, serverSignedAt } = require("./_lib/signature");
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -361,9 +362,13 @@ module.exports = async function handler(req, res) {
 
   if (action === "signContract") {
     const contractId = req.body?.contractId;
-    const signerName = String(req.body?.signerName || "").trim().slice(0, 200);
-    const signatureData = req.body?.signatureData;
-    const signedAt = req.body?.signedAt;
+    const signerName = sanitizeSignerName(req.body?.signerName);
+    const signatureCheck = sanitizeSignatureData(req.body?.signatureData);
+    if (!signatureCheck.ok) {
+      return res.status(400).json({ error: signatureCheck.error });
+    }
+    const signatureData = signatureCheck.value;
+    const signedAt = serverSignedAt();
     if (!contractId || !signerName) {
       return res.status(400).json({ error: "Missing contractId or signerName" });
     }

@@ -3,6 +3,8 @@ const { resolvePortalAccess } = require("./_lib/portalTokens");
 const { isRateLimited, clientIp } = require("./_lib/rateLimit");
 const { applyCors } = require("./_lib/cors");
 const { brandingProfileForRecord } = require("./_lib/businesses");
+const { publicPortalEvent, publicPortalContract, publicPortalInvoice } = require("./_lib/publicProfile");
+const { sanitizeSignerName, sanitizeSignatureData, serverSignedAt } = require("./_lib/signature");
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -129,8 +131,8 @@ module.exports = async function handler(req, res) {
     const thisEvent = (blob.events || []).find(e => String(e.id) === id) || null;
     const arr = (x) => Array.isArray(x) ? x : [];
     const tl  = blob.djTimelines || blob.timelines || {};
-    const contracts = arr(blob.contracts).filter(c => recordLinksToEvent(c, id));
-    const invoices = arr(blob.invoices).filter(i => recordLinksToEvent(i, id));
+    const contracts = arr(blob.contracts).filter(c => recordLinksToEvent(c, id)).map(publicPortalContract).filter(Boolean);
+    const invoices = arr(blob.invoices).filter(i => recordLinksToEvent(i, id)).map(publicPortalInvoice).filter(Boolean);
     const questionnaireInstances = arr(blob.questionnaireInstances).filter(q =>
       recordLinksToEvent(q, id)
       && !(q?.kind === "rental" || (q?.rentalId != null && q.rentalId !== ""))
@@ -139,7 +141,7 @@ module.exports = async function handler(req, res) {
       // Do not expose internal djUserId to portal clients.
       djProfile: publicDjProfile(brandingProfileForRecord(blob.djProfile, blob.businesses, thisEvent, { events: blob.events })),
       customQuestionnaires: blob.customQuestionnaires ?? [],
-      events: thisEvent ? [thisEvent] : [],
+      events: thisEvent ? [publicPortalEvent(thisEvent)] : [],
       contracts,
       invoices,
       requests: arr(blob.requests).filter(r => sameEvent(r, id)),
@@ -317,7 +319,7 @@ module.exports = async function handler(req, res) {
           { user_id: djUserId, key: "events", value: updatedEvents, updated_at: new Date().toISOString() },
           { onConflict: "user_id,key" }
         );
-        if (evErr) return res.status(500).json({ error: evErr.message });
+        if (evErr) return res.status(500).json({ error: "Could not save" });
       }
 
       return res.status(200).json({ ok: true, items: nextItems, music: mergedMusic, moment: nextItem });
@@ -391,9 +393,13 @@ module.exports = async function handler(req, res) {
 
     if (action === "signContract") {
       const contractId = req.body?.contractId;
-      const signerName = String(req.body?.signerName || "").trim();
-      const signatureData = req.body?.signatureData;
-      const signedAt = req.body?.signedAt;
+      const signerName = sanitizeSignerName(req.body?.signerName);
+      const signatureCheck = sanitizeSignatureData(req.body?.signatureData);
+      if (!signatureCheck.ok) {
+        return res.status(400).json({ error: signatureCheck.error });
+      }
+      const signatureData = signatureCheck.value;
+      const signedAt = serverSignedAt();
 
       if (!contractId || !signerName) {
         return res.status(400).json({ error: "Missing contractId or signerName" });
@@ -413,7 +419,7 @@ module.exports = async function handler(req, res) {
       }
 
       if (current.status === "Signed" && current.signedBy) {
-        return res.status(200).json({ ok: true, contract: current, alreadySigned: true });
+        return res.status(200).json({ ok: true, contract: publicPortalContract(current), alreadySigned: true });
       }
 
       const updated = applyClientSignature(current, { signerName, signatureData, signedAt });
@@ -425,7 +431,7 @@ module.exports = async function handler(req, res) {
       );
       if (writeErr) return res.status(500).json({ error: "Could not save" });
 
-      return res.status(200).json({ ok: true, contract: updated });
+      return res.status(200).json({ ok: true, contract: publicPortalContract(updated) });
     }
 
     const { key, value } = req.body;

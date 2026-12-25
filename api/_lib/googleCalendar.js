@@ -5,6 +5,7 @@
 
 const { createClient } = require("@supabase/supabase-js");
 const { sealGoogleAuth, openGoogleAuth } = require("./secretCrypto");
+const { safeAppOrigin, safeRedirectUri } = require("./safeOrigin");
 
 const TOKEN_KEY = "googleCalendarAuth";
 
@@ -18,15 +19,11 @@ function googleConfigured() {
 
 function redirectUri(req) {
   if (process.env.GOOGLE_REDIRECT_URI) return process.env.GOOGLE_REDIRECT_URI;
-  const proto = req?.headers?.["x-forwarded-proto"] || "https";
-  const host = req?.headers?.["x-forwarded-host"] || req?.headers?.host || "cuepointplanning.com";
-  return `${proto}://${host}/api/meetings`;
+  return safeRedirectUri(req, "/api/meetings");
 }
 
 function appOrigin(req) {
-  const proto = req?.headers?.["x-forwarded-proto"] || "https";
-  const host = req?.headers?.["x-forwarded-host"] || req?.headers?.host || "cuepointplanning.com";
-  return `${proto}://${host}`;
+  return safeAppOrigin(req);
 }
 
 async function getStoredAuth(userId) {

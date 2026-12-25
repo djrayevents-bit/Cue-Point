@@ -25,6 +25,8 @@ jobs:
           cache-dependency-path: api/package-lock.json
       - name: Install API deps
         run: npm ci
+      - name: API npm audit
+        run: npm audit --omit=dev
       - name: Run helper tests
         run: |
           node _lib/djHandles.test.js
@@ -37,6 +39,9 @@ jobs:
           node _lib/authOtpHandler.test.js
           node _lib/partnerAccess.test.js
           node _lib/equipmentTags.test.js
+          node _lib/safeOrigin.test.js
+          node _lib/signature.test.js
+          node _lib/publicProfile.test.js
       - name: Hobby function cap (≤12)
         run: |
           count=$(find . -type f -name '*.js' ! -path './_lib/*' ! -path './node_modules/*' ! -name '*.test.js' | wc -l)
@@ -55,6 +60,8 @@ jobs:
           cache-dependency-path: package-lock.json
       - name: Install
         run: npm ci
+      - name: Frontend npm audit
+        run: npm audit --omit=dev
       - name: Gear and tag helper tests
         run: |
           node src/gearInventory.test.js

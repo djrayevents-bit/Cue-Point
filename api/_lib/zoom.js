@@ -17,9 +17,7 @@ function zoomConfigured() {
 
 function redirectUri(req) {
   if (process.env.ZOOM_REDIRECT_URI) return process.env.ZOOM_REDIRECT_URI;
-  const proto = req?.headers?.["x-forwarded-proto"] || "https";
-  const host = req?.headers?.["x-forwarded-host"] || req?.headers?.host || "cuepointplanning.com";
-  return `${proto}://${host}/api/meetings`;
+  return require("./safeOrigin").safeRedirectUri(req, "/api/meetings");
 }
 
 function basicAuthHeader() {

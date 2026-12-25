@@ -23,7 +23,15 @@ function allowedOrigins() {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
-  return new Set([...DEFAULT_ORIGINS, ...extra]);
+  const production = process.env.VERCEL_ENV === "production";
+  const base = production
+    ? DEFAULT_ORIGINS.filter((origin) => origin.startsWith("https://cuepointplanning.com")
+      || origin.startsWith("https://www.cuepointplanning.com")
+      || origin.startsWith("capacitor://")
+      || origin.startsWith("ionic://")
+      || origin === "https://localhost")
+    : DEFAULT_ORIGINS;
+  return new Set([...base, ...extra]);
 }
 
 /**
