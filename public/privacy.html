@@ -52,140 +52,117 @@
 </nav>
 
 <div class="container">
-  <div class="badge">Legal</div>
+  <div class="badge">Legal · Draft for owner review</div>
   <h1>Privacy Policy</h1>
-  <p class="meta">Last updated: April 21, 2026 · Effective immediately</p>
+  <p class="meta">Draft updated: December 25, 2026 · Not legal advice — a lawyer should review before relying on this page</p>
 
   <div class="intro">
-    CuePoint Planning is built by a working DJ, for working DJs. We take your privacy seriously and only collect what we need to run the platform. We don't sell your data — ever.
+    This draft describes how DJ Ray Events / CuePoint Planning actually handles personal information today. It replaces older SaaS wording (passwords, public trials, multi-DJ accounts). Owner and counsel should confirm names, contacts, and retention before treating it as final.
   </div>
 
   <h2>1. Who We Are</h2>
-  <p>CuePoint Planning ("CuePoint," "we," "us," or "our") is a DJ business management platform operated by CuePoint Planning. Our platform is accessible at <a href="https://cuepointplanning.com">cuepointplanning.com</a>.</p>
-  <p>For privacy-related questions, contact us at: <a href="mailto:support@cuepointplanning.com">support@cuepointplanning.com</a></p>
+  <p>CuePoint Planning is the private business system used by DJ Ray Events and its rentals/productions company in Rhode Island. The site is <a href="https://cuepointplanning.com">cuepointplanning.com</a>. Public self-serve sign-up is closed.</p>
+  <p>Privacy questions: <a href="mailto:djrayevents@gmail.com">djrayevents@gmail.com</a> or <a href="mailto:support@cuepointplanning.com">support@cuepointplanning.com</a>.</p>
 
   <hr class="section-divider" />
 
   <h2>2. Information We Collect</h2>
-
-  <h3>Information you provide directly</h3>
+  <h3>Owner and partner accounts</h3>
   <ul>
-    <li>Account registration: name, email address, password</li>
-    <li>DJ profile: business name, DJ name, phone number, business address, website</li>
-    <li>Event data: event names, dates, venues, client contact details, notes</li>
-    <li>Client and contact information you enter into the platform</li>
-    <li>Financial data: invoice amounts, deposit records, package pricing (we do not store full payment card numbers)</li>
-    <li>Music preferences, questionnaire responses, and run-of-show details</li>
-    <li>Communications: feedback, support requests, and feature suggestions</li>
+    <li>Sign-in email or phone number. Login uses a one-time code, not a password.</li>
+    <li>Business profile details the owner enters (name, phone, email, branding).</li>
   </ul>
-
-  <h3>Information collected automatically</h3>
+  <h3>Clients, leads, and event guests</h3>
   <ul>
-    <li>Browser type, device type, and operating system</li>
-    <li>IP address and approximate location</li>
-    <li>Pages visited and features used within the platform</li>
-    <li>Session duration and activity logs</li>
-    <li>Error logs and crash reports</li>
+    <li>Names, emails, phone numbers, event dates, venues, guest counts, and notes</li>
+    <li>Contracts, electronic signatures, invoices, deposits, and payment status</li>
+    <li>Music preferences, questionnaire answers, run-of-show details, and portal messages</li>
+    <li>Rental dates, delivery/pickup details, and gear lists needed to fulfill a rental</li>
   </ul>
-
-  <h3>Information from third parties</h3>
+  <h3>Collected automatically</h3>
   <ul>
-    <li><strong>Stripe:</strong> Payment processing. Stripe handles card data directly; we receive only subscription status and customer identifiers.</li>
-    <li><strong>Supabase:</strong> Our database and authentication provider. Data is stored in Supabase's infrastructure.</li>
-    <li><strong>Spotify API:</strong> Used for music search within the platform. We do not store Spotify credentials.</li>
+    <li>IP address, browser/device type, and basic request logs from our host</li>
+    <li>Hashed IP values used to rate-limit public forms</li>
+    <li>Vercel Web Analytics, if enabled on the hosting account</li>
   </ul>
-
-  <hr class="section-divider" />
-
-  <h2>3. How We Use Your Information</h2>
-  <p>We use your information to:</p>
+  <h3>Service providers</h3>
   <ul>
-    <li>Provide, operate, and improve the CuePoint Planning platform</li>
-    <li>Process payments and manage your subscription via Stripe</li>
-    <li>Send transactional emails (account confirmation, billing receipts, password resets)</li>
-    <li>Respond to support requests and feedback</li>
-    <li>Detect and prevent fraud, abuse, or security incidents</li>
-    <li>Analyze usage patterns to improve product features</li>
-    <li>Comply with legal obligations</li>
-  </ul>
-  <p>We do <strong>not</strong> use your data for advertising. We do <strong>not</strong> sell your data to any third party.</p>
-
-  <hr class="section-divider" />
-
-  <h2>4. Client Portal Data</h2>
-  <p>When you share a client portal link with your clients, your clients may submit information including music preferences, questionnaire answers, and contact details. This data is stored in your account and is accessible to you as the account holder. Your clients' data is not used by CuePoint for any purpose beyond powering the portal features.</p>
-
-  <hr class="section-divider" />
-
-  <h2>5. Data Storage and Security</h2>
-  <p>Your data is stored in Supabase, which uses PostgreSQL databases hosted on AWS infrastructure. We use industry-standard security practices including:</p>
-  <ul>
-    <li>HTTPS encryption for all data in transit</li>
-    <li>Encrypted storage for sensitive fields</li>
-    <li>Row-level security policies on our database</li>
-    <li>Authentication tokens with expiration</li>
-  </ul>
-  <p>No method of transmission or storage is 100% secure. In the event of a data breach, we will notify affected users as required by applicable law.</p>
-
-  <hr class="section-divider" />
-
-  <h2>6. Data Retention</h2>
-  <p>We retain your account data for as long as your account is active. If you cancel your subscription or request deletion:</p>
-  <ul>
-    <li>Your data remains accessible for 30 days after cancellation</li>
-    <li>After 30 days, your data may be permanently deleted</li>
-    <li>Billing records may be retained for up to 7 years as required by law</li>
+    <li><strong>Supabase:</strong> database and authentication</li>
+    <li><strong>Vercel:</strong> website and API hosting</li>
+    <li><strong>Stripe:</strong> card payments when a Stripe invoice or checkout is used. Card numbers are entered on Stripe, not stored on our servers.</li>
+    <li><strong>Resend:</strong> transactional email, including sign-in codes and event notices</li>
+    <li><strong>Twilio:</strong> optional SMS sign-in codes when SMS is configured</li>
+    <li><strong>Anthropic:</strong> AI planning assistant. Event and business context may be sent to generate a reply.</li>
+    <li><strong>Google / Zoom:</strong> calendar and meeting links if the owner connects those accounts</li>
+    <li><strong>Spotify:</strong> song search. We do not store Spotify user passwords.</li>
+    <li><strong>Cloudflare Turnstile:</strong> optional bot check on public forms</li>
   </ul>
 
   <hr class="section-divider" />
 
-  <h2>7. Sharing Your Information</h2>
-  <p>We do not sell, rent, or trade your personal information. We share data only in the following limited circumstances:</p>
+  <h2>3. How We Use Information</h2>
   <ul>
-    <li><strong>Service providers:</strong> Supabase (database), Stripe (payments), Resend (transactional email), Vercel (hosting). Each is bound by data processing agreements.</li>
-    <li><strong>Legal requirements:</strong> If required by law, court order, or to protect our legal rights.</li>
-    <li><strong>Business transfers:</strong> In the event of a merger or acquisition, user data may transfer to the new entity, with notice provided to users.</li>
+    <li>Run bookings, events, rentals, contracts, invoices, and the client portal</li>
+    <li>Send sign-in codes and operational emails about an inquiry, meeting, or event</li>
+    <li>Process payments through Stripe when that path is used</li>
+    <li>Provide AI suggestions that the owner reviews before using</li>
+    <li>Prevent abuse, keep the service secure, and meet legal duties</li>
+  </ul>
+  <p>We do not sell personal information. We do not use client lists for third-party advertising.</p>
+
+  <hr class="section-divider" />
+
+  <h2>4. Client Portal, Tags, and Calendar Links</h2>
+  <p>Clients open a private portal link to see their event or rental, sign a contract, and submit questionnaires or song requests. Anyone with a live link can see the client-safe details on that page, so links should be shared only with the intended client.</p>
+  <p>Public equipment-tag pages show business contact details. The item name appears only if the owner opted in.</p>
+  <p>If the owner publishes a calendar feed, anyone with that feed URL can see the event titles and times included in the feed.</p>
+
+  <hr class="section-divider" />
+
+  <h2>5. AI Processing</h2>
+  <p>When the owner uses CUE, prompts and selected business or event context are sent to Anthropic to produce a suggestion. Clients do not chat with CUE. Do not paste unnecessary sensitive details into AI prompts. Anthropic’s own terms govern its processing.</p>
+
+  <hr class="section-divider" />
+
+  <h2>6. Security and Breach Notice</h2>
+  <p>We use HTTPS, access controls, and database row-level security. No method of storage is perfect. If a breach of personal information creates a significant risk of identity theft for a Rhode Island resident, we will notify affected people as required by the Rhode Island Identity Theft Protection Act, generally within 45 days after confirming the breach, and will notify the Attorney General when more than 500 Rhode Island residents are affected.</p>
+
+  <hr class="section-divider" />
+
+  <h2>7. Retention and Deletion</h2>
+  <p>We keep business records while they are needed to run events, honor contracts, and meet tax or legal duties. Clients and account holders may ask us to access, correct, or delete personal information. We may keep invoices, signed contracts, and payment records when the law or an open dispute requires it. Portal and calendar links can be revoked by the owner.</p>
+
+  <hr class="section-divider" />
+
+  <h2>8. Cookies and Local Storage</h2>
+  <ul>
+    <li>Supabase session storage keeps the owner or partner signed in</li>
+    <li>Browser localStorage caches app data on the owner’s device</li>
+    <li>An operator cookie can remember a signed-in owner browser for equipment-tag taps</li>
+    <li>We do not use advertising cookies</li>
   </ul>
 
   <hr class="section-divider" />
 
-  <h2>8. Cookies</h2>
-  <p>We use minimal cookies and browser storage:</p>
-  <ul>
-    <li><strong>Authentication cookies:</strong> Required to keep you logged in (Supabase session tokens)</li>
-    <li><strong>localStorage:</strong> Used to cache your platform data for performance</li>
-    <li>We do not use advertising cookies or third-party tracking pixels</li>
-  </ul>
+  <h2>9. Your Choices</h2>
+  <p>You may ask to access, correct, export, or delete personal information, or to stop non-essential messages. Email the contacts above. We will respond within 30 days where we can verify the request. California CCPA rights apply only if a business meets CCPA thresholds; this draft still offers a practical request path for clients.</p>
 
   <hr class="section-divider" />
 
-  <h2>9. Your Rights</h2>
-  <p>Depending on your location, you may have the right to:</p>
-  <ul>
-    <li>Access the personal data we hold about you</li>
-    <li>Request correction of inaccurate data</li>
-    <li>Request deletion of your data ("right to be forgotten")</li>
-    <li>Export your data in a portable format</li>
-    <li>Opt out of non-essential communications</li>
-  </ul>
-  <p>To exercise any of these rights, email us at <a href="mailto:support@cuepointplanning.com">support@cuepointplanning.com</a>. We will respond within 30 days.</p>
+  <h2>10. Children</h2>
+  <p>The owner app is not directed at children under 18. Event records may mention minors attending an event when a client provides that information for planning. Contact us to correct or delete that information.</p>
 
   <hr class="section-divider" />
 
-  <h2>10. Children's Privacy</h2>
-  <p>CuePoint Planning is not intended for users under the age of 18. We do not knowingly collect personal information from children. If you believe a minor has created an account, contact us immediately and we will delete the account.</p>
-
-  <hr class="section-divider" />
-
-  <h2>11. Changes to This Policy</h2>
-  <p>We may update this Privacy Policy from time to time. When we do, we will update the "Last updated" date at the top of this page. For material changes, we will notify users by email or through an in-app notice. Continued use of the platform after changes constitutes acceptance of the updated policy.</p>
+  <h2>11. Changes</h2>
+  <p>We may update this draft. The date at the top will change when we do. Material changes should be reviewed by the owner and counsel before publication.</p>
 
   <hr class="section-divider" />
 
   <h2>12. Contact</h2>
-  <p>For privacy questions or data requests:</p>
   <ul>
-    <li>Email: <a href="mailto:support@cuepointplanning.com">support@cuepointplanning.com</a></li>
+    <li>Email: <a href="mailto:djrayevents@gmail.com">djrayevents@gmail.com</a></li>
+    <li>Support: <a href="mailto:support@cuepointplanning.com">support@cuepointplanning.com</a></li>
     <li>Website: <a href="https://cuepointplanning.com">cuepointplanning.com</a></li>
   </ul>
 </div>
