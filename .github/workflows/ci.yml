@@ -80,6 +80,7 @@ jobs:
           node src/listSearch.test.js
           node src/eventNav.test.js
           node src/phoneNotifications.test.js
+          node src/phoneLayout.test.js
       - name: Build
         run: npm run build
         env:

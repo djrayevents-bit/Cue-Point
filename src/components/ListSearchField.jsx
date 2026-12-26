@@ -36,6 +36,7 @@ export function ListSearchField({
           border: "1px solid #D8D8E0",
           borderRadius: 10,
           padding: "10px 14px",
+          minHeight: 44,
           color: "#16161A",
           fontSize: 14,
           fontFamily: "inherit",
@@ -59,11 +60,12 @@ export function FilterChipRow({ options, value, onChange, ariaLabel }) {
             aria-pressed={active}
             onClick={() => onChange(id)}
             style={{
-              padding: "7px 12px",
+              padding: "10px 14px",
+              minHeight: 44,
               borderRadius: 999,
               border: `1px solid ${active ? "#6C4DF6" : "#D8D8E0"}`,
-              background: active ? "#EFEBFF" : "#F7F7FA",
-              color: active ? "#4C32D4" : "#3F3F46",
+              background: active ? "#6C4DF6" : "#F7F7FA",
+              color: active ? "#fff" : "#3F3F46",
               fontSize: 12,
               fontWeight: 800,
               cursor: "pointer",
