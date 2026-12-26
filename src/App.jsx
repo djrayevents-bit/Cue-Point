@@ -113,6 +113,10 @@ import {
 import {
   honestBookingIntro, honestBookingStats, honestBookingTestimonial,
 } from './publicCopy';
+import { TurnstileField } from './components/TurnstileField';
+import {
+  turnstileConfigured, turnstileSubmitBlocked, turnstileSubmitFields,
+} from './lib/turnstile';
 // React shim removed - use named imports only
 
 // --- EMAIL NOTIFICATIONS ----------------------------------
@@ -29950,6 +29954,20 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [formConsent, setFormConsent] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const turnstileRef = useRef(null);
+  const captchaRequired = turnstileConfigured();
+  const [bookingNarrow, setBookingNarrow] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 900px)").matches : false
+  );
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return undefined;
+    const mq = window.matchMedia("(max-width: 900px)");
+    const onChange = () => setBookingNarrow(mq.matches);
+    onChange();
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
 
   useEffect(() => {
     if (previewData) {
@@ -30138,6 +30156,7 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
       if (q.required && !(form.customAnswers[q.id] || "").trim()) return false;
     }
     if (!formConsent) return false;
+    if (turnstileSubmitBlocked(turnstileToken, captchaRequired)) return false;
     return true;
   })();
 
@@ -30149,6 +30168,11 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
     }
     if (!djHandle) {
       setSubmitError("This booking link is missing a DJ handle.");
+      return;
+    }
+    if (turnstileSubmitBlocked(turnstileToken, captchaRequired)) {
+      setSubmitError("Please complete the security check.");
+      turnstileRef.current?.focus?.();
       return;
     }
     setSubmitting(true);
@@ -30174,6 +30198,7 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
           customAnswers: customQuestions
             .filter(q => (form.customAnswers[q.id] || "").trim())
             .map(q => ({ label: q.label, answer: form.customAnswers[q.id] })),
+          ...turnstileSubmitFields(turnstileToken, captchaRequired),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -30183,6 +30208,7 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
           : res.status === 429 ? "Too many requests. Please try again later."
           : "Could not send your request. Please try again.";
         setSubmitError(msg);
+        if (captchaRequired) turnstileRef.current?.reset?.();
         return;
       }
       setSubmittedName(form.name.split(" ")[0]);
@@ -30191,6 +30217,7 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
     } catch (e) {
       console.error("StandaloneBookingPage submit error:", e);
       setSubmitError("Could not send your request. Please try again.");
+      if (captchaRequired) turnstileRef.current?.reset?.();
     } finally {
       setSubmitting(false);
     }
@@ -30207,10 +30234,12 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
     </div>
   );
 
-  const BookingSummaryCard = ({ sticky }) => (
+  const BookingSummaryCard = ({ sticky }) => {
+    const showTurnstile = captchaRequired && (sticky ? !bookingNarrow : bookingNarrow);
+    return (
     <div style={{
       background: C.surface, border: `1px solid ${C.border}`, borderRadius: BRAND_RADIUS.card,
-      padding: "22px 20px", boxShadow: "0 8px 28px rgba(22,22,26,0.06)",
+      padding: captchaRequired ? "22px 8px" : "22px 20px", boxShadow: "0 8px 28px rgba(22,22,26,0.06)",
       position: sticky ? "sticky" : "relative", top: sticky ? 88 : undefined,
     }}>
       <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 8, fontFamily: BRAND_FONT }}>Booking Summary</div>
@@ -30263,9 +30292,21 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
         <div style={{ fontSize: 12, color: C.mutedLight, textAlign: "right" }}>Final quote confirmed by {firstName}.</div>
       </div>
 
+      {showTurnstile && (
+        <div style={{ marginBottom: 14 }}>
+          <TurnstileField
+            ref={turnstileRef}
+            id="booking-turnstile"
+            size="flexible"
+            onTokenChange={setTurnstileToken}
+          />
+        </div>
+      )}
+
       <button
         disabled={!valid || submitting}
         onClick={handleSubmit}
+        aria-describedby={showTurnstile && !turnstileToken ? "booking-turnstile-needed" : undefined}
         style={{
           width: "100%", padding: "14px 18px", border: "none", borderRadius: BRAND_RADIUS.pill,
           background: valid && !submitting ? BRAND_GRADIENT : C.border, color: valid && !submitting ? C.white : C.muted,
@@ -30275,8 +30316,13 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
       >
         {submitting ? "Sending…" : "Send booking request →"}
       </button>
+      {showTurnstile && !turnstileToken && (
+        <div id="booking-turnstile-needed" style={{ marginTop: 8, fontSize: 12, color: C.muted, textAlign: "center", lineHeight: 1.4 }}>
+          Complete the security check to send your request.
+        </div>
+      )}
       <div style={{ marginTop: 14 }}>
-        <FormConsent id="booking-consent" checked={formConsent} onChange={setFormConsent} />
+        <FormConsent id={sticky ? "booking-consent" : "booking-consent-mobile"} checked={formConsent} onChange={setFormConsent} />
       </div>
       {submitError && (
         <div role="alert" aria-live="polite" style={{ marginTop: 12, fontSize: 13, color: C.red || "#DC2626", textAlign: "center", fontWeight: 600, lineHeight: 1.4 }}>
@@ -30289,7 +30335,8 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
         <span>Estimate only until confirmed</span>
       </div>
     </div>
-  );
+    );
+  };
 
   if (!djData && !loadError) return (
     <div style={{ minHeight: "100vh", background: C.bg, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: BRAND_FONT }}>
@@ -30606,13 +30653,13 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
 
             {/* Mobile summary (below form) */}
             <div className="cp-book-summary-mobile" style={{ display: "none" }}>
-              <BookingSummaryCard sticky={false} />
+              {BookingSummaryCard({ sticky: false })}
             </div>
           </div>
 
           {/* Desktop sidebar */}
           <div className="cp-book-sidebar" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            <BookingSummaryCard sticky />
+            {BookingSummaryCard({ sticky: true })}
             {showTestimonial && testimonial && (
               <div style={{
                 background: C.text, color: C.white, borderRadius: BRAND_RADIUS.card, padding: "22px 20px",
@@ -30637,6 +30684,7 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
           .cp-book-summary-mobile { display: block !important; }
           .cp-book-hero { grid-template-columns: 1fr !important; }
         }
+        .cp-turnstile-host:focus-visible { outline: 3px solid #4C32D4; outline-offset: 2px; }
       `}</style>
     </div>
   );
