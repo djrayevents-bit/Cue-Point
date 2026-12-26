@@ -74,6 +74,34 @@ import {
 import { flushAllDraftCommits } from './draftCommit';
 import { useDraftCommit } from './useDraftCommit';
 import {
+  EVENT_WIZARD_HEADERS,
+  EVENT_WIZARD_STAGES,
+  RENTAL_WIZARD_HEADERS,
+  RENTAL_WIZARD_STAGES as SHORT_RENTAL_WIZARD_STAGES,
+  eventWizardCanSave,
+  eventWizardErrorStage,
+  mapLegacyWizardStage,
+  nextWizardStage,
+  prevWizardStage,
+  rentalWizardCanSave,
+  rentalWizardErrorStage,
+} from './createWizard';
+import {
+  CLIENT_PORTALS_SECTION,
+  PORTAL_HUB_TABS,
+  PORTAL_TAB_EVENT,
+  PORTAL_TAB_GIGS,
+  PORTAL_TAB_RENTALS,
+  applyLegacyPortalNavigation,
+  consumePortalTab,
+  defaultPortalTabForBusiness,
+  initialPortalTab,
+  isClientPortalsSection,
+  nextPortalTabId,
+  normalizePortalTab,
+  rememberPortalTab,
+} from './clientPortals';
+import {
   applyScrollPosition, bumpSectionReset, captureScrollPosition,
   rememberVisitedSection, resolveNavAction, zeroScrollPosition,
 } from './sectionNav';
@@ -2785,7 +2813,6 @@ const NAV_GROUPS = [
   ]},
   { label: "Rentals", key: "rentals", color: BRAND_ACCENT, items: [
       { label: "Rentals", section: "rentals" },
-      { label: "Client Portal Rentals", section: "rentalportal" },
   ]},
   { label: "Calendar", key: "calendar", color: BRAND_ACCENT, items: [
       { label: "Calendar", section: "availability" },
@@ -2793,7 +2820,7 @@ const NAV_GROUPS = [
   { label: "Clients", key: "clients", color: BRAND_ACCENT, items: [
       { label: "Leads", section: "leads" },
       { label: "Clients", section: "clients" },
-      { label: "Client Portal", section: "clientportal" },
+      { label: "Client Portals", section: "clientportal" },
       { label: "Scheduling", section: "meetings" },
       { label: "Quick Texts", section: "quicktexts" },
       { label: "Automations", section: "automations" },
@@ -2823,6 +2850,7 @@ const NAV_GROUPS = [
 /** Map legacy hashes to the nav section used for sidebar highlight. */
 const navHighlightSection = (section) => {
   if (section === "reports" || section === "analytics") return "financials";
+  if (isClientPortalsSection(section)) return CLIENT_PORTALS_SECTION;
   return section;
 };
 
@@ -2840,8 +2868,34 @@ const resolveSection = (section) => {
   if (section === "billing") return "settings";
   // What's New removed from personal Settings — old bookmarks go to Account & Brand
   if (section === "changelog") return "settings";
+  // Legacy rental portal bookmarks open the unified Client Portals hub
+  if (isClientPortalsSection(section)) return CLIENT_PORTALS_SECTION;
   return section;
 };
+
+const WizardCollapse = ({ title, hint, optional = false, open, onToggle, isPhone = false, children }) => (
+  <div style={{ border: `1px solid ${C.border}`, borderRadius: 14, marginBottom: 16, overflow: "hidden", background: C.surface }}>
+    <button
+      type="button"
+      aria-expanded={!!open}
+      onClick={onToggle}
+      style={{
+        width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12,
+        padding: "12px 14px", minHeight: isPhone ? 44 : 40, background: C.surfaceAlt, border: "none",
+        cursor: "pointer", fontFamily: BRAND_FONT, textAlign: "left",
+      }}
+    >
+      <span>
+        <span style={{ display: "block", fontWeight: 800, fontSize: 14, color: C.text }}>
+          {title}{optional ? <span style={{ color: C.muted, fontWeight: 600 }}> · Optional</span> : null}
+        </span>
+        {hint ? <span style={{ display: "block", fontSize: 12, color: C.muted, marginTop: 2 }}>{hint}</span> : null}
+      </span>
+      <span aria-hidden="true" style={{ color: C.muted, fontWeight: 800 }}>{open ? "▾" : "▸"}</span>
+    </button>
+    {open ? <div style={{ padding: 16 }}>{children}</div> : null}
+  </div>
+);
 
 // Flat NAV for any code still referencing it
 const NAV = NAV_GROUPS.flatMap(g => g.items);
@@ -14379,6 +14433,7 @@ const EntityLookup = ({ items, placeholder, getLabel, getSub, onPick, emptyHint,
 // --- NEW EVENT MODAL --------------------------------------
 const NewEventModal = ({ onClose, onSave, initialData = null, onDraftWithCue }) => {
   const isEdit = !!initialData;
+  const isPhone = useIsPhoneViewport(768);
   const { clients, venues, events, rentals, pricingPackages: pkgsCtx, addOns: addOnsCtx, customEventTypes, customQuestionnaires, questionnaireAnswers, setQuestionnaireAnswers, timelines, setTimelines, staff: staffList, staffRoles, timeFormat, businesses, activeBusinessId } = useApp();
   const { profile: cueProfile } = useProfile();
   const packages = pkgsCtx || [];
@@ -14397,27 +14452,11 @@ const EVENT_TYPE_ICONS = {
   Other: "",
 };
 
-const NEW_EVENT_WIZARD_STAGES = [
-  { id: "Basic Info", label: "Basics" },
-  { id: "Venue & Logistics", label: "Venue" },
-  { id: "Contacts", label: "Contacts" },
-  { id: "Staff", label: "Staff" },
-  { id: "Packages", label: "Packages" },
-  { id: "Financial", label: "Financial" },
-  { id: "Review", label: "Review" },
-];
+const NEW_EVENT_WIZARD_STAGES = EVENT_WIZARD_STAGES;
+const NEW_EVENT_STAGE_HEADERS = EVENT_WIZARD_HEADERS;
 
-const NEW_EVENT_STAGE_HEADERS = {
-  "Basic Info": { title: "Event basics", subtitle: "Name, type, date, status, and schedule for this gig." },
-  "Venue & Logistics": { title: "Venue", subtitle: "Look up a saved venue or add a new one with name and address." },
-  "Contacts": { title: "Who's the client?", subtitle: "Look up an existing contact for contracts and the client portal." },
-  "Staff": { title: "Staff on this event", subtitle: "Assign your team. You're always the lead DJ." },
-  "Packages": { title: "Packages", subtitle: "Choose a package that matches this event type." },
-  "Financial": { title: "Financial", subtitle: "Package and add-ons as a list — discount each line, then set deposit." },
-  "Review": { title: "Review & create", subtitle: "Double-check everything before you save." },
-};
-
-  const [activeTab, setActiveTab] = useState("Basic Info");
+  const [activeTab, setActiveTab] = useState("basics");
+  const [staffOpen, setStaffOpen] = useState(() => (initialData?.assignedStaffIds || []).length > 0);
   const [autosaved, setAutosaved] = useState(false);
   const autosaveTimer = React.useRef(null);
 
@@ -14675,11 +14714,7 @@ const NEW_EVENT_STAGE_HEADERS = {
     if (!form.totalFee && !form.packageId && s6AllPkgs.length === 0 && form.eventType) errs.totalFee = "Total fee is required";
     if (Object.keys(errs).length > 0) {
       setErrors(errs);
-      if (errs.eventType || errs.eventName || errs.date || errs.startTime || errs.endTime) { setActiveTab("Basic Info"); return; }
-      if (errs.venueId || errs.venueName) { setActiveTab("Venue & Logistics"); return; }
-      if (errs.contactFirst || errs.contactLast || errs.contactEmail) { setActiveTab("Contacts"); return; }
-      if (errs.package || errs.totalFee) { setActiveTab("Packages"); return; }
-      if (errs.depositAmount) { setActiveTab("Financial"); return; }
+      setActiveTab(eventWizardErrorStage(errs));
       return;
     }
     setErrors({});
@@ -14770,38 +14805,50 @@ const NEW_EVENT_STAGE_HEADERS = {
   const packagePicked = !!(form.packageId || form.package === "Custom / A La Carte" || form.totalFee);
 
   const stageIds = NEW_EVENT_WIZARD_STAGES.map(s => s.id);
-  const stageIndex = stageIds.indexOf(activeTab);
-  const stageHeader = NEW_EVENT_STAGE_HEADERS[activeTab] || { title: activeTab, subtitle: "" };
+  const currentStage = mapLegacyWizardStage("event", activeTab);
+  const stageIndex = stageIds.indexOf(currentStage);
+  const stageHeader = NEW_EVENT_STAGE_HEADERS[currentStage] || { title: currentStage, subtitle: "" };
+  const canSaveNow = eventWizardCanSave(form, { tbdStart, tbdEnd, packageCount: s6AllPkgs.length });
 
   const isStageComplete = (stageId) => {
     switch (stageId) {
-      case "Basic Info": return !!form.eventType && !!form.eventName && !!form.date;
-      case "Venue & Logistics": return !!(form.venueId || form.venueName);
-      case "Contacts": {
+      case "basics": {
         const pc = form.contacts?.[0] || {};
-        return !!pc.first && !!pc.last && !!pc.email;
+        return !!form.eventType && !!form.eventName && !!form.date && !!(form.venueId || form.venueName) && !!pc.first && !!pc.last && !!pc.email;
       }
-      case "Staff": return true;
-      case "Packages": return packagePicked || (s6AllPkgs.length === 0 && !!form.eventType);
-      case "Financial": return packagePicked;
-      case "Review": return false;
+      case "gear": return packagePicked || (s6AllPkgs.length === 0 && !!form.eventType);
+      case "review": return canSaveNow;
       default: return false;
     }
   };
 
   const completedStageCount = NEW_EVENT_WIZARD_STAGES.filter(s => isStageComplete(s.id)).length;
-  const goToStage = (id) => setActiveTab(id);
-  const goBack = () => { if (stageIndex > 0) setActiveTab(stageIds[stageIndex - 1]); };
+  const goToStage = (id) => setActiveTab(mapLegacyWizardStage("event", id));
+  const goBack = () => { if (stageIndex > 0) setActiveTab(prevWizardStage(NEW_EVENT_WIZARD_STAGES, currentStage)); };
   const goNext = () => {
-    if (activeTab === "Basic Info") {
+    if (currentStage === "basics") {
       const errs = {};
       if (!form.eventType) errs.eventType = "Event type is required";
       if (!form.eventName) errs.eventName = "Event name is required";
       if (!form.date) errs.date = "Event date is required";
+      if (!tbdStart && !form.startTime) errs.startTime = "Start time required (or mark TBD)";
+      if (!tbdEnd && !form.endTime) errs.endTime = "End time required (or mark TBD)";
+      if (!form.venueId && !form.venueName) errs.venueId = "Look up a venue or enter a venue name";
+      const pc = form.contacts?.[0] || {};
+      if (!pc.first) errs.contactFirst = "First name is required";
+      if (!pc.last) errs.contactLast = "Last name is required";
+      if (!pc.email) errs.contactEmail = "Email is required";
       if (Object.keys(errs).length > 0) { setErrors(errs); return; }
       setErrors({});
     }
-    if (stageIndex < stageIds.length - 1) setActiveTab(stageIds[stageIndex + 1]);
+    if (currentStage === "gear") {
+      const errs = {};
+      if (s6AllPkgs.length > 0 && !form.packageId && form.package !== "Custom / A La Carte") errs.package = "A package is required";
+      if (!form.totalFee && !form.packageId && s6AllPkgs.length === 0 && form.eventType) errs.totalFee = "Total fee is required";
+      if (Object.keys(errs).length > 0) { setErrors(errs); return; }
+      setErrors({});
+    }
+    if (stageIndex < stageIds.length - 1) setActiveTab(nextWizardStage(NEW_EVENT_WIZARD_STAGES, currentStage));
   };
 
   useEffect(() => {
@@ -14832,22 +14879,22 @@ const NEW_EVENT_STAGE_HEADERS = {
   };
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(15, 16, 24, 0.55)", backdropFilter: "blur(4px)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: "24px 20px" }}>
-      <div style={{ background: C.surface, borderRadius: 20, width: "100%", maxWidth: 980, height: "min(90vh, 820px)", maxHeight: "min(90vh, 820px)", border: `1px solid ${C.border}`, display: "flex", flexDirection: "row", overflow: "hidden", boxShadow: "0 24px 80px rgba(22, 22, 26, 0.18)" }}>
+    <div style={{ position: "fixed", inset: 0, background: "rgba(15, 16, 24, 0.55)", backdropFilter: "blur(4px)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: isPhone ? 0 : "24px 20px" }}>
+      <div style={{ background: C.surface, borderRadius: isPhone ? 0 : 20, width: "100%", maxWidth: isPhone ? "100%" : 980, height: isPhone ? "100%" : "min(90vh, 820px)", maxHeight: isPhone ? "100%" : "min(90vh, 820px)", border: isPhone ? "none" : `1px solid ${C.border}`, display: "flex", flexDirection: isPhone ? "column" : "row", overflow: "hidden", boxShadow: "0 24px 80px rgba(22, 22, 26, 0.18)" }}>
 
-        {/* Left step rail */}
-        <aside style={{ width: 248, flexShrink: 0, borderRight: `1px solid ${C.border}`, background: "#FAFAFC", display: "flex", flexDirection: "column", padding: "22px 18px 18px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 18 }}>
+        {/* Step rail / phone step chips */}
+        <aside style={{ width: isPhone ? "100%" : 248, flexShrink: 0, borderRight: isPhone ? "none" : `1px solid ${C.border}`, borderBottom: isPhone ? `1px solid ${C.border}` : "none", background: "#FAFAFC", display: "flex", flexDirection: "column", padding: isPhone ? "14px 14px 10px" : "22px 18px 18px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: isPhone ? 10 : 18 }}>
             <CuePointLogo size={28} />
             <div style={{ fontWeight: 800, fontSize: 16, color: C.text, letterSpacing: "-0.02em" }}>{isEdit ? "Edit Event" : "New Event"}</div>
           </div>
-          <div style={{ flex: 1, overflowY: "auto", minHeight: 0 }}>
+          <div style={{ flex: isPhone ? "none" : 1, overflowY: "auto", minHeight: 0, display: isPhone ? "flex" : "block", gap: 8 }}>
             {NEW_EVENT_WIZARD_STAGES.map((stage, idx) => {
-              const isActive = activeTab === stage.id;
+              const isActive = currentStage === stage.id;
               const isDone = isStageComplete(stage.id);
               return (
-                <button key={stage.id} type="button" onClick={() => goToStage(stage.id)}
-                  style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", marginBottom: 4, border: "none", borderRadius: 12, cursor: "pointer", fontFamily: BRAND_FONT, textAlign: "left", background: isActive ? "#EEE9FF" : "transparent", transition: "background 0.15s" }}>
+                <button key={stage.id} type="button" onClick={() => goToStage(stage.id)} aria-current={isActive ? "step" : undefined}
+                  style={{ width: isPhone ? "auto" : "100%", flex: isPhone ? 1 : undefined, display: "flex", alignItems: "center", justifyContent: isPhone ? "center" : "flex-start", gap: 12, padding: isPhone ? "10px 8px" : "10px 12px", minHeight: 44, marginBottom: isPhone ? 0 : 4, border: "none", borderRadius: 12, cursor: "pointer", fontFamily: BRAND_FONT, textAlign: "left", background: isActive ? "#EEE9FF" : "transparent", transition: "background 0.15s" }}>
                   <span style={{
                     width: 28, height: 28, borderRadius: "50%", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
                     fontSize: 12, fontWeight: 800,
@@ -14855,19 +14902,22 @@ const NEW_EVENT_STAGE_HEADERS = {
                     color: isActive ? "#fff" : isDone ? BRAND_ACCENT : C.muted,
                     border: `1.5px solid ${isActive ? BRAND_ACCENT : isDone ? BRAND_ACCENT + "55" : C.border}`,
                   }}>{idx + 1}</span>
-                  <span style={{ fontSize: 13, fontWeight: isActive ? 700 : 500, color: isActive ? BRAND_ACCENT : C.text }}>{stage.label}</span>
+                  {!isPhone && <span style={{ fontSize: 13, fontWeight: isActive ? 700 : 500, color: isActive ? BRAND_ACCENT : C.text }}>{stage.label}</span>}
+                  {isPhone && isActive && <span style={{ fontSize: 11, fontWeight: 700, color: BRAND_ACCENT }}>{stage.label}</span>}
                 </button>
               );
             })}
           </div>
+          {!isPhone && (
           <div style={{ paddingTop: 14, borderTop: `1px solid ${C.border}`, fontSize: 12, color: C.muted, fontWeight: 600 }}>
             {completedStageCount} of {NEW_EVENT_WIZARD_STAGES.length} stages complete
           </div>
+          )}
         </aside>
 
         {/* Main panel */}
         <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0 }}>
-          <div style={{ padding: "24px 28px 0", display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, flexShrink: 0 }}>
+          <div style={{ padding: isPhone ? "16px 16px 0" : "24px 28px 0", display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, flexShrink: 0 }}>
             <div>
               <div style={{ fontSize: 24, fontWeight: 800, color: C.text, letterSpacing: "-0.03em", marginBottom: 6 }}>{stageHeader.title}</div>
               <div style={{ fontSize: 14, color: C.muted, lineHeight: 1.5 }}>{stageHeader.subtitle}</div>
@@ -14884,13 +14934,13 @@ const NEW_EVENT_STAGE_HEADERS = {
                 </button>
               )}
             </div>
-            <button type="button" onClick={onClose} style={{ background: "none", border: "none", color: C.muted, fontSize: 24, cursor: "pointer", lineHeight: 1, padding: 4 }} aria-label="Close">×</button>
+            <button type="button" onClick={onClose} style={{ background: "none", border: "none", color: C.muted, fontSize: 24, cursor: "pointer", lineHeight: 1, padding: 4, minWidth: 44, minHeight: 44 }} aria-label="Close">×</button>
           </div>
 
-        <div style={{ padding: "20px 28px 24px", overflowY: "auto", flex: 1, minHeight: 0 }}>
+        <div style={{ padding: isPhone ? "16px" : "20px 28px 24px", overflowY: "auto", flex: 1, minHeight: 0 }}>
 
           {/* Basic Info */}
-          {activeTab === "Basic Info" && (
+          {currentStage === "basics" && (
             <div>
               <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 18 }}>Event Details</div>
               <div style={{ marginBottom: 16 }}>
@@ -15011,7 +15061,7 @@ const NEW_EVENT_STAGE_HEADERS = {
           )}
 
           {/* Venue — look up or add new */}
-          {activeTab === "Venue & Logistics" && (
+          {currentStage === "basics" && (
             <VenueStepFields
               form={form}
               setField={(kOrPatch, v) => {
@@ -15036,7 +15086,7 @@ const NEW_EVENT_STAGE_HEADERS = {
           )}
 
           {/* Contacts — lookup existing only */}
-          {activeTab === "Contacts" && (
+          {currentStage === "basics" && (
             <div>
               <div style={{ fontWeight:700, fontSize:15, marginBottom:4 }}>Contacts</div>
               <div style={{ fontSize:12, color:C.muted, marginBottom:16 }}>Look up an existing client to fill contact details.</div>
@@ -15064,7 +15114,7 @@ const NEW_EVENT_STAGE_HEADERS = {
               )}
 
               {(form.contacts || []).map((contact, i) => {
-                if (!(contact.first || contact.last || contact.email || contact.phone)) return null;
+                if (!(contact.first || contact.last || contact.email || contact.phone) && i > 0) return null;
                 return (
                 <div key={i} style={{ background:C.surfaceAlt, border:`1px solid ${C.border}`, borderRadius:12, padding:16, marginBottom:14 }}>
                   <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:12 }}>
@@ -15116,9 +15166,9 @@ const NEW_EVENT_STAGE_HEADERS = {
           )}
 
           {/* STEP 5b: Staff */}
-          {activeTab === "Staff" && (
+          {currentStage === "gear" && (
+            <WizardCollapse title="Staff" hint="Assign your team. You're always the lead DJ." optional open={staffOpen} onToggle={() => setStaffOpen((v) => !v)} isPhone={isPhone}>
             <div>
-              <div style={{ fontWeight:700, fontSize:15, marginBottom:4 }}>Staff Assignment</div>
               <div style={{ fontSize:12, color:C.muted, marginBottom:18 }}>Assign staff members to this event. You are always the primary DJ.</div>
               <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
                 {(staffList||[]).length === 0 ? (
@@ -15145,16 +15195,17 @@ const NEW_EVENT_STAGE_HEADERS = {
                 })}
               </div>
             </div>
+            </WizardCollapse>
           )}
 
           {/* Packages — only after event type; filtered to that type */}
-          {activeTab === "Packages" && (
+          {currentStage === "gear" && (
             <div>
               {!form.eventType ? (
                 <div style={{ background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 12, padding: "28px 20px", textAlign: "center" }}>
                   <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6 }}>Pick an event type first</div>
                   <div style={{ fontSize: 12, color: C.muted }}>Packages show once you choose a type on Basics.</div>
-                  <button type="button" onClick={() => setActiveTab("Basic Info")} style={{ marginTop: 14, background: "none", border: `1px solid ${C.border}`, borderRadius: 8, padding: "8px 14px", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT, color: C.accent }}>
+                  <button type="button" onClick={() => setActiveTab("basics")} style={{ marginTop: 14, background: "none", border: `1px solid ${C.border}`, borderRadius: 8, padding: "8px 14px", minHeight: 44, fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT, color: C.accent }}>
                     Go to Basics
                   </button>
                 </div>
@@ -15256,15 +15307,13 @@ const NEW_EVENT_STAGE_HEADERS = {
           )}
 
           {/* Financial — line items with per-row discounts */}
-          {activeTab === "Financial" && (
+          {currentStage === "gear" && (
             <div>
               {!packagePicked ? (
                 <div style={{ background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 12, padding: "28px 20px", textAlign: "center" }}>
                   <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6 }}>Select a package first</div>
                   <div style={{ fontSize: 12, color: C.muted }}>Package, add-ons, and discounts appear after you pick a package.</div>
-                  <button type="button" onClick={() => setActiveTab("Packages")} style={{ marginTop: 14, background: "none", border: `1px solid ${C.border}`, borderRadius: 8, padding: "8px 14px", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT, color: C.accent }}>
-                    Go to Packages
-                  </button>
+                  <div style={{ fontSize: 12, color: C.muted }}>Choose a package above to set discounts and the deposit.</div>
                 </div>
               ) : (
                 <>
@@ -15411,7 +15460,7 @@ const NEW_EVENT_STAGE_HEADERS = {
             </div>
           )}
 
-          {activeTab === "Review" && (
+          {currentStage === "review" && (
             <div>
               <div style={{ background:C.surfaceAlt, borderRadius:14, padding:20, border:`1px solid ${C.border}`, marginBottom:16 }}>
                 <div style={{ fontWeight:700, fontSize:14, marginBottom:14 }}>Event summary</div>
@@ -15448,26 +15497,32 @@ const NEW_EVENT_STAGE_HEADERS = {
         </div>
 
         {/* Footer */}
-        <div style={{ padding: "16px 28px", display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: `1px solid ${C.border}`, gap: 12, flexShrink: 0 }}>
+        <div style={{ padding: isPhone ? "12px 16px" : "16px 28px", display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: `1px solid ${C.border}`, gap: 12, flexShrink: 0 }}>
           <button type="button" onClick={goBack} disabled={stageIndex <= 0}
-            style={{ background: "none", border: "none", color: stageIndex <= 0 ? C.mutedLight : C.muted, fontSize: 14, fontWeight: 600, cursor: stageIndex <= 0 ? "default" : "pointer", fontFamily: BRAND_FONT, padding: "8px 4px" }}>
+            style={{ background: "none", border: "none", color: stageIndex <= 0 ? C.mutedLight : C.muted, fontSize: 14, fontWeight: 600, cursor: stageIndex <= 0 ? "default" : "pointer", fontFamily: BRAND_FONT, padding: "8px 4px", minHeight: 44 }}>
             Back
           </button>
-          <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", justifyContent: "flex-end" }}>
             {!isEdit && autosaved && (
               <span style={{ fontSize: 12, color: C.muted, display: "flex", alignItems: "center", gap: 6 }}>
                 <span style={{ width: 7, height: 7, borderRadius: "50%", background: C.green, display: "inline-block" }} />
                 Autosaved
               </span>
             )}
+            {canSaveNow && currentStage !== "review" && (
+              <button type="button" onClick={handleSave}
+                style={{ background: C.surface, color: C.accent, border: `1px solid ${C.accent}55`, borderRadius: BRAND_RADIUS.pill, padding: "11px 16px", minHeight: 44, fontSize: 14, fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT }}>
+                {isEdit ? "Save Changes" : "Create Event"}
+              </button>
+            )}
             {stageIndex < stageIds.length - 1 ? (
               <button type="button" onClick={goNext}
-                style={{ background: BRAND_GRADIENT, color: "#fff", border: "none", borderRadius: BRAND_RADIUS.pill, padding: "11px 22px", fontSize: 14, fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT, display: "flex", alignItems: "center", gap: 6, boxShadow: "0 4px 14px rgba(108,77,246,0.25)" }}>
+                style={{ background: BRAND_GRADIENT, color: "#fff", border: "none", borderRadius: BRAND_RADIUS.pill, padding: "11px 22px", minHeight: 44, fontSize: 14, fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT, display: "flex", alignItems: "center", gap: 6, boxShadow: "0 4px 14px rgba(108,77,246,0.25)" }}>
                 Continue <span style={{ fontSize: 16 }}>›</span>
               </button>
             ) : (
               <button type="button" onClick={handleSave} disabled={!form.eventType}
-                style={{ background: form.eventType ? BRAND_GRADIENT : C.border, color: "#fff", border: "none", borderRadius: BRAND_RADIUS.pill, padding: "11px 22px", fontSize: 14, fontWeight: 700, cursor: form.eventType ? "pointer" : "not-allowed", fontFamily: BRAND_FONT, opacity: form.eventType ? 1 : 0.6 }}>
+                style={{ background: form.eventType ? BRAND_GRADIENT : C.border, color: "#fff", border: "none", borderRadius: BRAND_RADIUS.pill, padding: "11px 22px", minHeight: 44, fontSize: 14, fontWeight: 700, cursor: form.eventType ? "pointer" : "not-allowed", fontFamily: BRAND_FONT, opacity: form.eventType ? 1 : 0.6 }}>
                 {isEdit ? "Save Changes" : "Create Event"}
               </button>
             )}
@@ -15516,7 +15571,7 @@ const NEW_EVENT_STAGE_HEADERS = {
               totalFee: p.totalFee || f.totalFee,
               contacts: p.contacts?.length ? p.contacts : f.contacts,
             }));
-            setActiveTab("Basic Info");
+            setActiveTab("basics");
             setShowCueDraft(false);
             onDraftWithCue?.({ applied: true });
           }}
@@ -17217,7 +17272,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                         <Btn size="sm" variant="ghost" onClick={markOverviewPortalSent}>Mark as sent</Btn>
                       )}
                       {setSection && (
-                        <Btn size="sm" variant="ghost" onClick={() => setSection("clientportal")}>Portal settings</Btn>
+                        <Btn size="sm" variant="ghost" onClick={() => { rememberPortalTab(PORTAL_TAB_GIGS); setSection("clientportal"); }}>Portal settings</Btn>
                       )}
                     </div>
                   </div>
@@ -20512,7 +20567,7 @@ const Venues = () => {
 
 
 // --- CLIENT PORTAL ----------------------------------------
-const ClientPortal = ({ initialTab, setSection }) => {
+const ClientPortal = ({ initialTab, setSection, embedded = false }) => {
   const { profile, setProfile } = useProfile();
   const { events, invoices, contracts, requests, setRequests, setEvents, timelines, questionnaireInstances, setQuestionnaireInstances, customQuestionnaires } = useScopedApp();
   const [messageEventId, setMessageEventId] = useState(null);
@@ -20707,7 +20762,7 @@ const ClientPortal = ({ initialTab, setSection }) => {
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
         <div>
-          <h2 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", marginBottom: 4 }}>Client Portal</h2>
+          {!embedded && <h2 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", marginBottom: 4 }}>Client Portal</h2>}
           <p style={{ color: C.muted, fontSize: 13 }}>Give every client a private link to sign, request music, and fill forms</p>
         </div>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
@@ -22147,28 +22202,12 @@ const RENTAL_CREW_DUTY_PATCH = (mode) => {
   return { dropoff: false, pickup: false };
 };
 
-const RENTAL_WIZARD_STAGES = [
-  { id: "Basics", label: "Basics" },
-  { id: "Venue", label: "Venue" },
-  { id: "Contacts", label: "Contacts" },
-  { id: "Team", label: "Team" },
-  { id: "Gear", label: "Gear" },
-  { id: "Financial", label: "Financial" },
-  { id: "Review", label: "Review" },
-];
-
-const RENTAL_STAGE_HEADERS = {
-  Basics: { title: "Rental basics", subtitle: "Event name, pickup or drop-off, and schedule." },
-  Venue: { title: "Venue", subtitle: "Look up a saved venue or add a new one with name and address." },
-  Contacts: { title: "Who's the client?", subtitle: "Look up an existing contact for contracts and the client portal." },
-  Team: { title: "Who's on logistics?", subtitle: "Assign multiple people — e.g. one for drop-off, another for pickup, or both." },
-  Gear: { title: "Gear on this rental", subtitle: "Only items marked Available to rent in Equipment appear here." },
-  Financial: { title: "Financial", subtitle: "Fees, discounts, full price, deposit, and total due." },
-  Review: { title: "Review & save", subtitle: "Double-check everything before you save." },
-};
+const RENTAL_WIZARD_STAGES = SHORT_RENTAL_WIZARD_STAGES;
+const RENTAL_STAGE_HEADERS = RENTAL_WIZARD_HEADERS;
 
 const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTemplates, initialData, onClose, onSave }) => {
   const editing = !!initialData;
+  const isPhone = useIsPhoneViewport(768);
     const {
     events,
     rentals,
@@ -22189,7 +22228,8 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
     <label style={lStyle}>{label}{req && <span style={{ color: C.red, marginLeft: 3 }}>*</span>}</label>
   );
   const vf = initialData?.venueFull || {};
-  const [activeTab, setActiveTab] = useState("Basics");
+  const [activeTab, setActiveTab] = useState("basics");
+  const [teamOpen, setTeamOpen] = useState(() => (initialData?.crew || []).some((m) => (m.name || "").trim()));
   const [errors, setErrors] = useState({});
   const [form, setForm] = useState(() => {
     const contacts = initialData?.contacts?.length
@@ -22455,54 +22495,42 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
   const depositNum = form.depositHeld === "" ? 0 : Number(form.depositHeld) || 0;
 
   const stageIds = RENTAL_WIZARD_STAGES.map((s) => s.id);
-  const stageIndex = stageIds.indexOf(activeTab);
-  const stageHeader = RENTAL_STAGE_HEADERS[activeTab] || { title: activeTab, subtitle: "" };
+  const currentStage = mapLegacyWizardStage("rental", activeTab);
+  const stageIndex = stageIds.indexOf(currentStage);
+  const stageHeader = RENTAL_STAGE_HEADERS[currentStage] || { title: currentStage, subtitle: "" };
 
   const primaryContact = form.contacts?.[0] || {};
   const primaryName = `${primaryContact.first || ""} ${primaryContact.last || ""}`.trim();
+  const canSaveNow = rentalWizardCanSave(form, pickedItems);
 
   const isStageComplete = (stageId) => {
     switch (stageId) {
-      case "Basics": return !!form.startDate && !!(form.eventName || "").trim();
-      case "Venue": return !!form.venueId || !!form.venueName;
-      case "Contacts": return !!(primaryContact.first && primaryContact.last && primaryContact.email);
-      case "Team": return (form.crew || []).some((m) => (m.name || "").trim() && (m.dropoff || m.pickup));
-      case "Gear": return pickedItems.length > 0;
-      case "Financial": return true;
-      case "Review": return false;
+      case "basics": return !!form.startDate && !!(form.eventName || "").trim() && (!!form.venueId || !!form.venueName) && !!(primaryContact.first && primaryContact.last && primaryContact.email);
+      case "gear": return pickedItems.length > 0;
+      case "review": return canSaveNow;
       default: return false;
     }
   };
   const completedStageCount = RENTAL_WIZARD_STAGES.filter((s) => isStageComplete(s.id)).length;
 
-  const goBack = () => { if (stageIndex > 0) setActiveTab(stageIds[stageIndex - 1]); };
+  const goBack = () => { if (stageIndex > 0) setActiveTab(prevWizardStage(RENTAL_WIZARD_STAGES, currentStage)); };
   const goNext = () => {
-    if (activeTab === "Basics") {
+    if (currentStage === "basics") {
       const errs = {};
       if (!(form.eventName || "").trim()) errs.eventName = "Event name is required";
       if (!form.startDate) errs.startDate = "Pickup date is required";
-      if (Object.keys(errs).length) { setErrors(errs); return; }
-      setErrors({});
-    }
-    if (activeTab === "Venue") {
-      const errs = {};
       if (!form.venueId && !(form.venueName || "").trim()) errs.venueId = "Look up a venue or enter a venue name";
-      if (Object.keys(errs).length) { setErrors(errs); return; }
-      setErrors({});
-    }
-    if (activeTab === "Contacts") {
-      const errs = {};
       if (!primaryContact.first) errs.contactFirst = "First name is required";
       if (!primaryContact.last) errs.contactLast = "Last name is required";
       if (!primaryContact.email) errs.contactEmail = "Email is required";
       if (Object.keys(errs).length) { setErrors(errs); return; }
       setErrors({});
     }
-    if (activeTab === "Gear") {
+    if (currentStage === "gear") {
       if (pickedItems.length === 0) { setErrors({ gear: "Select at least one gear item" }); return; }
       setErrors({});
     }
-    if (stageIndex < stageIds.length - 1) setActiveTab(stageIds[stageIndex + 1]);
+    if (stageIndex < stageIds.length - 1) setActiveTab(nextWizardStage(RENTAL_WIZARD_STAGES, currentStage));
   };
 
   const handleSave = () => {
@@ -22516,10 +22544,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
     if (pickedItems.length === 0) errs.gear = "Select at least one gear item";
     if (Object.keys(errs).length) {
       setErrors(errs);
-      if (errs.eventName || errs.startDate) setActiveTab("Basics");
-      else if (errs.venueId || errs.venueName) setActiveTab("Venue");
-      else if (errs.contactFirst || errs.contactLast || errs.contactEmail) setActiveTab("Contacts");
-      else if (errs.gear) setActiveTab("Gear");
+      setActiveTab(rentalWizardErrorStage(errs));
       return;
     }
     const contacts = (form.contacts || [])
@@ -22601,21 +22626,21 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
   };
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(15, 16, 24, 0.55)", backdropFilter: "blur(4px)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: "24px 20px" }}>
-      <div style={{ background: C.surface, borderRadius: 20, width: "100%", maxWidth: 980, height: "min(90vh, 820px)", maxHeight: "min(90vh, 820px)", border: `1px solid ${C.border}`, display: "flex", flexDirection: "row", overflow: "hidden", boxShadow: "0 24px 80px rgba(22, 22, 26, 0.18)" }}>
+    <div style={{ position: "fixed", inset: 0, background: "rgba(15, 16, 24, 0.55)", backdropFilter: "blur(4px)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: isPhone ? 0 : "24px 20px" }}>
+      <div style={{ background: C.surface, borderRadius: isPhone ? 0 : 20, width: "100%", maxWidth: isPhone ? "100%" : 980, height: isPhone ? "100%" : "min(90vh, 820px)", maxHeight: isPhone ? "100%" : "min(90vh, 820px)", border: isPhone ? "none" : `1px solid ${C.border}`, display: "flex", flexDirection: isPhone ? "column" : "row", overflow: "hidden", boxShadow: "0 24px 80px rgba(22, 22, 26, 0.18)" }}>
 
-        <aside style={{ width: 248, flexShrink: 0, borderRight: `1px solid ${C.border}`, background: "#FAFAFC", display: "flex", flexDirection: "column", padding: "22px 18px 18px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 18 }}>
+        <aside style={{ width: isPhone ? "100%" : 248, flexShrink: 0, borderRight: isPhone ? "none" : `1px solid ${C.border}`, borderBottom: isPhone ? `1px solid ${C.border}` : "none", background: "#FAFAFC", display: "flex", flexDirection: "column", padding: isPhone ? "14px 14px 10px" : "22px 18px 18px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: isPhone ? 10 : 18 }}>
             <CuePointLogo size={28} />
             <div style={{ fontWeight: 800, fontSize: 16, color: C.text, letterSpacing: "-0.02em" }}>{editing ? "Edit Rental" : "New Rental"}</div>
           </div>
-          <div style={{ flex: 1, overflowY: "auto", minHeight: 0 }}>
+          <div style={{ flex: isPhone ? "none" : 1, overflowY: "auto", minHeight: 0, display: isPhone ? "flex" : "block", gap: 8 }}>
             {RENTAL_WIZARD_STAGES.map((stage, idx) => {
-              const isActive = activeTab === stage.id;
+              const isActive = currentStage === stage.id;
               const isDone = isStageComplete(stage.id);
               return (
-                <button key={stage.id} type="button" onClick={() => setActiveTab(stage.id)}
-                  style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", marginBottom: 4, border: "none", borderRadius: 12, cursor: "pointer", fontFamily: BRAND_FONT, textAlign: "left", background: isActive ? "#EEE9FF" : "transparent", transition: "background 0.15s" }}>
+                <button key={stage.id} type="button" onClick={() => setActiveTab(stage.id)} aria-current={isActive ? "step" : undefined}
+                  style={{ width: isPhone ? "auto" : "100%", flex: isPhone ? 1 : undefined, display: "flex", alignItems: "center", justifyContent: isPhone ? "center" : "flex-start", gap: 12, padding: isPhone ? "10px 8px" : "10px 12px", minHeight: 44, marginBottom: isPhone ? 0 : 4, border: "none", borderRadius: 12, cursor: "pointer", fontFamily: BRAND_FONT, textAlign: "left", background: isActive ? "#EEE9FF" : "transparent", transition: "background 0.15s" }}>
                   <span style={{
                     width: 28, height: 28, borderRadius: "50%", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
                     fontSize: 12, fontWeight: 800,
@@ -22623,28 +22648,31 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
                     color: isActive ? "#fff" : isDone ? BRAND_ACCENT : C.muted,
                     border: `1.5px solid ${isActive ? BRAND_ACCENT : isDone ? BRAND_ACCENT + "55" : C.border}`,
                   }}>{idx + 1}</span>
-                  <span style={{ fontSize: 13, fontWeight: isActive ? 700 : 500, color: isActive ? BRAND_ACCENT : C.text }}>{stage.label}</span>
+                  {!isPhone && <span style={{ fontSize: 13, fontWeight: isActive ? 700 : 500, color: isActive ? BRAND_ACCENT : C.text }}>{stage.label}</span>}
+                  {isPhone && isActive && <span style={{ fontSize: 11, fontWeight: 700, color: BRAND_ACCENT }}>{stage.label}</span>}
                 </button>
               );
             })}
           </div>
+          {!isPhone && (
           <div style={{ paddingTop: 14, borderTop: `1px solid ${C.border}`, fontSize: 12, color: C.muted, fontWeight: 600 }}>
             {completedStageCount} of {RENTAL_WIZARD_STAGES.length} stages complete
           </div>
+          )}
         </aside>
 
         <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0 }}>
-          <div style={{ padding: "24px 28px 0", display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, flexShrink: 0 }}>
+          <div style={{ padding: isPhone ? "16px 16px 0" : "24px 28px 0", display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, flexShrink: 0 }}>
             <div>
               <div style={{ fontSize: 24, fontWeight: 800, color: C.text, letterSpacing: "-0.03em", marginBottom: 6 }}>{stageHeader.title}</div>
               <div style={{ fontSize: 14, color: C.muted, lineHeight: 1.5 }}>{stageHeader.subtitle}</div>
             </div>
-            <button type="button" onClick={onClose} style={{ background: "none", border: "none", color: C.muted, fontSize: 24, cursor: "pointer", lineHeight: 1, padding: 4 }} aria-label="Close">×</button>
+            <button type="button" onClick={onClose} style={{ background: "none", border: "none", color: C.muted, fontSize: 24, cursor: "pointer", lineHeight: 1, padding: 4, minWidth: 44, minHeight: 44 }} aria-label="Close">×</button>
           </div>
 
-          <div style={{ padding: "20px 28px 24px", overflowY: "auto", flex: 1, minHeight: 0 }}>
+          <div style={{ padding: isPhone ? "16px" : "20px 28px 24px", overflowY: "auto", flex: 1, minHeight: 0 }}>
 
-            {activeTab === "Basics" && (() => {
+            {currentStage === "basics" && (() => {
               const isDropoff = form.fulfillmentType === "dropoff";
               const outLabel = isDropoff ? "Drop-off" : "Pickup";
               return (
@@ -22707,7 +22735,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
               );
             })()}
 
-            {activeTab === "Venue" && (
+            {currentStage === "basics" && (
               <VenueStepFields
                 form={form}
                 setField={(kOrPatch, v) => {
@@ -22731,7 +22759,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
               />
             )}
 
-            {activeTab === "Contacts" && (
+            {currentStage === "basics" && (
               <div>
                 <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>Contacts</div>
                 <div style={{ fontSize: 12, color: C.muted, marginBottom: 16 }}>Look up an existing client to fill contact details.</div>
@@ -22759,7 +22787,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
                 )}
 
                 {(form.contacts || []).map((contact, i) => {
-                  if (!(contact.first || contact.last || contact.email || contact.phone)) return null;
+                  if (!(contact.first || contact.last || contact.email || contact.phone) && i > 0) return null;
                   return (
                     <div key={i} style={{ background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 12, padding: 16, marginBottom: 14 }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
@@ -22811,7 +22839,8 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
               </div>
             )}
 
-            {activeTab === "Team" && (
+            {currentStage === "gear" && (
+              <WizardCollapse title="Team" hint="Assign drop-off and pickup crew. Solo jobs can skip this." optional open={teamOpen} onToggle={() => setTeamOpen((v) => !v)} isPhone={isPhone}>
               <div>
                 <div style={{ fontSize: 12, color: C.muted, marginBottom: 16, lineHeight: 1.45 }}>
                   Assign as many people as you need. Example: one person on <strong style={{ color: C.text }}>Drop-off</strong>, another on <strong style={{ color: C.text }}>Pickup</strong>, or tap <strong style={{ color: C.text }}>All</strong> for both.
@@ -22939,7 +22968,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
                                   onClick={() => setCrewDuty(member.id, active ? "" : duty.mode)}
                                   style={{
                                     borderRadius: 999, padding: "7px 14px", fontSize: 12, fontWeight: 800,
-                                    cursor: "pointer", fontFamily: BRAND_FONT, minHeight: 34,
+                                    cursor: "pointer", fontFamily: BRAND_FONT, minHeight: isPhone ? 44 : 34,
                                     border: `1.5px solid ${active ? C.accent : C.border}`,
                                     background: active ? C.accent : C.surface,
                                     color: active ? "#fff" : C.muted,
@@ -22954,9 +22983,10 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
                   </div>
                 )}
               </div>
+              </WizardCollapse>
             )}
 
-            {activeTab === "Gear" && (
+            {currentStage === "gear" && (
               <div>
                 {errors.gear && <div style={{ fontSize: 12, color: C.red, marginBottom: 10 }}>{errors.gear}</div>}
                 <div style={{ fontSize: 12, color: C.muted, marginBottom: 12, lineHeight: 1.45 }}>
@@ -23101,7 +23131,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
               </div>
             )}
 
-            {activeTab === "Financial" && (() => {
+            {currentStage === "gear" && (() => {
               const rentalDisc = itemDiscounts.rental || { type: "none", value: "" };
               const renderDiscControls = (disc, onType, onValue) => (
                 <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginTop: 8 }}>
@@ -23317,7 +23347,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
               );
             })()}
 
-            {activeTab === "Review" && (
+            {currentStage === "review" && (
               <div>
                 <div style={{ background: C.surfaceAlt, borderRadius: 14, padding: 20, border: `1px solid ${C.border}`, marginBottom: 16 }}>
                   <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 14 }}>Rental summary</div>
@@ -23356,20 +23386,26 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
             )}
           </div>
 
-          <div style={{ padding: "16px 28px", display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: `1px solid ${C.border}`, gap: 12, flexShrink: 0 }}>
+          <div style={{ padding: isPhone ? "12px 16px" : "16px 28px", display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: `1px solid ${C.border}`, gap: 12, flexShrink: 0 }}>
             <button type="button" onClick={goBack} disabled={stageIndex <= 0}
-              style={{ background: "none", border: "none", color: stageIndex <= 0 ? C.mutedLight : C.muted, fontSize: 14, fontWeight: 600, cursor: stageIndex <= 0 ? "default" : "pointer", fontFamily: BRAND_FONT, padding: "8px 4px" }}>
+              style={{ background: "none", border: "none", color: stageIndex <= 0 ? C.mutedLight : C.muted, fontSize: 14, fontWeight: 600, cursor: stageIndex <= 0 ? "default" : "pointer", fontFamily: BRAND_FONT, padding: "8px 4px", minHeight: 44 }}>
               Back
             </button>
-            <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", justifyContent: "flex-end" }}>
+              {canSaveNow && currentStage !== "review" && (
+                <button type="button" onClick={handleSave}
+                  style={{ background: C.surface, color: C.accent, border: `1px solid ${C.accent}55`, borderRadius: BRAND_RADIUS.pill, padding: "11px 16px", minHeight: 44, fontSize: 14, fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT }}>
+                  {editing ? "Save Changes" : "Create Rental"}
+                </button>
+              )}
               {stageIndex < stageIds.length - 1 ? (
                 <button type="button" onClick={goNext}
-                  style={{ background: BRAND_GRADIENT, color: "#fff", border: "none", borderRadius: BRAND_RADIUS.pill, padding: "11px 22px", fontSize: 14, fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT, display: "flex", alignItems: "center", gap: 6, boxShadow: "0 4px 14px rgba(108,77,246,0.25)" }}>
+                  style={{ background: BRAND_GRADIENT, color: "#fff", border: "none", borderRadius: BRAND_RADIUS.pill, padding: "11px 22px", minHeight: 44, fontSize: 14, fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT, display: "flex", alignItems: "center", gap: 6, boxShadow: "0 4px 14px rgba(108,77,246,0.25)" }}>
                   Continue <span style={{ fontSize: 16 }}>›</span>
                 </button>
               ) : (
                 <button type="button" onClick={handleSave}
-                  style={{ background: BRAND_GRADIENT, color: "#fff", border: "none", borderRadius: BRAND_RADIUS.pill, padding: "11px 22px", fontSize: 14, fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT }}>
+                  style={{ background: BRAND_GRADIENT, color: "#fff", border: "none", borderRadius: BRAND_RADIUS.pill, padding: "11px 22px", minHeight: 44, fontSize: 14, fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT }}>
                   {editing ? "Save Changes" : "Create Rental"}
                 </button>
               )}
@@ -23742,7 +23778,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
                 <div style={{ fontSize: 12, color: C.muted, marginBottom: 12, lineHeight: 1.45 }}>
                   Sendable rental portal (gear, form, agreement, invoices) — separate from the event client portal.
                   {setSection && (
-                    <>{" "}<button type="button" onClick={() => setSection("rentalportal")} style={{ background: "none", border: "none", color: C.accent, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", fontSize: 12, padding: 0 }}>Portal settings →</button></>
+                    <>{" "}<button type="button" onClick={() => { rememberPortalTab(PORTAL_TAB_RENTALS); setSection("rentalportal"); }} style={{ background: "none", border: "none", color: C.accent, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", fontSize: 12, padding: 0, minHeight: 44 }}>Portal settings →</button></>
                   )}
                 </div>
                 <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 6 }}>Form template</div>
@@ -28220,7 +28256,7 @@ const HELP_TOURS = {
   events: {
     title: "Events Tour",
     steps: [
-      { title: "Adding an Event", body: "Click '+ New Event' to open the 6-step event wizard. It walks you through type, venue, contacts, music, and package selection." },
+      { title: "Adding an Event", body: "Click '+ New Event' to open the 3-step wizard: Basics & Client, Gear & Pricing, then Review & Save. Solo jobs can skip optional staff." },
       { title: "Event Details", body: "Each row shows the event name, client, date, time, venue, guest count, package, and balance owed." },
       { title: "Day-Of Mode", body: "When you're at a gig, use Day-Of Mode in the sidebar for a live run-of-show view optimized for use on a tablet." },
     ]
@@ -30592,7 +30628,7 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
 
 /** Public rental LED questionnaire — separate from event client portal. */
 /** DJ hub for rental client portals — mirrors ClientPortal for events. */
-const RentalClientPortal = ({ setSection }) => {
+const RentalClientPortal = ({ setSection, embedded = false }) => {
   const { profile } = useProfile();
   const {
     rentals, invoices, contracts, questionnaireInstances,
@@ -30748,7 +30784,7 @@ const RentalClientPortal = ({ setSection }) => {
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
         <div>
-          <h2 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", marginBottom: 4 }}>Client Portal Rentals</h2>
+          {!embedded && <h2 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", marginBottom: 4 }}>Client Portal Rentals</h2>}
           <p style={{ color: C.muted, fontSize: 13 }}>Private links for renters — gear, forms, agreements, and invoices (separate from event portals)</p>
         </div>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
@@ -31031,6 +31067,97 @@ const RentalClientPortal = ({ setSection }) => {
           </Card>
         </div>
       )}
+    </div>
+  );
+};
+
+const ClientPortalsHub = ({ setSection }) => {
+  const { activeBusinessId, businesses } = useApp();
+  const isPhone = useIsPhoneViewport(768);
+  const [portalTab, setPortalTab] = useState(() => initialPortalTab({
+    requestedTab: consumePortalTab(),
+    activeBusinessId,
+    businesses,
+  }));
+  const businessRef = React.useRef(activeBusinessId);
+
+  useEffect(() => {
+    const onTab = (event) => setPortalTab(normalizePortalTab(event?.detail));
+    window.addEventListener(PORTAL_TAB_EVENT, onTab);
+    return () => window.removeEventListener(PORTAL_TAB_EVENT, onTab);
+  }, []);
+
+  useEffect(() => {
+    if (businessRef.current === activeBusinessId) return;
+    businessRef.current = activeBusinessId;
+    setPortalTab(defaultPortalTabForBusiness(activeBusinessId, businesses));
+  }, [activeBusinessId, businesses]);
+
+  const selectTab = (tabId) => setPortalTab(normalizePortalTab(tabId));
+  const onTabKeyDown = (event) => {
+    const next = nextPortalTabId(portalTab, event.key);
+    if (next === portalTab && !["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    if (["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+      event.preventDefault();
+      selectTab(next);
+      requestAnimationFrame(() => document.getElementById(`portal-tab-${next}`)?.focus());
+    }
+  };
+
+  return (
+    <div>
+      <div style={{ marginBottom: 18 }}>
+        <h2 style={{ fontSize: isPhone ? 26 : 32, fontWeight: 800, letterSpacing: "-0.03em", marginBottom: 4 }}>Client Portals</h2>
+        <p style={{ color: C.muted, fontSize: 13 }}>Share private gig and rental links from one place. Switch tabs anytime.</p>
+      </div>
+      <div
+        role="tablist"
+        aria-label="Client portal type"
+        onKeyDown={onTabKeyDown}
+        style={{ display: "flex", gap: 4, background: C.surfaceAlt, borderRadius: 12, padding: 4, marginBottom: 24 }}
+      >
+        {PORTAL_HUB_TABS.map((tab) => {
+          const selected = portalTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              id={`portal-tab-${tab.id}`}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              aria-controls={`portal-panel-${tab.id}`}
+              tabIndex={selected ? 0 : -1}
+              onClick={() => selectTab(tab.id)}
+              style={{
+                flex: 1, padding: "10px 12px", minHeight: 44, borderRadius: 10, border: "none", cursor: "pointer",
+                background: selected ? C.surface : "transparent",
+                color: selected ? C.accent : C.muted,
+                fontWeight: selected ? 800 : 600, fontSize: 14,
+                fontFamily: BRAND_FONT,
+                boxShadow: selected ? "0 1px 4px rgba(22,22,26,0.06)" : "none",
+              }}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+      <div
+        id="portal-panel-gigs"
+        role="tabpanel"
+        aria-labelledby="portal-tab-gigs"
+        hidden={portalTab !== PORTAL_TAB_GIGS}
+      >
+        <ClientPortal setSection={setSection} embedded />
+      </div>
+      <div
+        id="portal-panel-rentals"
+        role="tabpanel"
+        aria-labelledby="portal-tab-rentals"
+        hidden={portalTab !== PORTAL_TAB_RENTALS}
+      >
+        <RentalClientPortal setSection={setSection} embedded />
+      </div>
     </div>
   );
 };
@@ -34942,8 +35069,7 @@ const SECTION_COMPONENTS = {
   guestrequests: GuestRequests,
   availability: AvailabilityChecker,
   meetings: MeetingsSection,
-  clientportal: ClientPortal,
-  rentalportal: RentalClientPortal,
+  clientportal: ClientPortalsHub,
   equipment: Equipment,
   rentals: EquipmentRentals,
   partner: OwnerPartnerDeskSection,
@@ -35377,8 +35503,9 @@ const AppInner = () => {
   const [section, setSectionRaw] = useState(() => {
     const hash = window.location.hash.replace("#", "");
     if (hash === "ai") return "dashboard";
-    const valid = ["dashboard","clients","events","venues","contracts","financials","djplanning","templates","music","questionnaires","pricing","analytics","leads","automations","quicktexts","guestrequests","availability","meetings","clientportal","equipment","rentals","partner","wardrobe","staff","settings","dayof","debrief","changelog","preferences","reports"];
+    const valid = ["dashboard","clients","events","venues","contracts","financials","djplanning","templates","music","questionnaires","pricing","analytics","leads","automations","quicktexts","guestrequests","availability","meetings","clientportal","rentalportal","clientportals","equipment","rentals","partner","wardrobe","staff","settings","dayof","debrief","changelog","preferences","reports"];
     if (!valid.includes(hash)) return "dashboard";
+    if (hash === "rentalportal") rememberPortalTab(PORTAL_TAB_RENTALS);
     return resolveSection(hash);
   });
   // Keep visited sections mounted so tab switches preserve search, filters, and scroll.
@@ -35392,6 +35519,7 @@ const AppInner = () => {
     // Templates = blueprints; live contracts/questionnaires live on each event
     flushLocalUserEdits();
     flushPendingStoragePersists();
+    if (s === "rentalportal" || s === "clientportals") applyLegacyPortalNavigation(s);
     const resolved = resolveSection(s);
     const current = sectionRef.current;
     const action = resolveNavAction(current, resolved);
@@ -35479,6 +35607,7 @@ const AppInner = () => {
         openCueAssistant();
         return;
       }
+      if (raw === "rentalportal") rememberPortalTab(PORTAL_TAB_RENTALS);
       const resolved = resolveSection(raw);
       setSectionRaw(resolved);
       setVisitedSections((prev) => rememberVisitedSection(prev, resolved));
@@ -35519,7 +35648,8 @@ const AppInner = () => {
       const hash = window.location.hash;
       setHashRoute(hash);
       const raw = hash.replace(/^#/, "");
-      if (Object.prototype.hasOwnProperty.call(SECTION_COMPONENTS, raw)) {
+      if (Object.prototype.hasOwnProperty.call(SECTION_COMPONENTS, raw) || raw === "rentalportal" || raw === "clientportals") {
+        if (raw === "rentalportal") rememberPortalTab(PORTAL_TAB_RENTALS);
         const resolved = resolveSection(raw);
         setSectionRaw(resolved);
         setVisitedSections((prev) => rememberVisitedSection(prev, resolved));

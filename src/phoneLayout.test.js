@@ -26,7 +26,9 @@ assert(labels.includes("Rentals"), "Rentals is reachable from More");
 assert(labels.includes("Calendar"), "Calendar is reachable from More");
 assert(labels.includes("Equipment"), "Equipment is reachable from More");
 assert(labels.includes("Partner desk"), "Partner desk is reachable from More");
-assert(labels.includes("Client Portal"), "Client Portal is reachable from More");
+assert(labels.includes("Client Portals"), "Client Portals is reachable from More");
+assert(!labels.includes("Client Portal Rentals"), "legacy rental portal row is merged into Client Portals");
+assert(!PHONE_MORE_ITEMS.some((item) => item.section === "rentalportal"), "More no longer opens a separate rental portal section");
 
 const groups = phoneMoreGroups();
 assert(groups.length === 2, "More is organized into two groups");
