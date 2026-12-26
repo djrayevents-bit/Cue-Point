@@ -14617,7 +14617,11 @@ const NEW_EVENT_STAGE_HEADERS = EVENT_WIZARD_HEADERS;
   const field = (label, key, opts = {}) => (
     <div style={{ marginBottom: 16 }}> <label style={labelStyle}>{label}</label> <input value={form[key] || ""} onChange={e => set(key, e.target.value)} style={inputStyle} {...opts} /> </div>
   );
-  const grid2 = (children) => <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>{children}</div>;
+  const grid2 = (children) => <div style={{ display: "grid", gridTemplateColumns: isPhone ? "1fr" : "1fr 1fr", gap: 16 }}>{children}</div>;
+  const wizardScrollRef = React.useRef(null);
+  useEffect(() => {
+    if (wizardScrollRef.current) wizardScrollRef.current.scrollTop = 0;
+  }, [activeTab]);
 
   // contact helpers
   const updateContact = (i, k, v) => set("contacts", (form.contacts || []).map((c, idx) => idx === i ? { ...c, [k]: v } : c));
@@ -14711,6 +14715,7 @@ const NEW_EVENT_STAGE_HEADERS = EVENT_WIZARD_HEADERS;
     if (!pc.last)  errs.contactLast  = "Last name is required";
     if (!pc.email) errs.contactEmail = "Email is required";
     if (s6AllPkgs.length > 0 && !form.packageId && form.package !== "Custom / A La Carte") errs.package = "A package is required";
+    if (form.package === "Custom / A La Carte" && !form.totalFee) errs.totalFee = "Total fee is required";
     if (!form.totalFee && !form.packageId && s6AllPkgs.length === 0 && form.eventType) errs.totalFee = "Total fee is required";
     if (Object.keys(errs).length > 0) {
       setErrors(errs);
@@ -14844,6 +14849,7 @@ const NEW_EVENT_STAGE_HEADERS = EVENT_WIZARD_HEADERS;
     if (currentStage === "gear") {
       const errs = {};
       if (s6AllPkgs.length > 0 && !form.packageId && form.package !== "Custom / A La Carte") errs.package = "A package is required";
+      if (form.package === "Custom / A La Carte" && !form.totalFee) errs.totalFee = "Enter a custom fee";
       if (!form.totalFee && !form.packageId && s6AllPkgs.length === 0 && form.eventType) errs.totalFee = "Total fee is required";
       if (Object.keys(errs).length > 0) { setErrors(errs); return; }
       setErrors({});
@@ -14937,7 +14943,7 @@ const NEW_EVENT_STAGE_HEADERS = EVENT_WIZARD_HEADERS;
             <button type="button" onClick={onClose} style={{ background: "none", border: "none", color: C.muted, fontSize: 24, cursor: "pointer", lineHeight: 1, padding: 4, minWidth: 44, minHeight: 44 }} aria-label="Close">×</button>
           </div>
 
-        <div style={{ padding: isPhone ? "16px" : "20px 28px 24px", overflowY: "auto", flex: 1, minHeight: 0 }}>
+        <div ref={wizardScrollRef} style={{ padding: isPhone ? "16px" : "20px 28px 24px", overflowY: "auto", overflowX: "hidden", flex: 1, minHeight: 0 }}>
 
           {/* Basic Info */}
           {currentStage === "basics" && (
@@ -14949,7 +14955,7 @@ const NEW_EVENT_STAGE_HEADERS = EVENT_WIZARD_HEADERS;
                 {errors.eventName && <div style={{ fontSize:11, color:C.red, marginTop:3 }}>{errors.eventName}</div>}
               </div>
               <BusinessSelect businesses={businesses} value={form.businessId} onChange={(v) => set("businessId", v)} />
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16, marginBottom: 16 }}>
+              <div style={{ display: "grid", gridTemplateColumns: isPhone ? "1fr" : "1fr 1fr 1fr", gap: 16, marginBottom: 16 }}>
                 <div>
                   {reqLabel("Event Date", true)}
                   <input value={form.date || ""} onChange={e => { set("date", e.target.value); setErrors(p => ({...p, date:""})); }} type="date" style={{ ...inputStyle, borderColor: errors.date ? C.red : C.border }} />
@@ -15354,6 +15360,7 @@ const NEW_EVENT_STAGE_HEADERS = EVENT_WIZARD_HEADERS;
                                   <div style={{ marginTop: 8 }}>
                                     <label style={{ ...labelStyle, marginBottom: 4 }}>Custom fee ($)</label>
                                     <input value={form.totalFee} onChange={(e) => { set("totalFee", e.target.value); setErrors((p) => ({ ...p, totalFee: "" })); }} type="number" placeholder="2500" style={{ ...inputStyle, maxWidth: 160, borderColor: errors.totalFee ? C.red : C.border }} />
+                                    {errors.totalFee && <div style={{ fontSize: 11, color: C.red, marginTop: 3 }}>{errors.totalFee}</div>}
                                   </div>
                                 )}
                                 {renderDiscControls(
@@ -19729,6 +19736,11 @@ const Events = ({ setSection, onOpenCue, onCueEventContext, initialDetailEventId
     }
     markEventNextSteps(createdId);
     setDetailEventId(createdId);
+    // Phone closes the create modal after save, which emits idle and would hide the detail.
+    // Open the drill on the next frame so the new event stays visible.
+    requestAnimationFrame(() => {
+      try { window.dispatchEvent(new CustomEvent("cuepoint:phone-open-event", { detail: createdId })); } catch { /* ignore */ }
+    });
   };
 
   const handleUpdateEvent = async (updated) => {
@@ -20760,13 +20772,13 @@ const ClientPortal = ({ initialTab, setSection, embedded = false }) => {
       {toast && <Toast message={toast} onClose={() => setToast(null)} />}
       {showInviteModal && <InviteModal ev={showInviteModal} onClose={() => setShowInviteModal(null)} />}
 
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
-        <div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24, gap: 12, flexWrap: "wrap" }}>
+        <div style={{ minWidth: 0, flex: 1 }}>
           {!embedded && <h2 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", marginBottom: 4 }}>Client Portal</h2>}
           <p style={{ color: C.muted, fontSize: 13 }}>Give every client a private link to sign, request music, and fill forms</p>
         </div>
-        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-          <div style={{ fontSize: 13, color: portalEnabled ? C.green : C.muted, fontWeight: 600 }}>{portalEnabled ? "\u25cf Live" : "\u25cf Off"}</div>
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexShrink: 0 }}>
+          <div style={{ fontSize: 13, color: portalEnabled ? C.green : C.muted, fontWeight: 600, whiteSpace: "nowrap" }}>{portalEnabled ? "\u25cf Live" : "\u25cf Off"}</div>
           <div onClick={() => { setPortalEnabled(e => !e); setToast(portalEnabled ? "Portal disabled." : "Portal is now live!"); }}
             style={{ width: 44, height: 24, borderRadius: 12, background: portalEnabled ? C.green : C.border, cursor: "pointer", position: "relative", transition: "all 0.2s", flexShrink: 0 }}>
             <div style={{ width: 18, height: 18, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: portalEnabled ? 23 : 3, transition: "all 0.2s" }} />
@@ -22230,6 +22242,10 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
   const vf = initialData?.venueFull || {};
   const [activeTab, setActiveTab] = useState("basics");
   const [teamOpen, setTeamOpen] = useState(() => (initialData?.crew || []).some((m) => (m.name || "").trim()));
+  const wizardScrollRef = React.useRef(null);
+  useEffect(() => {
+    if (wizardScrollRef.current) wizardScrollRef.current.scrollTop = 0;
+  }, [activeTab]);
   const [errors, setErrors] = useState({});
   const [form, setForm] = useState(() => {
     const contacts = initialData?.contacts?.length
@@ -22670,7 +22686,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
             <button type="button" onClick={onClose} style={{ background: "none", border: "none", color: C.muted, fontSize: 24, cursor: "pointer", lineHeight: 1, padding: 4, minWidth: 44, minHeight: 44 }} aria-label="Close">×</button>
           </div>
 
-          <div style={{ padding: isPhone ? "16px" : "20px 28px 24px", overflowY: "auto", flex: 1, minHeight: 0 }}>
+          <div ref={wizardScrollRef} style={{ padding: isPhone ? "16px" : "20px 28px 24px", overflowY: "auto", overflowX: "hidden", flex: 1, minHeight: 0 }}>
 
             {currentStage === "basics" && (() => {
               const isDropoff = form.fulfillmentType === "dropoff";
@@ -30782,13 +30798,13 @@ const RentalClientPortal = ({ setSection, embedded = false }) => {
       {toast && <Toast message={toast} onClose={() => setToast(null)} />}
       {showInviteModal && <InviteModal rental={showInviteModal} onClose={() => setShowInviteModal(null)} />}
 
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
-        <div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24, gap: 12, flexWrap: "wrap" }}>
+        <div style={{ minWidth: 0, flex: 1 }}>
           {!embedded && <h2 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", marginBottom: 4 }}>Client Portal Rentals</h2>}
           <p style={{ color: C.muted, fontSize: 13 }}>Private links for renters — gear, forms, agreements, and invoices (separate from event portals)</p>
         </div>
-        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-          <div style={{ fontSize: 13, color: rentalPortalEnabled ? C.green : C.muted, fontWeight: 600 }}>{rentalPortalEnabled ? "● Live" : "● Off"}</div>
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexShrink: 0 }}>
+          <div style={{ fontSize: 13, color: rentalPortalEnabled ? C.green : C.muted, fontWeight: 600, whiteSpace: "nowrap" }}>{rentalPortalEnabled ? "● Live" : "● Off"}</div>
           <div onClick={() => { setRentalPortalEnabled((e) => !e); setToast(rentalPortalEnabled ? "Rental portal disabled." : "Rental portal is now live!"); }}
             style={{ width: 44, height: 24, borderRadius: 12, background: rentalPortalEnabled ? C.green : C.border, cursor: "pointer", position: "relative", transition: "all 0.2s", flexShrink: 0 }}>
             <div style={{ width: 18, height: 18, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: rentalPortalEnabled ? 23 : 3, transition: "all 0.2s" }} />
@@ -31082,7 +31098,10 @@ const ClientPortalsHub = ({ setSection }) => {
   const businessRef = React.useRef(activeBusinessId);
 
   useEffect(() => {
-    const onTab = (event) => setPortalTab(normalizePortalTab(event?.detail));
+    const onTab = (event) => {
+      consumePortalTab();
+      setPortalTab(normalizePortalTab(event?.detail));
+    };
     window.addEventListener(PORTAL_TAB_EVENT, onTab);
     return () => window.removeEventListener(PORTAL_TAB_EVENT, onTab);
   }, []);
@@ -35520,6 +35539,10 @@ const AppInner = () => {
     flushLocalUserEdits();
     flushPendingStoragePersists();
     if (s === "rentalportal" || s === "clientportals") applyLegacyPortalNavigation(s);
+    else if (s === "clientportal") {
+      const pending = consumePortalTab();
+      rememberPortalTab(pending || defaultPortalTabForBusiness(activeBusinessId, businesses));
+    }
     const resolved = resolveSection(s);
     const current = sectionRef.current;
     const action = resolveNavAction(current, resolved);
@@ -35535,7 +35558,7 @@ const AppInner = () => {
       if (action.restoreScroll) applyScrollPosition(scrollMemoryRef.current[resolved] || zeroScrollPosition());
       else applyScrollPosition(zeroScrollPosition());
     });
-  }, []);
+  }, [activeBusinessId, businesses]);
 
   useEffect(() => {
     if (!bootOpenCueRef.current) return;

@@ -90,8 +90,9 @@ export function eventVenueComplete(form = {}) {
 }
 
 export function eventPackageComplete(form = {}, { packageCount = 0 } = {}) {
-  if (packageCount > 0) return !!(form.packageId || form.package === "Custom / A La Carte");
-  return !!(form.totalFee || form.packageId || form.package === "Custom / A La Carte");
+  if (form.package === "Custom / A La Carte") return !!form.totalFee;
+  if (packageCount > 0) return !!form.packageId;
+  return !!(form.totalFee || form.packageId);
 }
 
 export function eventWizardCanSave(form = {}, opts = {}) {

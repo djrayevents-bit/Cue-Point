@@ -57,6 +57,8 @@ assert(eventWizardCanSave(eventReady, { packageCount: 2 }), "event can save once
 assert(!eventWizardCanSave({ ...eventReady, venueName: "" }, { packageCount: 2 }), "event still needs a venue");
 assert(eventWizardCanSave({ ...eventReady, startTime: "", endTime: "" }, { tbdStart: true, tbdEnd: true, packageCount: 2 }), "TBD times count as filled");
 assert(!eventWizardCanSave({ ...eventReady, packageId: null, package: "" }, { packageCount: 2 }), "event still needs a package when packages exist");
+assert(!eventWizardCanSave({ ...eventReady, packageId: null, package: "Custom / A La Carte", totalFee: "" }, { packageCount: 2 }), "custom package still needs a fee");
+assert(eventWizardCanSave({ ...eventReady, packageId: null, package: "Custom / A La Carte", totalFee: "400" }, { packageCount: 2 }), "custom fee unlocks save");
 assert(eventWizardCanSave({ ...eventReady, packageId: null, package: "", totalFee: "400" }, { packageCount: 0 }), "custom fee is enough when no packages exist");
 
 const rentalReady = {
