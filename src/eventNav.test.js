@@ -1,11 +1,13 @@
 import {
   consumeOpenEquipment,
+  consumeOpenLead,
   consumeOpenRental,
   markEventNextSteps,
   peekEventNextSteps,
   queueOpenEquipment,
   queueOpenEventPanel,
   queueOpenGearPack,
+  queueOpenLead,
   queueOpenRental,
 } from "./eventNav.js";
 import { readPackListen } from "./gearPack.js";
@@ -37,6 +39,10 @@ assert(deskPack.tab === "Logistics" && deskPack.logisticsPanel === "gear", "desk
 queueOpenRental(9);
 assert(consumeOpenRental() === "9", "rental deep-link consumes once");
 assert(consumeOpenRental() == null, "rental deep-link clears after read");
+
+queueOpenLead(44);
+assert(consumeOpenLead() === "44", "lead deep-link consumes once");
+assert(consumeOpenLead() == null, "lead deep-link clears after read");
 
 queueOpenEquipment(12);
 assert(consumeOpenEquipment() === "12", "equipment deep-link consumes once");

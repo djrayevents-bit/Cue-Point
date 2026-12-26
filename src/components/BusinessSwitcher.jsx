@@ -1,5 +1,6 @@
 import { ALL_BUSINESSES_ID } from "../businesses";
 import { BRAND_FONT, LIGHT_THEME as C } from "../brand";
+import { phoneBusinessChips } from "../phoneLayout";
 
 export function BusinessSwitcher({
   businesses = [],
@@ -41,6 +42,60 @@ export function BusinessSwitcher({
         ))}
       </select>
     </label>
+  );
+}
+
+export function BusinessSwitcherChips({
+  businesses = [],
+  activeBusinessId = ALL_BUSINESSES_ID,
+  onChange,
+}) {
+  const chips = phoneBusinessChips(businesses);
+  const activeId = activeBusinessId || ALL_BUSINESSES_ID;
+  return (
+    <div
+      role="group"
+      aria-label="Switch business"
+      style={{
+        display: "flex",
+        gap: 8,
+        overflowX: "auto",
+        WebkitOverflowScrolling: "touch",
+        padding: "2px 0 4px",
+        width: "100%",
+      }}
+    >
+      {chips.map((chip) => {
+        const active = String(chip.id) === String(activeId);
+        return (
+          <button
+            key={chip.id}
+            type="button"
+            aria-pressed={active}
+            aria-label={chip.name}
+            title={chip.name}
+            onClick={() => onChange?.(chip.id)}
+            style={{
+              flex: "0 0 auto",
+              minHeight: 44,
+              padding: "10px 14px",
+              borderRadius: 999,
+              border: `1.5px solid ${active ? C.accent : C.border}`,
+              background: active ? C.accent : C.surface,
+              color: active ? "#fff" : C.text,
+              fontFamily: BRAND_FONT,
+              fontSize: 13,
+              fontWeight: 800,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+              boxShadow: active ? "0 4px 12px rgba(108,77,246,0.22)" : "none",
+            }}
+          >
+            {chip.label}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

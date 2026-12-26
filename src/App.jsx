@@ -30,7 +30,10 @@ import {
   eventSearchFields, filterByQuery, invoiceSearchFields, rentalMatchesStatusFilter, rentalSearchFields, equipmentSearchFields,
 } from './listSearch';
 import {
-  clearEventNextSteps, consumeOpenEquipment, consumeOpenRental, markEventNextSteps, peekEventNextSteps,
+  LEAD_STAGE_FILTERS, leadMatchesStageFilter, leadSearchFields, rentalCardDateLabel, rentalCardTitle, rentalGearCount,
+} from './phoneLayout';
+import {
+  clearEventNextSteps, consumeOpenEquipment, consumeOpenLead, consumeOpenRental, markEventNextSteps, peekEventNextSteps,
   queueOpenEquipment, queueOpenEventPanel, queueOpenGearPack, queueOpenRental,
 } from './eventNav';
 import { listAllowlistedPartners, listPartnerRequests, notifyPartnerDesk, sendOwnerEventForApproval } from './partnerEventsApi';
@@ -12365,6 +12368,8 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
   const [toast, setToast] = useState(null);
   const [editingLead, setEditingLead] = useState(null);
   const [search, setSearch] = useState("");
+  const [stageFilter, setStageFilter] = useState("All");
+  const isPhone = useIsPhoneViewport(768);
   // Lead detail panel state — hoisted to avoid hooks-in-conditional violation
   const [leadEditMode, setLeadEditMode] = useState(false);
   const [leadEditForm, setLeadEditForm] = useState({});
@@ -12377,6 +12382,15 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
       onNewLeadOpened?.();
     }
   }, [initialOpenNewLead, onNewLeadOpened]);
+
+  useEffect(() => {
+    const queued = consumeOpenLead();
+    if (queued) setSelectedLead(queued);
+  }, []);
+
+  useEffect(() => {
+    if (isPhone && activeTab === "list") setActiveTab("pipeline");
+  }, [isPhone, activeTab]);
 
   const statusColor = { Hot: C.red, Warm: C.yellow, Cold: C.muted };
   const stageIcon = { "New Inquiry": "", "Quoted": "", "Negotiating": "", "Ready to Book": "", "Booked": "", "Lost": "" };
@@ -12418,7 +12432,7 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
 
   // ── LEAD DETAIL PANEL ────────────────────────────────────
   if (selectedLead) {
-    const lead = (leads || []).find(l => l.id === selectedLead || l.name === selectedLead);
+    const lead = (leads || []).find(l => String(l.id) === String(selectedLead) || l.name === selectedLead);
     if (!lead) { setSelectedLead(null); return null; }
     const age = daysSince(lead);
     const overdue = isOverdue(lead);
@@ -12437,21 +12451,21 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
         {toast && <Toast message={toast} onClose={() => setToast(null)} />}
 
         {/* Header */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: isPhone ? "stretch" : "center", marginBottom: 24, gap: 12, flexWrap: "wrap", flexDirection: isPhone ? "column" : "row" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <Btn variant="ghost" size="sm" onClick={() => { setSelectedLead(null); setLeadEditMode(false); }}>← Back to CRM</Btn>
+            <Btn variant="ghost" size="sm" onClick={() => { setSelectedLead(null); setLeadEditMode(false); }} style={isPhone ? { minHeight: 44 } : undefined}>← Back to CRM</Btn>
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             {lead.stage !== "Lost" && lead.stage !== "Booked" && <>
-              <Btn size="sm" variant="ghost" onClick={() => setFollowUpLead(lead)}>Follow Up</Btn>
-              <Btn size="sm" variant="ghost" onClick={() => setProposalLead(lead)}>Send Proposal</Btn>
-              <Btn size="sm" onClick={() => setConvertLead(lead)}>Convert to Booking</Btn>
-              <Btn size="sm" variant="danger" onClick={() => setLostLead(lead)}>Mark Lost</Btn>
+              <Btn size="sm" variant="ghost" onClick={() => setFollowUpLead(lead)} style={isPhone ? { minHeight: 44 } : undefined}>Follow Up</Btn>
+              <Btn size="sm" variant="ghost" onClick={() => setProposalLead(lead)} style={isPhone ? { minHeight: 44 } : undefined}>Send Proposal</Btn>
+              <Btn size="sm" onClick={() => setConvertLead(lead)} style={isPhone ? { minHeight: 44 } : undefined}>Convert to Booking</Btn>
+              <Btn size="sm" variant="danger" onClick={() => setLostLead(lead)} style={isPhone ? { minHeight: 44 } : undefined}>Mark Lost</Btn>
             </>}
           </div>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 340px", gap: 20 }}>
+        <div style={{ display: "grid", gridTemplateColumns: isPhone ? "1fr" : "1fr 340px", gap: 20 }}>
           {/* Left - main info */}
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
 
@@ -12472,12 +12486,12 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
                     </div>
                   </div>
                 </div>
-                <Btn size="sm" variant="ghost" onClick={() => setEditMode(!editMode)}>{editMode ? "Cancel" : " Edit"}</Btn>
+                <Btn size="sm" variant="ghost" onClick={() => setEditMode(!editMode)} style={isPhone ? { minHeight: 44 } : undefined}>{editMode ? "Cancel" : " Edit"}</Btn>
               </div>
 
               {editMode ? (
                 <div>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                  <div style={{ display: "grid", gridTemplateColumns: isPhone ? "1fr" : "1fr 1fr", gap: 12 }}>
                     <div><label style={lS}>Name</label><input value={editForm.name || ""} onChange={e => setEditForm(f => ({...f, name: e.target.value}))} style={iS} /></div>
                     <div><label style={lS}>Email</label><input value={editForm.email || ""} onChange={e => setEditForm(f => ({...f, email: e.target.value}))} style={iS} /></div>
                     <div><label style={lS}>Phone</label><input value={editForm.phone || ""} onChange={e => setEditForm(f => ({...f, phone: e.target.value}))} style={iS} /></div>
@@ -12498,7 +12512,7 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
                   </div>
                 </div>
               ) : (
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
+                <div style={{ display: "grid", gridTemplateColumns: isPhone ? "1fr 1fr" : "1fr 1fr 1fr", gap: 12 }}>
                   {[
                     ["Event", lead.event],
                     ["Date", lead.date],
@@ -12525,13 +12539,13 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
             {lead.stage !== "Lost" && lead.stage !== "Booked" && (
               <Card>
                 <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 16 }}>Pipeline Stage</div>
-                <div style={{ display: "flex", gap: 0 }}>
+                <div style={{ display: "flex", gap: isPhone ? 6 : 0, flexWrap: isPhone ? "wrap" : "nowrap" }}>
                   {LEAD_STAGES.map((stage, i) => {
                     const current = (lead.stage || "New Inquiry") === stage;
                     const past = LEAD_STAGES.indexOf(lead.stage || "New Inquiry") > i;
                     return (
                       <div key={stage} onClick={() => updateLead(lead.id || lead.name, { stage })}
-                        style={{ flex: 1, textAlign: "center", padding: "10px 6px", cursor: "pointer", background: current ? STAGE_COLORS[stage] + "20" : past ? C.green + "08" : C.surfaceAlt, border: `1.5px solid ${current ? STAGE_COLORS[stage] : past ? C.green + "40" : C.border}`, borderRadius: i === 0 ? "8px 0 0 8px" : i === LEAD_STAGES.length - 1 ? "0 8px 8px 0" : 0, marginLeft: i > 0 ? -1 : 0, zIndex: current ? 1 : 0, position: "relative", transition: "all 0.15s" }}>
+                        style={{ flex: isPhone ? "1 1 46%" : 1, textAlign: "center", padding: "10px 6px", minHeight: isPhone ? 44 : undefined, cursor: "pointer", background: current ? STAGE_COLORS[stage] + "20" : past ? C.green + "08" : C.surfaceAlt, border: `1.5px solid ${current ? STAGE_COLORS[stage] : past ? C.green + "40" : C.border}`, borderRadius: isPhone ? 8 : (i === 0 ? "8px 0 0 8px" : i === LEAD_STAGES.length - 1 ? "0 8px 8px 0" : 0), marginLeft: !isPhone && i > 0 ? -1 : 0, zIndex: current ? 1 : 0, position: "relative", transition: "all 0.15s" }}>
                         <div style={{ fontSize: 11, fontWeight: current ? 800 : 600, color: current ? STAGE_COLORS[stage] : past ? C.green : C.muted, whiteSpace: "nowrap" }}>
                           {past ? " " : ""}{stage}
                         </div>
@@ -12669,10 +12683,11 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
           <h2 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", marginBottom: 4 }}>Leads & CRM</h2>
           <p style={{ color: C.muted, fontSize: 13 }}>{activeLeads.length} active · ${totalPipeline.toLocaleString()} pipeline · {closeRate !== null ? closeRate + "% close rate" : "No bookings yet"}</p>
         </div>
-        <Btn size="sm" onClick={() => setShowNew(true)}>+ New Lead</Btn>
+        <Btn size="sm" onClick={() => setShowNew(true)} style={isPhone ? { minHeight: 44 } : undefined}>+ New Lead</Btn>
       </div>
 
       {/* KPI row */}
+      {!isPhone && (
       <div style={{ display: "flex", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
         <Stat label="Active Leads" value={activeLeads.length.toString()} color={C.accent} />
         <Stat label="Hot" value={activeLeads.filter(l => l.status === "Hot").length.toString()} color={C.red} sub="Ready to close" />
@@ -12680,6 +12695,7 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
         <Stat label="Needs Follow-Up" value={overdueCount.toString()} color={overdueCount > 0 ? C.orange : C.muted} sub="7+ days cold" />
         <Stat label="Open Tasks" value={openTasks.length.toString()} color={openTasks.length > 0 ? C.purple : C.muted} />
       </div>
+      )}
 
       {/*Overdue banner */}
       {overdueCount > 0 && (
@@ -12690,22 +12706,82 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
       )}
 
       {/* Tabs + search */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-        <div style={{ display: "flex", gap: 4, borderBottom: `1px solid ${C.border}` }}>
-          {[{ id: "pipeline", label: "Pipeline" }, { id: "list", label: "All Leads" }, { id: "tasks", label: `Tasks${openTasks.length > 0 ? " (" + openTasks.length + ")" : ""}` }, { id: "analytics", label: "Analytics" }].map(t => (
-            <button key={t.id} onClick={() => setActiveTab(t.id)}
-              style={{ background: "none", border: "none", borderBottom: `2px solid ${activeTab === t.id ? C.accent : "transparent"}`, padding: "8px 16px", fontSize: 13, fontWeight: activeTab === t.id ? 700 : 400, color: activeTab === t.id ? C.accent : C.muted, cursor: "pointer", fontFamily: "inherit", marginBottom: -1 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, gap: 12, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: 4, borderBottom: `1px solid ${C.border}`, overflowX: "auto" }}>
+          {(isPhone
+            ? [{ id: "pipeline", label: "Leads" }, { id: "tasks", label: `Tasks${openTasks.length > 0 ? " (" + openTasks.length + ")" : ""}` }, { id: "analytics", label: "Analytics" }]
+            : [{ id: "pipeline", label: "Pipeline" }, { id: "list", label: "All Leads" }, { id: "tasks", label: `Tasks${openTasks.length > 0 ? " (" + openTasks.length + ")" : ""}` }, { id: "analytics", label: "Analytics" }]
+          ).map(t => (
+            <button key={t.id} type="button" onClick={() => setActiveTab(t.id)}
+              style={{ background: "none", border: "none", borderBottom: `2px solid ${activeTab === t.id ? C.accent : "transparent"}`, padding: "8px 16px", minHeight: isPhone ? 44 : undefined, fontSize: 13, fontWeight: activeTab === t.id ? 700 : 400, color: activeTab === t.id ? C.accent : C.muted, cursor: "pointer", fontFamily: "inherit", marginBottom: -1 }}>
               {t.label}
             </button>
           ))}
         </div>
-        {activeTab === "list" && (
+        {!isPhone && activeTab === "list" && (
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search leads..." style={{ background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 8, padding: "7px 12px", fontSize: 13, fontFamily: "inherit", outline: "none", width: 220, color: C.text }} />
         )}
       </div>
 
+      {isPhone && activeTab === "pipeline" && (
+        <div>
+          <ListSearchField
+            id="phone-leads-search"
+            label="Search leads"
+            value={search}
+            onChange={setSearch}
+            placeholder="Name, event, email, or stage"
+          />
+          <FilterChipRow
+            ariaLabel="Lead stage filter"
+            options={LEAD_STAGE_FILTERS}
+            value={stageFilter}
+            onChange={setStageFilter}
+          />
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {filterByQuery(leads, search, leadSearchFields).filter((lead) => leadMatchesStageFilter(lead, stageFilter)).length === 0 ? (
+              <Card style={{ textAlign: "center", padding: 28 }}>
+                <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 8 }}>{search || stageFilter !== "All" ? "No matching leads" : "No leads yet"}</div>
+                <div style={{ color: C.muted, fontSize: 13, marginBottom: 16 }}>{search || stageFilter !== "All" ? "Try another name, stage, or search." : "Every booking starts as a lead."}</div>
+                {!search && stageFilter === "All" && <Btn onClick={() => setShowNew(true)}>+ New Lead</Btn>}
+              </Card>
+            ) : filterByQuery(leads, search, leadSearchFields).filter((lead) => leadMatchesStageFilter(lead, stageFilter)).map((lead) => {
+              const age = daysSince(lead);
+              const overdue = isOverdue(lead);
+              return (
+                <button
+                  key={lead.id || lead.name}
+                  type="button"
+                  onClick={() => setSelectedLead(lead.id || lead.name)}
+                  style={{
+                    display: "flex", flexDirection: "column", gap: 8, textAlign: "left",
+                    background: "#fff", border: `1.5px solid ${overdue ? C.orange + "60" : C.border}`,
+                    borderRadius: 16, padding: "14px 16px", minHeight: 44, cursor: "pointer",
+                    fontFamily: "inherit", boxShadow: "0 1px 4px rgba(0,0,0,0.05)",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start" }}>
+                    <div style={{ fontWeight: 800, fontSize: 16, color: C.text }}>{lead.name}</div>
+                    <span style={{ fontSize: 11, fontWeight: 800, color: STAGE_COLORS[lead.stage] || C.muted, background: (STAGE_COLORS[lead.stage] || C.muted) + "18", borderRadius: 999, padding: "4px 8px" }}>
+                      {lead.stage || "New Inquiry"}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 13, color: C.muted }}>
+                    {[lead.event, lead.date].filter(Boolean).join(" · ") || "Event TBD"}
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+                    <span style={{ fontSize: 13, fontWeight: 800, color: C.green }}>{Number(lead.budget) > 0 ? `$${Number(lead.budget).toLocaleString()}` : "No budget yet"}</span>
+                    {overdue && <span style={{ fontSize: 11, fontWeight: 800, color: C.orange }}>{age}d without contact</span>}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* ── PIPELINE BOARD ── */}
-      {activeTab === "pipeline" && (
+      {!isPhone && activeTab === "pipeline" && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 14 }}>
           {LEAD_STAGES.map(stage => {
             const stageLeads = activeLeads.filter(l => (l.stage || "New Inquiry") === stage);
@@ -12785,7 +12861,7 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
       )}
 
       {/* ── ALL LEADS TABLE ── */}
-      {activeTab === "list" && (
+      {!isPhone && activeTab === "list" && (
         <Card style={{ padding: 0, overflow: "hidden" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
             <thead>
@@ -13022,7 +13098,7 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
       })()}
 
       {/* Lost leads */}
-      {lostLeads.length > 0 && activeTab === "list" && (
+      {lostLeads.length > 0 && !isPhone && activeTab === "list" && (
         <div style={{ marginTop: 16 }}>
           <div style={{ fontSize: 12, color: C.muted, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 10 }}>Lost Leads ({lostLeads.length})</div>
           <Card style={{ padding: 0, overflow: "hidden", opacity: 0.7 }}>
@@ -23180,6 +23256,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
     rentalQuestionnaireTokens, setRentalQuestionnaireTokens,
   } = useApp();
   const { profile } = useProfile();
+  const isPhone = useIsPhoneViewport(768);
   const [tab, setTab] = useState("Overview");
   React.useEffect(() => {
     try {
@@ -23372,17 +23449,17 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
 
   return (
     <div style={{ display: "flex", flexDirection: "column", minHeight: "calc(100vh - 80px)" }}>
-      <div style={{ padding: "20px 28px 0", flexShrink: 0 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+      <div style={{ padding: isPhone ? "12px 14px 0" : "20px 28px 0", flexShrink: 0 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: isPhone ? "stretch" : "center", marginBottom: 16, gap: 10, flexWrap: "wrap", flexDirection: isPhone ? "column" : "row" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: C.muted }}>
-            <button type="button" onClick={onClose} style={{ background: "none", border: "none", color: C.muted, cursor: "pointer", fontFamily: "inherit", fontSize: 13, padding: 0 }}>Rentals</button>
+            <button type="button" onClick={onClose} style={{ background: "none", border: "none", color: C.muted, cursor: "pointer", fontFamily: "inherit", fontSize: 13, padding: 0, minHeight: isPhone ? 44 : undefined }}>Rentals</button>
             <span>›</span>
             <span style={{ color: C.text, fontWeight: 600 }}>{rental.eventName || rental.name || rental.client || "Rental"}</span>
           </div>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            {isPast && rental.status !== "Returned" && <Btn size="sm" variant="ghost" onClick={() => onMarkReturned?.(rental)}>Mark returned</Btn>}
-            <Btn size="sm" variant="ghost" onClick={() => onEdit(rental)}>Edit</Btn>
-            <Btn size="sm" variant="danger" onClick={() => onDelete?.(rental)}>Delete</Btn>
+            {isPast && rental.status !== "Returned" && <Btn size="sm" variant="ghost" onClick={() => onMarkReturned?.(rental)} style={isPhone ? { minHeight: 44 } : undefined}>Mark returned</Btn>}
+            <Btn size="sm" variant="ghost" onClick={() => onEdit(rental)} style={isPhone ? { minHeight: 44 } : undefined}>Edit</Btn>
+            <Btn size="sm" variant="danger" onClick={() => onDelete?.(rental)} style={isPhone ? { minHeight: 44 } : undefined}>Delete</Btn>
           </div>
         </div>
 
@@ -23404,7 +23481,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
               <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 18px", alignItems: "center" }}>
                 {rental.client && (rental.eventName || rental.name) && <span style={{ fontSize: 13, color: C.muted }}>{rental.client}</span>}
                 {(rental.startDate || rental.endDate) && (
-                  <span style={{ fontSize: 13, color: C.muted }}>
+                  <span style={{ fontSize: 13, color: C.muted, whiteSpace: "nowrap" }}>
                     {[rental.startDate, rental.endDate].filter(Boolean).join(" → ")} · {days} day{days === 1 ? "" : "s"}
                   </span>
                 )}
@@ -23433,10 +23510,29 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
           </div>
         </div>
 
+        <div
+          role="toolbar"
+          aria-label="Rental client actions"
+          style={{
+            display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14,
+            padding: isPhone ? "10px 0 4px" : "4px 0 0",
+          }}
+        >
+          <Btn onClick={() => onSendInvoice(rental)} style={isPhone ? { minHeight: 44 } : undefined}>
+            {rental.invoiceId ? "Resend invoice" : "Send invoice"}
+          </Btn>
+          <Btn variant="ghost" onClick={() => onSendContract(rental)} style={isPhone ? { minHeight: 44 } : undefined}>
+            {rental.contractId ? "Resend contract" : "Send contract"}
+          </Btn>
+          <Btn variant="ghost" onClick={copyRentalPortalLink} style={isPhone ? { minHeight: 44 } : undefined}>
+            {rentalPortalLinkCopied ? "Copied!" : "Copy portal link"}
+          </Btn>
+        </div>
+
         <div style={{ display: "flex", gap: 4, overflowX: "auto", marginTop: 20, borderBottom: `1px solid ${C.border}` }}>
           {TABS.map((t) => (
             <button key={t} type="button" onClick={() => { setTab(t); if (t !== "Business") setBusinessPanel(null); else if (tab === "Business") setBusinessPanel(null); }} style={{
-              padding: "10px 16px", background: "none", border: "none", cursor: "pointer",
+              padding: "10px 16px", minHeight: isPhone ? 44 : undefined, background: "none", border: "none", cursor: "pointer",
               fontSize: 13, fontWeight: tab === t ? 800 : 600,
               color: tab === t ? C.accent : C.muted,
               borderBottom: tab === t ? `2px solid ${C.accent}` : "2px solid transparent",
@@ -23446,9 +23542,9 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
         </div>
       </div>
 
-      <div style={{ flex: 1, padding: "24px 28px", overflowY: "auto" }}>
+      <div style={{ flex: 1, padding: isPhone ? "16px 14px 32px" : "24px 28px", overflowY: "auto" }}>
         {tab === "Overview" && (
-          <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 20, alignItems: "start" }}>
+          <div style={{ display: "grid", gridTemplateColumns: isPhone ? "1fr" : "1.4fr 1fr", gap: 20, alignItems: "start" }}>
             <div>
               <EDCard title="Rental details">
                 <EDDetailRow label="Event" value={rental.eventName || rental.name} />
@@ -23503,8 +23599,9 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
                 <EDDetailRow label="Contract" value={contract ? contract.status : "Not sent"} color={contract ? C.purple : C.muted} />
               </EDCard>
               <EDCard title="Quick actions">
-                <EDQuickAction icon="📄" label={rental.invoiceId ? "Resend invoice" : "Send invoice"} onClick={() => { setTab("Business"); setBusinessPanel("invoices"); }} color={C.accent} />
-                <EDQuickAction icon="📝" label={rental.contractId ? "Resend contract" : "Send contract"} onClick={() => { setTab("Business"); setBusinessPanel("contract"); }} color={C.purple} />
+                <EDQuickAction icon="📄" label={rental.invoiceId ? "Resend invoice" : "Send invoice"} onClick={() => onSendInvoice(rental)} color={C.accent} />
+                <EDQuickAction icon="📝" label={rental.contractId ? "Resend contract" : "Send contract"} onClick={() => onSendContract(rental)} color={C.purple} />
+                <EDQuickAction icon="🔗" label={rentalPortalLinkCopied ? "Portal link copied" : "Copy portal link"} onClick={copyRentalPortalLink} color={C.accent} />
                 <EDQuickAction icon="$" label="Financial" onClick={() => { setTab("Business"); setBusinessPanel("financial"); }} color={C.green} />
                 {setSection && <EDQuickAction icon="📅" label="Open calendar" onClick={() => setSection("availability")} color={RENTAL_CAL_COLOR} />}
                 <EDQuickAction icon="✏️" label="Edit rental info" onClick={() => onEdit(rental)} color={C.muted} />
@@ -23744,7 +23841,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
 
           if (!businessPanel) {
             return (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 16 }}>
+              <div style={{ display: "grid", gridTemplateColumns: isPhone ? "1fr" : "repeat(3, 1fr)", gap: 16 }}>
                 <EDHubCard
                   icon={<svg width="18" height="18" viewBox="0 0 16 16" fill="none"><path d="M4 2.5h6l2 2V13.5H4V2.5z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/><path d="M10 2.5V4.5h2M6 7.5h4M6 10h4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg>}
                   iconBg={C.green + "18"} iconColor={C.green}
@@ -23967,6 +24064,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
 const EquipmentRentals = ({ embedded = false, setSection }) => {
   const { equipment, clients, venues, setVenues, invoices, setInvoices, contracts, setContracts, contractTemplates, invoiceTemplates, rentals, setRentals, allEquipment, allRentals, businesses } = useScopedApp();
   const { profile } = useProfile();
+  const isPhone = useIsPhoneViewport(768);
   const [showNew, setShowNew] = useState(false);
   const [editRental, setEditRental] = useState(null);
   const [detailRentalId, setDetailRentalId] = useState(null);
@@ -24230,7 +24328,7 @@ const EquipmentRentals = ({ embedded = false, setSection }) => {
           </div>
         )}
         {embedded && <p style={{ color: C.muted, fontSize: 13, margin: 0, flex: 1 }}>Gear rentals with renter, venue, contacts, invoices, and contracts.</p>}
-        <Btn size="sm" onClick={() => setShowNew(true)}>+ New Rental</Btn>
+        <Btn size="sm" onClick={() => setShowNew(true)} style={isPhone ? { minHeight: 44 } : undefined}>+ New Rental</Btn>
       </div>
       {(rentals || []).length > 0 && (
         <>
@@ -24255,6 +24353,50 @@ const EquipmentRentals = ({ embedded = false, setSection }) => {
           <div style={{ color: C.muted, fontSize: 13, marginBottom: 20 }}>Create a rental to track gear going out, then open it for full details.</div>
           <Btn onClick={() => setShowNew(true)}>+ New Rental</Btn>
         </Card>
+      ) : isPhone ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          {visibleRentals.length === 0 && (
+            <Card style={{ textAlign: "center", padding: 28 }}>
+              <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 8 }}>No rentals match that search or filter.</div>
+              <div style={{ color: C.muted, fontSize: 13 }}>Try another renter, event, or status chip.</div>
+            </Card>
+          )}
+          {visibleRentals.map((rental) => {
+            const { total } = moneyFor(rental);
+            const gearCount = rentalGearCount(rental);
+            const status = rental.status || "Draft";
+            const statusColor = RENTAL_STATUS_COLOR[status] || C.muted;
+            return (
+              <button
+                key={rental.id}
+                type="button"
+                onClick={() => setDetailRentalId(rental.id)}
+                aria-label={`Open rental ${rentalCardTitle(rental)}`}
+                style={{
+                  display: "flex", flexDirection: "column", gap: 8, textAlign: "left",
+                  background: "#fff", border: `1px solid ${C.border}`, borderRadius: 16,
+                  padding: "14px 16px", minHeight: 44, cursor: "pointer", fontFamily: "inherit",
+                  boxShadow: "0 1px 4px rgba(0,0,0,0.05)",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start" }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 800, fontSize: 16, color: C.text }}>{rentalCardTitle(rental)}</div>
+                    <div style={{ fontSize: 13, color: C.muted, marginTop: 2 }}>{rental.client || "Renter TBD"}</div>
+                  </div>
+                  <span style={{ fontSize: 11, fontWeight: 800, color: statusColor, background: statusColor + "18", borderRadius: 999, padding: "4px 8px", flexShrink: 0 }}>
+                    {status}
+                  </span>
+                </div>
+                <div style={{ fontSize: 13, color: C.muted }}>{rentalCardDateLabel(rental)}</div>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13, fontWeight: 800, color: C.text }}>
+                  <span>{gearCount} {gearCount === 1 ? "item" : "items"}</span>
+                  <span>${total.toLocaleString()}</span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
       ) : (
         <Card style={{ padding: 0, overflow: "hidden" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>

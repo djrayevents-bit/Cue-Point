@@ -4,6 +4,7 @@ import { writePackListen } from "./gearPack.js";
 
 export const OPEN_EVENT_PANEL_KEY = "cuepoint_openEventPanel";
 export const OPEN_RENTAL_KEY = "cuepoint_openRental";
+export const OPEN_LEAD_KEY = "cuepoint_openLead";
 export const OPEN_EQUIPMENT_KEY = "cuepoint_openEquipment";
 export const NEXT_STEPS_KEY = "cuepoint_eventNextSteps";
 
@@ -38,6 +39,21 @@ export function consumeOpenRental() {
   try {
     const id = sessionStorage.getItem(OPEN_RENTAL_KEY);
     if (id) sessionStorage.removeItem(OPEN_RENTAL_KEY);
+    return id;
+  } catch {
+    return null;
+  }
+}
+
+export function queueOpenLead(leadId) {
+  if (leadId == null || leadId === "") return;
+  try { sessionStorage.setItem(OPEN_LEAD_KEY, String(leadId)); } catch { /* ignore */ }
+}
+
+export function consumeOpenLead() {
+  try {
+    const id = sessionStorage.getItem(OPEN_LEAD_KEY);
+    if (id) sessionStorage.removeItem(OPEN_LEAD_KEY);
     return id;
   } catch {
     return null;
