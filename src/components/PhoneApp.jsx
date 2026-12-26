@@ -2165,6 +2165,17 @@ export function PhoneApp({
   }, []);
 
   useEffect(() => {
+    const onOpenCreated = (event) => {
+      if (event?.detail == null || event.detail === "") return;
+      setSelectedClient(null);
+      setTab("events");
+      setEventDrill(true);
+    };
+    window.addEventListener("cuepoint:phone-open-event", onOpenCreated);
+    return () => window.removeEventListener("cuepoint:phone-open-event", onOpenCreated);
+  }, []);
+
+  useEffect(() => {
     if (section !== "clients") {
       setClientsDrill(false);
       setSelectedClient(null);
