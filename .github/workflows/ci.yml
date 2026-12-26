@@ -87,6 +87,7 @@ jobs:
           node src/sectionNav.test.js
           node src/createWizard.test.js
           node src/clientPortals.test.js
+          node src/lib/turnstile.test.js
       - name: Build
         run: npm run build
         env:
