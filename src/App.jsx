@@ -1,5 +1,6 @@
 import React, { useState, useContext, createContext, useEffect, useRef, useMemo } from "react";
 import { supabase } from './supabase';
+import { subscribePostgresChanges } from './realtimeChannel';
 import DayOfModeShell from './components/DayOfMode';
 import CueAssistant from './components/CueAssistant';
 import TimelineImportModal from './components/TimelineImportModal';
@@ -648,13 +649,13 @@ const resumeCloudSync = async (userId) => {
 
 const useUserDataRealtimeSync = () => {
   useEffect(() => {
-    let channel = null;
+    let stopChannel = null;
     let activeUserId = null;
 
     const teardown = () => {
-      if (channel) {
-        supabase.removeChannel(channel);
-        channel = null;
+      if (stopChannel) {
+        stopChannel();
+        stopChannel = null;
       }
       activeUserId = null;
     };
@@ -670,17 +671,28 @@ const useUserDataRealtimeSync = () => {
       activeUserId = userId;
 
       const filter = `user_id=eq.${userId}`;
-      channel = supabase
-        .channel(`user-data:${userId}`)
-        .on("postgres_changes", { event: "INSERT", schema: "public", table: "user_data", filter }, (payload) => {
-          handleRow(payload.new);
-        })
-        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "user_data", filter }, (payload) => {
-          handleRow(payload.new);
-        })
-        .subscribe((status, err) => {
+      stopChannel = subscribePostgresChanges(supabase, {
+        name: `user-data:${userId}`,
+        changes: [
+          {
+            event: "INSERT",
+            schema: "public",
+            table: "user_data",
+            filter,
+            onPayload: (payload) => handleRow(payload.new),
+          },
+          {
+            event: "UPDATE",
+            schema: "public",
+            table: "user_data",
+            filter,
+            onPayload: (payload) => handleRow(payload.new),
+          },
+        ],
+        onStatus: (_status, err) => {
           if (err) console.error("Realtime sync error:", err);
-        });
+        },
+      });
     };
 
     supabase.auth.getSession().then(({ data: { session } }) => {

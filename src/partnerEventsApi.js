@@ -1,5 +1,6 @@
 import { supabase } from "./supabase";
 import { ownerEventFromPartnerRequest, snapshotFromOwnerEvent } from "./partnerAccess";
+import { createSharedPostgresSubscription } from "./realtimeChannel";
 
 const TABLE = "partner_event_requests";
 
@@ -116,16 +117,24 @@ export async function addAllowlistedPartner(email) {
   if (error) throw error;
 }
 
+let subscribeSharedPartnerRequests = null;
+
+function getSharedPartnerRequestsSubscription() {
+  if (!subscribeSharedPartnerRequests) {
+    subscribeSharedPartnerRequests = createSharedPostgresSubscription(supabase, {
+      name: "partner-event-requests",
+      table: TABLE,
+      event: "*",
+      schema: "public",
+    });
+  }
+  return subscribeSharedPartnerRequests;
+}
+
 export function subscribePartnerRequests(onChange) {
-  const channel = supabase
-    .channel("partner-event-requests")
-    .on("postgres_changes", { event: "*", schema: "public", table: TABLE }, () => {
-      onChange?.();
-    })
-    .subscribe();
-  return () => {
-    supabase.removeChannel(channel);
-  };
+  return getSharedPartnerRequestsSubscription()(() => {
+    onChange?.();
+  });
 }
 
 async function authHeaders() {
