@@ -82,6 +82,9 @@ jobs:
           node src/phoneNotifications.test.js
           node src/phoneLayout.test.js
           node src/realtimeChannel.test.js
+          node src/storagePersist.test.js
+          node src/draftCommit.test.js
+          node src/sectionNav.test.js
       - name: Build
         run: npm run build
         env:
