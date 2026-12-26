@@ -61,11 +61,22 @@ import {
 } from './gearInventory';
 import { MUSIC_PRESET_GENRES, splitMusicList, joinMusicList, songRequestLabel, songListKey, mergeMusicGenres, customMusicGenres, isPresetGenre } from './musicPresets';
 import {
-  ALL_BUSINESSES_ID, DJ_RAY_BUSINESS_ID, RENTALS_BUSINESS_ID,
+  ALL_BUSINESSES_ID, BUSINESS_MIGRATION_VERSION, DJ_RAY_BUSINESS_ID, RENTALS_BUSINESS_ID,
   brandingProfileForRecord, createBusinessIdForSelection, ensureBusinessList,
   equipmentVisibleForBusiness, filterRecordsByBusiness, gearTagLabel,
   isAllBusinesses, mergeScopedBusinessWrite, migrateBusinessStore, stampRecordBusiness,
 } from './businesses';
+import {
+  flushAllLocalStorageWrites, flushLocalStorageKey, hydrateLatestStorageValue,
+  isUserTypingRecently, readLatestStorageValue, scheduleLocalStorageWrite,
+  storageFingerprint as persistFingerprint,
+} from './storagePersist';
+import { flushAllDraftCommits } from './draftCommit';
+import { useDraftCommit } from './useDraftCommit';
+import {
+  applyScrollPosition, bumpSectionReset, captureScrollPosition,
+  rememberVisitedSection, resolveNavAction, zeroScrollPosition,
+} from './sectionNav';
 import { BusinessSwitcher, BusinessSelect } from './components/BusinessSwitcher';
 import { BusinessProfiles } from './components/BusinessProfiles';
 import {
@@ -335,9 +346,12 @@ const storageSyncEventName = (key) => `cuepoint-sync:${key}`;
 const broadcastStorageHydrate = (keys = ALL_SYNC_STORAGE_KEYS) => {
   keys.forEach(key => {
     try {
+      flushLocalStorageKey(key);
       const stored = localStorage.getItem("cuepoint_" + key);
       if (stored === null) return;
-      window.dispatchEvent(new CustomEvent(storageSyncEventName(key), { detail: JSON.parse(stored) }));
+      const parsed = JSON.parse(stored);
+      hydrateLatestStorageValue(key, parsed);
+      window.dispatchEvent(new CustomEvent(storageSyncEventName(key), { detail: parsed }));
     } catch {}
   });
 };
@@ -352,12 +366,16 @@ const pushLocalStorageKeysToSupabase = async (userId, keys = ALL_SYNC_STORAGE_KE
     const rows = keys.map(key => {
       try {
         if (serverKeys && serverKeys.has(key)) return null;
-        const stored = localStorage.getItem("cuepoint_" + key);
-        if (stored === null) return null;
-        const value = JSON.parse(stored);
+        flushLocalStorageKey(key);
+        const value = readLatestStorageValue(key, undefined);
+        if (value === undefined) {
+          const stored = localStorage.getItem("cuepoint_" + key);
+          if (stored === null) return null;
+        }
+        const resolved = value !== undefined ? value : JSON.parse(localStorage.getItem("cuepoint_" + key));
         const updated_at = new Date().toISOString();
-        noteOutgoingStorageWrite(key, value, updated_at);
-        return { user_id: userId, key, value, updated_at };
+        noteOutgoingStorageWrite(key, resolved, updated_at);
+        return { user_id: userId, key, value: resolved, updated_at };
       } catch { return null; }
     }).filter(Boolean);
     if (rows.length) {
@@ -368,8 +386,11 @@ const pushLocalStorageKeysToSupabase = async (userId, keys = ALL_SYNC_STORAGE_KE
   }
 };
 
-const storageFingerprint = (value) => {
-  try { return JSON.stringify(value); } catch { return ""; }
+const storageFingerprint = persistFingerprint;
+
+const flushLocalUserEdits = () => {
+  flushAllDraftCommits();
+  flushAllLocalStorageWrites();
 };
 
 /** Array blobs that should merge by id instead of last-writer-wins replace. */
@@ -459,10 +480,10 @@ const applyRemoteStorageUpdate = (key, value, updatedAt) => {
     if (new Date(updatedAt) <= new Date(lastRemoteAppliedAt[key])) return;
   }
   try {
-    const stored = localStorage.getItem("cuepoint_" + key);
+    const latest = readLatestStorageValue(key, undefined);
     let next = value;
-    if (stored !== null) {
-      const current = JSON.parse(stored);
+    if (latest !== undefined) {
+      const current = latest;
       if (JSON.stringify(current) === JSON.stringify(value)) {
         if (updatedAt) lastRemoteAppliedAt[key] = updatedAt;
         return;
@@ -492,6 +513,7 @@ const applyRemoteStorageUpdate = (key, value, updatedAt) => {
       }
     }
     localStorage.setItem("cuepoint_" + key, JSON.stringify(next));
+    hydrateLatestStorageValue(key, next);
     if (updatedAt) lastRemoteAppliedAt[key] = updatedAt;
     window.dispatchEvent(new CustomEvent(storageSyncEventName(key), { detail: next }));
   } catch (e) {
@@ -534,6 +556,10 @@ const persistStorageKeyToSupabase = async (userId, key, value, localUpdatedAt) =
     }
     // Local is same/newer: write local as-is so deletes are not resurrected from remote
 
+    if (cur && storageFingerprint(cur.value) === storageFingerprint(toWrite)) {
+      return;
+    }
+
     const updated_at = new Date().toISOString();
     noteOutgoingStorageWrite(key, toWrite, updated_at);
     await supabase.from("user_data").upsert({
@@ -560,6 +586,7 @@ const schedulePersistStorageKey = (userId, key, value) => {
 
 /** Flush debounced cloud writes before the tab closes so another device can see them. */
 const flushPendingStoragePersists = async () => {
+  flushLocalUserEdits();
   const pending = Object.keys(persistDebounceTimers);
   if (!pending.length) return;
   const jobs = [];
@@ -567,14 +594,17 @@ const flushPendingStoragePersists = async () => {
     clearTimeout(persistDebounceTimers[key]);
     delete persistDebounceTimers[key];
     try {
-      const stored = localStorage.getItem("cuepoint_" + key);
-      if (stored === null) return;
-      const value = JSON.parse(stored);
+      const value = readLatestStorageValue(key, undefined);
+      if (value === undefined) {
+        const stored = localStorage.getItem("cuepoint_" + key);
+        if (stored === null) return;
+      }
+      const resolved = value !== undefined ? value : JSON.parse(localStorage.getItem("cuepoint_" + key));
       const updated_at = recentLocalWrites[key]?.updatedAt || new Date().toISOString();
       jobs.push(
         supabase.auth.getSession().then(({ data: { session } }) => {
           if (!session?.user) return;
-          return persistStorageKeyToSupabase(session.user.id, key, value, updated_at);
+          return persistStorageKeyToSupabase(session.user.id, key, resolved, updated_at);
         })
       );
     } catch {}
@@ -589,6 +619,8 @@ if (typeof window !== "undefined") {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") flushSoon();
   });
+  document.addEventListener("focusout", flushSoon);
+  document.addEventListener("pointerdown", () => { flushAllDraftCommits(); }, true);
 }
 
 let lastCloudPullAt = 0;
@@ -614,6 +646,7 @@ const pullUserDataFromCloud = async (userId, { force = false } = {}) => {
       }
       try {
         localStorage.setItem("cuepoint_" + key, JSON.stringify(value));
+        hydrateLatestStorageValue(key, value);
         if (updated_at) lastRemoteAppliedAt[key] = updated_at;
         window.dispatchEvent(new CustomEvent(storageSyncEventName(key), { detail: value }));
         applied += 1;
@@ -715,7 +748,9 @@ const useLocalStorage = (key, initial) => {
   const [val, setValRaw] = useState(() => {
     try {
       const stored = localStorage.getItem("cuepoint_" + key);
-      return stored ? JSON.parse(stored) : initial;
+      const parsed = stored ? JSON.parse(stored) : initial;
+      hydrateLatestStorageValue(key, parsed);
+      return parsed;
     } catch { return initial; }
   });
 
@@ -723,20 +758,27 @@ const useLocalStorage = (key, initial) => {
     const onSync = (e) => {
       setValRaw(prev => {
         try {
-          if (JSON.stringify(prev) === JSON.stringify(e.detail)) return prev;
+          if (storageFingerprint(prev) === storageFingerprint(e.detail)) return prev;
         } catch {}
+        hydrateLatestStorageValue(key, e.detail);
         return e.detail;
       });
     };
     window.addEventListener(storageSyncEventName(key), onSync);
-    return () => window.removeEventListener(storageSyncEventName(key), onSync);
+    return () => {
+      window.removeEventListener(storageSyncEventName(key), onSync);
+      flushLocalStorageKey(key);
+    };
   }, [key]);
 
   const setVal = React.useCallback((updater) => {
     setValRaw(prev => {
       const next = typeof updater === "function" ? updater(prev) : updater;
-      // Write to localStorage immediately
-      try { localStorage.setItem("cuepoint_" + key, JSON.stringify(next)); } catch {}
+      try {
+        if (storageFingerprint(prev) === storageFingerprint(next)) return prev;
+      } catch {}
+      // Keep the latest value in memory and debounce the expensive JSON.stringify write.
+      scheduleLocalStorageWrite(key, next);
       // Notify other hook instances in the same tab
       queueMicrotask(() => {
         window.dispatchEvent(new CustomEvent(storageSyncEventName(key), { detail: next }));
@@ -1196,14 +1238,14 @@ const AppProvider = ({ children }) => {
 
   useUserDataRealtimeSync();
 
-  const businessList = ensureBusinessList(businesses, (() => {
-    try { return JSON.parse(localStorage.getItem("cuepoint_djProfile") || "{}"); } catch { return {}; }
-  })());
+  const businessList = ensureBusinessList(businesses, readLatestStorageValue("djProfile", {}) || {});
 
   React.useEffect(() => {
-    const profile = (() => {
-      try { return JSON.parse(localStorage.getItem("cuepoint_djProfile") || "{}"); } catch { return {}; }
-    })();
+    const already = businessMigration && Number(businessMigration.version) >= BUSINESS_MIGRATION_VERSION;
+    const missingBusiness = [events, clients, leads, invoices, contracts, proposals, rentals, equipment]
+      .some((list) => Array.isArray(list) && list.some((row) => row && typeof row === "object" && !row.businessId));
+    if (already && businesses && !missingBusiness) return;
+    const profile = readLatestStorageValue("djProfile", {}) || {};
     const migrated = migrateBusinessStore({
       djProfile: profile,
       businesses,
@@ -1232,47 +1274,63 @@ const AppProvider = ({ children }) => {
   const createId = createBusinessIdForSelection(activeBusinessId);
   const rentalCreateId = createBusinessIdForSelection(activeBusinessId, { rentals: true });
   const stampNew = (row, fallback) => stampRecordBusiness(row, row?.businessId || fallback);
-  const wrapStamp = (setter, fallback, inherit) => (updater) => {
+  const activeBusinessIdRef = React.useRef(activeBusinessId);
+  const createIdRef = React.useRef(createId);
+  const rentalCreateIdRef = React.useRef(rentalCreateId);
+  const eventsRef = React.useRef(events);
+  const rentalsRef = React.useRef(rentals);
+  const businessListRef = React.useRef(businessList);
+  activeBusinessIdRef.current = activeBusinessId;
+  createIdRef.current = createId;
+  rentalCreateIdRef.current = rentalCreateId;
+  eventsRef.current = events;
+  rentalsRef.current = rentals;
+  businessListRef.current = businessList;
+  const wrapStamp = React.useCallback((setter, fallbackRef, inherit) => (updater) => {
     setter((prev) => {
       const incoming = typeof updater === "function" ? updater(prev) : updater;
-      const next = mergeScopedBusinessWrite(prev, incoming, activeBusinessId, fallback);
+      const next = mergeScopedBusinessWrite(prev, incoming, activeBusinessIdRef.current, fallbackRef.current);
       if (!Array.isArray(next)) return next;
       return next.map((row) => {
         if (!row || typeof row !== "object" || row.businessId) return row;
         const inherited = inherit ? inherit(row, prev) : "";
-        return stampNew(row, inherited || fallback);
+        return stampNew(row, inherited || fallbackRef.current);
       });
     });
-  };
-  const setEquipmentOwned = (updater) => {
+  }, []);
+  const setEquipmentOwned = React.useCallback((updater) => {
     setEquipment((prev) => {
       const incoming = typeof updater === "function" ? updater(prev) : updater;
       return mergeScopedBusinessWrite(
         prev,
         incoming,
-        activeBusinessId,
+        activeBusinessIdRef.current,
         DJ_RAY_BUSINESS_ID,
-        (row) => equipmentVisibleForBusiness(row, activeBusinessId, businessList),
+        (row) => equipmentVisibleForBusiness(row, activeBusinessIdRef.current, businessListRef.current),
       );
     });
-  };
-  const inheritFromEventOrRental = (row) => {
-    const ev = (events || []).find((item) => String(item.id) === String(row.eventId) || String(item.id) === String(row.linkedEventId));
+  }, [setEquipment]);
+  const inheritFromEventOrRental = React.useCallback((row) => {
+    const ev = (eventsRef.current || []).find((item) => String(item.id) === String(row.eventId) || String(item.id) === String(row.linkedEventId));
     if (ev?.businessId) return ev.businessId;
-    const rental = (rentals || []).find((item) => String(item.id) === String(row.rentalId));
+    const rental = (rentalsRef.current || []).find((item) => String(item.id) === String(row.rentalId));
     if (rental?.businessId) return rental.businessId;
     return "";
-  };
-  const setEventsOwned = wrapStamp(setEvents, createId);
-  const setClientsOwned = wrapStamp(setClients, createId);
-  const setLeadsOwned = wrapStamp(setLeads, createId);
-  const setProposalsOwned = wrapStamp(setProposals, createId);
-  const setRentalsOwned = wrapStamp(setRentals, rentalCreateId);
-  const setInvoicesOwned = wrapStamp(setInvoices, createId, inheritFromEventOrRental);
-  const setContractsOwned = wrapStamp(setContracts, createId, inheritFromEventOrRental);
+  }, []);
+  const setEventsOwned = React.useMemo(() => wrapStamp(setEvents, createIdRef), [wrapStamp, setEvents]);
+  const setClientsOwned = React.useMemo(() => wrapStamp(setClients, createIdRef), [wrapStamp, setClients]);
+  const setLeadsOwned = React.useMemo(() => wrapStamp(setLeads, createIdRef), [wrapStamp, setLeads]);
+  const setProposalsOwned = React.useMemo(() => wrapStamp(setProposals, createIdRef), [wrapStamp, setProposals]);
+  const setRentalsOwned = React.useMemo(() => wrapStamp(setRentals, rentalCreateIdRef), [wrapStamp, setRentals]);
+  const setInvoicesOwned = React.useMemo(() => wrapStamp(setInvoices, createIdRef, inheritFromEventOrRental), [wrapStamp, setInvoices, inheritFromEventOrRental]);
+  const setContractsOwned = React.useMemo(() => wrapStamp(setContracts, createIdRef, inheritFromEventOrRental), [wrapStamp, setContracts, inheritFromEventOrRental]);
+  const setActiveBusinessIdSafe = React.useCallback((next) => {
+    flushLocalUserEdits();
+    flushPendingStoragePersists();
+    setActiveBusinessId(next);
+  }, [setActiveBusinessId]);
 
-  return (
-    <AppContext.Provider value={{
+  const appContextValue = useMemo(() => ({
       events, setEvents: setEventsOwned,
       clients, setClients: setClientsOwned,
       contracts, setContracts: setContractsOwned,
@@ -1293,7 +1351,7 @@ const AppProvider = ({ children }) => {
       requests, setRequests,
       proposals, setProposals: setProposalsOwned,
       businesses: businessList, setBusinesses,
-      activeBusinessId: activeBusinessId || ALL_BUSINESSES_ID, setActiveBusinessId,
+      activeBusinessId: activeBusinessId || ALL_BUSINESSES_ID, setActiveBusinessId: setActiveBusinessIdSafe,
       blockedDates, setBlockedDates,
       venues, setVenues,
       timelines, setTimelines,
@@ -1338,7 +1396,37 @@ const AppProvider = ({ children }) => {
       dashboardTodos, setDashboardTodos,
       taskCompletions, setTaskCompletions,
       showTasksOnCalendar, setShowTasksOnCalendar,
-    }}>
+    }), [
+      events, setEventsOwned, clients, setClientsOwned, contracts, setContractsOwned,
+      contractTemplates, setContractTemplates, timelineTemplates, setTimelineTemplates,
+      musicTemplates, setMusicTemplates, eventPacks, setEventPacks, invoiceTemplates, setInvoiceTemplates,
+      rentals, setRentalsOwned, invoices, setInvoicesOwned, leads, setLeadsOwned,
+      equipment, setEquipmentOwned, wardrobe, setWardrobe, loadoutTemplates, setLoadoutTemplates,
+      loadoutSessions, setLoadoutSessions, energyLogs, setEnergyLogs, staff, setStaff,
+      requests, setRequests, proposals, setProposalsOwned, businessList, setBusinesses,
+      activeBusinessId, setActiveBusinessIdSafe, blockedDates, setBlockedDates, venues, setVenues,
+      timelines, setTimelines, customQuestionnaires, setCustomQuestionnaires,
+      questionnaireAnswers, setQuestionnaireAnswers, questionnaireInstances, setQuestionnaireInstances,
+      expenses, setExpenses, mileage, setMileage, payroll, setPayroll, debriefs, setDebriefs,
+      announcementScripts, setAnnouncementScripts, automations, setAutomations, notifPrefs, setNotifPrefs,
+      serviceInfoData, setServiceInfoData, pricingPackages, setPricingPackages, addOns, setAddOns,
+      customEventTypes, setCustomEventTypes, inquiryFormConfig, setInquiryFormConfig,
+      pricingSettings, setPricingSettings, clientRoles, setClientRoles, venueContactRoles, setVenueContactRoles,
+      equipmentCategories, setEquipmentCategories, equipmentLocations, setEquipmentLocations,
+      staffRoles, setStaffRoles, wardrobeCategories, setWardrobeCategories,
+      quickTextCategories, setQuickTextCategories, leadSources, setLeadSources,
+      paymentMethods, setPaymentMethods, rentalReturnPickupOptions, setRentalReturnPickupOptions,
+      defaultRentalReturnPickupOption, setDefaultRentalReturnPickupOption, meetings, setMeetings,
+      notifications, setNotifications, meetingSettings, setMeetingSettings, timeFormat, setTimeFormat,
+      taskAlertColors, setTaskAlertColors, portalTokens, setPortalTokens,
+      rentalQuestionnaireTokens, setRentalQuestionnaireTokens, emailSendLog, setEmailSendLog,
+      automationRuns, setAutomationRuns, automationRunLog, setAutomationRunLog,
+      automationSettings, setAutomationSettings, dashboardTodos, setDashboardTodos,
+      taskCompletions, setTaskCompletions, showTasksOnCalendar, setShowTasksOnCalendar,
+    ]);
+
+  return (
+    <AppContext.Provider value={appContextValue}>
       {children}
     </AppContext.Provider>
   );
@@ -1422,10 +1510,12 @@ const Card = ({ children, style = {}, glow, hover, onClick }) => {
   );
 };
 
-const Input = ({ label, value, onChange, placeholder, type = "text", style = {}, autoComplete }) => (
+const Input = ({ label, value, onChange, placeholder, type = "text", style = {}, autoComplete }) => {
+  const { draft, setDraft, flush } = useDraftCommit(value ?? "", onChange);
+  return (
   <div style={{ marginBottom: 16, ...style }}>
     {label && <div style={{ ...TYPE.label, color: C.muted, marginBottom: 6 }}>{label}</div>}
-    <input type={type} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} autoComplete={autoComplete}
+    <input type={type} value={draft} onChange={e => setDraft(e.target.value)} placeholder={placeholder} autoComplete={autoComplete}
       style={{
         width: "100%", background: C.surfaceAlt, border: `1px solid ${C.border}`,
         borderRadius: BRAND_RADIUS.field, padding: "10px 14px", color: C.text, fontSize: 15,
@@ -1433,9 +1523,33 @@ const Input = ({ label, value, onChange, placeholder, type = "text", style = {},
         transition: "border-color 0.15s",
       }}
       onFocus={e => e.target.style.borderColor = C.accent + "88"}
-      onBlur={e => e.target.style.borderColor = C.border}
+      onBlur={e => { flush(); e.target.style.borderColor = C.border; }}
     /> </div>
-);
+  );
+};
+
+const DebouncedTextField = ({
+  as = "input",
+  value,
+  onCommit,
+  delayMs = 320,
+  onBlur,
+  ...props
+}) => {
+  const { draft, setDraft, flush } = useDraftCommit(value ?? "", onCommit, { delayMs });
+  const Tag = as;
+  return (
+    <Tag
+      {...props}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={(e) => {
+        flush();
+        onBlur?.(e);
+      }}
+    />
+  );
+};
 
 const Select = ({ label, value, onChange, options }) => (
   <div style={{ marginBottom: 16 }}>
@@ -1690,13 +1804,14 @@ const QuestionAnswerInput = ({ q, value, onChange, inputStyle }) => {
     );
   }
   if (type === "number") {
-    return <input type="number" value={answer} onChange={e => onChange(e.target.value)} style={iStyle} />;
+    return <DebouncedTextField type="number" value={answer} onCommit={onChange} style={iStyle} />;
   }
   if (type === "textarea" || type === "songlist") {
     return (
-      <textarea
+      <DebouncedTextField
+        as="textarea"
         value={answer}
-        onChange={e => onChange(e.target.value)}
+        onCommit={onChange}
         rows={type === "songlist" ? 4 : 3}
         placeholder={type === "songlist" ? "1. Song – Artist\n2. …" : undefined}
         style={{ ...iStyle, resize: "vertical" }}
@@ -1778,7 +1893,7 @@ const QuestionAnswerInput = ({ q, value, onChange, inputStyle }) => {
       </div>
     );
   }
-  return <input value={answer} onChange={e => onChange(e.target.value)} style={iStyle} />;
+  return <DebouncedTextField value={answer} onCommit={onChange} style={iStyle} />;
 };
 
 const djPortalHandle = (profile) =>
@@ -2554,6 +2669,9 @@ const backfillEntityLinks = (events, clients, invoices, contracts) => {
     contracts: nextContracts,
     events: nextEvents,
     changed: invChanged || ctrChanged || evChanged,
+    invChanged,
+    ctrChanged,
+    evChanged,
   };
 };
 
@@ -2567,9 +2685,9 @@ const EntityLinkBackfill = () => {
     ran.current = true;
     const result = backfillEntityLinks(events, clients, invoices, contracts);
     if (!result.changed) return;
-    if (result.invoices !== invoices) setInvoices(result.invoices);
-    if (result.contracts !== contracts) setContracts(result.contracts);
-    if (result.events !== events) setEvents(result.events);
+    if (result.invChanged) setInvoices(result.invoices);
+    if (result.ctrChanged) setContracts(result.contracts);
+    if (result.evChanged) setEvents(result.events);
   }, [events, clients, invoices, contracts, setEvents, setInvoices, setContracts]);
   return null;
 };
@@ -4653,9 +4771,9 @@ const ProfileAddressFields = ({ title, street, city, state, zip, onStreetChange,
       {title && <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 10, marginTop: 4 }}>{title}</div>}
       <div style={{ marginBottom: 16, position: "relative" }}>
         <div style={labelStyle}>Street Address</div>
-        <input
+        <DebouncedTextField
           value={street || ""}
-          onChange={e => { onStreetChange(e.target.value); fetchSuggestions(e.target.value); }}
+          onCommit={(val) => { onStreetChange(val); fetchSuggestions(val); }}
           onBlur={() => setTimeout(() => setSuggestions([]), 200)}
           placeholder="Start typing address — suggestions will appear..."
           autoComplete={ac("street-address")}
@@ -4686,16 +4804,16 @@ const ProfileAddressFields = ({ title, street, city, state, zip, onStreetChange,
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
         <div style={{ marginBottom: 16 }}>
           <div style={labelStyle}>City</div>
-          <input value={city || ""} onChange={e => onCityChange(e.target.value)} placeholder="Miami" autoComplete={ac("address-level2")} name={`${autoCompleteSection}-city`} style={inputStyle} />
+          <DebouncedTextField value={city || ""} onCommit={onCityChange} placeholder="Miami" autoComplete={ac("address-level2")} name={`${autoCompleteSection}-city`} style={inputStyle} />
         </div>
         <div style={{ marginBottom: 16 }}>
           <div style={labelStyle}>State</div>
-          <input value={state || ""} onChange={e => onStateChange(e.target.value)} placeholder="FL" autoComplete={ac("address-level1")} name={`${autoCompleteSection}-state`} style={inputStyle} />
+          <DebouncedTextField value={state || ""} onCommit={onStateChange} placeholder="FL" autoComplete={ac("address-level1")} name={`${autoCompleteSection}-state`} style={inputStyle} />
         </div>
       </div>
       <div style={{ marginBottom: 16 }}>
         <div style={labelStyle}>ZIP Code</div>
-        <input value={zip || ""} onChange={e => onZipChange(e.target.value)} placeholder="33101" autoComplete={ac("postal-code")} name={`${autoCompleteSection}-zip`} style={inputStyle} />
+        <DebouncedTextField value={zip || ""} onCommit={onZipChange} placeholder="33101" autoComplete={ac("postal-code")} name={`${autoCompleteSection}-zip`} style={inputStyle} />
       </div>
     </>
   );
@@ -13162,10 +13280,10 @@ const Settings = () => {
   const handleSave = async () => {
     setSaved(true);
     setTimeout(() => setSaved(false), 2500);
-    // Read from localStorage — always up to date since every keystroke writes there via useLocalStorage
-    // Using the closure `profile` risks stale state if React hasn't re-rendered yet
+    // Flush drafts first so Save Profile never reads a stale in-progress field.
     try {
-      const latest = JSON.parse(localStorage.getItem("cuepoint_djProfile") || "{}");
+      flushLocalUserEdits();
+      const latest = readLatestStorageValue("djProfile", {}) || {};
       const { data: { session } } = await supabase.auth.getSession();
       if (session?.user) {
         const { error } = await supabase.from("user_data").upsert({ user_id: session.user.id, key: "djProfile", value: latest, updated_at: new Date().toISOString() }, { onConflict: "user_id,key" });
@@ -17039,9 +17157,10 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
 
                 <EDCard title="Internal Notes">
                   <div style={{ fontSize: 11, color: C.muted, marginBottom: 8 }}>Not visible to clients</div>
-                  <textarea
+                  <DebouncedTextField
+                    as="textarea"
                     value={ev.notes || ""}
-                    onChange={e => saveEventField("notes", e.target.value)}
+                    onCommit={val => saveEventField("notes", val)}
                     rows={4}
                     placeholder="Parking info, setup notes, vendor contacts, reminders..."
                     style={{ ...iStyle, resize: "vertical", lineHeight: 1.6 }}
@@ -18483,7 +18602,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                         <div style={{ display: "grid", gridTemplateColumns: isPhone ? "1fr" : "1fr 1fr", gap: 12, marginBottom: 12 }}>
                           <div>
                             <div style={{ fontSize: 11, color: C.muted, marginBottom: 4 }}>Deposit amount</div>
-                            <input type="number" value={ev.depositAmount ?? ""} onChange={e => saveEventField("depositAmount", e.target.value)} style={{ ...iStyle, padding: "8px 10px", fontSize: 13 }} />
+                            <DebouncedTextField type="number" value={ev.depositAmount ?? ""} onCommit={val => saveEventField("depositAmount", val)} style={{ ...iStyle, padding: "8px 10px", fontSize: 13 }} />
                           </div>
                           <div>
                             <div style={{ fontSize: 11, color: C.muted, marginBottom: 4 }}>Deposit due</div>
@@ -18670,9 +18789,10 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                             <div style={{ fontSize: 12, color: C.muted, marginBottom: 8, lineHeight: 1.4 }}>
                               Shown to clients when Cash or Check is enabled.
                             </div>
-                            <textarea
+                            <DebouncedTextField
+                              as="textarea"
                               value={ev.cashCheckAddress || ""}
-                              onChange={(e) => saveEventField("cashCheckAddress", e.target.value)}
+                              onCommit={(val) => saveEventField("cashCheckAddress", val)}
                               rows={3}
                               placeholder={"Your name\nStreet address\nCity, State ZIP"}
                               style={{ ...iStyle, resize: "vertical", lineHeight: 1.5, fontSize: 13 }}
@@ -18951,9 +19071,9 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                 <EDCard title="Wardrobe" action={<button onClick={() => setShowWardrobePicker(true)} style={{ background: "none", border: "none", color: C.accent, fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>Change</button>}>
                   <div style={{ marginBottom: 14 }}>
                     <label style={lStyle}>Dress code</label>
-                    <input
+                    <DebouncedTextField
                       value={ev.dressCode || ""}
-                      onChange={e => saveEventField("dressCode", e.target.value)}
+                      onCommit={val => saveEventField("dressCode", val)}
                       placeholder="e.g. Formal — Black-tie optional"
                       style={iStyle}
                     />
@@ -26256,6 +26376,11 @@ const AutomationRunnerHost = () => {
   const [badge, setBadge] = useState(null);
   const scanningRef = useRef(false);
   const lastScanRef = useRef(0);
+  const crmRef = useRef({});
+  crmRef.current = {
+    automations, automationRuns, automationSettings, profile,
+    events, leads, contracts, invoices, questionnaireInstances, portalTokens,
+  };
 
   useEffect(() => {
     // Hard-reset once so previously seeded factory automations disappear (incl. after cloud sync).
@@ -26298,15 +26423,17 @@ const AutomationRunnerHost = () => {
 
   const scan = React.useCallback(async (force = false) => {
     if (scanningRef.current) return;
+    if (!force && isUserTypingRecently()) return;
     const now = Date.now();
     if (!force && now - lastScanRef.current < 45000) return;
-    if (!automationSettings?.baselinedAt) return;
+    const live = crmRef.current;
+    if (!live.automationSettings?.baselinedAt) return;
     scanningRef.current = true;
     lastScanRef.current = now;
     try {
       const summary = await runAutomationScan({
-        automations: ensureAutomationsSeeded(automations),
-        automationRuns,
+        automations: ensureAutomationsSeeded(live.automations),
+        automationRuns: live.automationRuns,
         setAutomationRuns,
         setAutomations,
         setAutomationRunLog,
@@ -26315,10 +26442,11 @@ const AutomationRunnerHost = () => {
         setLeads,
         sendClientEmail,
         setEmailSendLog,
-        profile,
-        events, leads, contracts, invoices, questionnaireInstances,
-        portalTokens, setPortalTokens, getEventPortalShareUrl,
-        pausedAll: !!automationSettings?.pausedAll,
+        profile: live.profile,
+        events: live.events, leads: live.leads, contracts: live.contracts,
+        invoices: live.invoices, questionnaireInstances: live.questionnaireInstances,
+        portalTokens: live.portalTokens, setPortalTokens, getEventPortalShareUrl,
+        pausedAll: !!live.automationSettings?.pausedAll,
       });
       if (summary.sent > 0) {
         setBadge(`${summary.sent} automation${summary.sent === 1 ? "" : "s"} ran`);
@@ -26328,8 +26456,6 @@ const AutomationRunnerHost = () => {
       scanningRef.current = false;
     }
   }, [
-    automations, automationRuns, automationSettings, profile,
-    events, leads, contracts, invoices, questionnaireInstances, portalTokens,
     setAutomationRuns, setAutomations, setAutomationRunLog, setDashboardTodos,
     setEvents, setLeads, setEmailSendLog, setPortalTokens,
   ]);
@@ -35255,18 +35381,31 @@ const AppInner = () => {
     if (!valid.includes(hash)) return "dashboard";
     return resolveSection(hash);
   });
-  // Bumped on every sidebar/nav activation so nested UI remounts to that section's home
-  const [sectionVisit, setSectionVisit] = useState(0);
+  // Keep visited sections mounted so tab switches preserve search, filters, and scroll.
+  // Tapping the already-active tab remounts that section back to its list/home.
+  const [sectionResetKeys, setSectionResetKeys] = useState({});
+  const [visitedSections, setVisitedSections] = useState(() => new Set([section]));
+  const sectionRef = React.useRef(section);
+  const scrollMemoryRef = React.useRef({});
+  sectionRef.current = section;
   const setSection = React.useCallback((s) => {
     // Templates = blueprints; live contracts/questionnaires live on each event
+    flushLocalUserEdits();
+    flushPendingStoragePersists();
     const resolved = resolveSection(s);
+    const current = sectionRef.current;
+    const action = resolveNavAction(current, resolved);
+    scrollMemoryRef.current[current] = captureScrollPosition();
+    if (action.remount) {
+      setSectionResetKeys((prev) => bumpSectionReset(prev, resolved));
+      scrollMemoryRef.current[resolved] = zeroScrollPosition();
+    }
     setSectionRaw(resolved);
-    setSectionVisit((n) => n + 1);
+    setVisitedSections((prev) => rememberVisitedSection(prev, resolved));
     window.history.pushState({ section: resolved }, "", "#" + resolved);
     requestAnimationFrame(() => {
-      document.querySelector("main")?.scrollTo({ top: 0, behavior: "instant" });
-      document.querySelector(".cuepoint-phone-scroll")?.scrollTo({ top: 0, behavior: "instant" });
-      window.scrollTo({ top: 0, behavior: "instant" });
+      if (action.restoreScroll) applyScrollPosition(scrollMemoryRef.current[resolved] || zeroScrollPosition());
+      else applyScrollPosition(zeroScrollPosition());
     });
   }, []);
 
@@ -35335,11 +35474,14 @@ const AppInner = () => {
       const raw = e.state?.section || window.location.hash.replace("#", "") || "dashboard";
       if (raw === "ai") {
         setSectionRaw("dashboard");
+        setVisitedSections((prev) => rememberVisitedSection(prev, "dashboard"));
         window.history.replaceState({ section: "dashboard" }, "", "#dashboard");
         openCueAssistant();
         return;
       }
-      setSectionRaw(resolveSection(raw));
+      const resolved = resolveSection(raw);
+      setSectionRaw(resolved);
+      setVisitedSections((prev) => rememberVisitedSection(prev, resolved));
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -35353,6 +35495,7 @@ const AppInner = () => {
     address: "", city: "", state: "", zipCode: "",
     brandColor: BRAND_ACCENT, bgPhoto: "", logoPhoto: "",
   });
+  const profileContextValue = React.useMemo(() => ({ profile, setProfile }), [profile, setProfile]);
   useEffect(() => {
     if (!isDevAuthBypass()) return;
     setProfile(p => {
@@ -35377,7 +35520,9 @@ const AppInner = () => {
       setHashRoute(hash);
       const raw = hash.replace(/^#/, "");
       if (Object.prototype.hasOwnProperty.call(SECTION_COMPONENTS, raw)) {
-        setSectionRaw(resolveSection(raw));
+        const resolved = resolveSection(raw);
+        setSectionRaw(resolved);
+        setVisitedSections((prev) => rememberVisitedSection(prev, resolved));
       }
     };
     window.addEventListener("hashchange", handler);
@@ -35462,7 +35607,39 @@ const AppInner = () => {
   const equipmentTagId = equipmentTagMatch ? equipmentTagMatch[1] : null;
   const equipmentTagWork = !!(equipmentTagMatch && equipmentTagMatch[2] === "work");
   const packReceive = packReceiveFromHash(hashRoute);
-  const SectionComponent = SECTION_COMPONENTS[section] || Dashboard;
+  const renderKeptSection = (sectionId, active) => {
+    const Comp = SECTION_COMPONENTS[sectionId] || Dashboard;
+    return (
+      <div
+        key={sectionId}
+        hidden={!active}
+        aria-hidden={!active}
+        style={active ? { width: "100%" } : { display: "none" }}
+      >
+        <ErrorBoundary key={`${sectionId}-${sectionResetKeys[sectionId] || 0}`}>
+          <Comp
+            setSection={setSection}
+            onOpenCue={openCueAssistant}
+            onCueEventContext={active ? setCueContextEventId : undefined}
+            onOpenEventDetail={openEventDetail}
+            onOpenNewEvent={openNewEvent}
+            onOpenNewLead={openNewLead}
+            onOpenAddTaskForEvent={openAddTaskForEvent}
+            initialDetailEventId={active && sectionId === "events" ? pendingEventDetailId : null}
+            onDetailOpened={() => setPendingEventDetailId(null)}
+            initialOpenNewEvent={active && sectionId === "events" ? pendingOpenNewEvent : false}
+            onNewEventOpened={() => setPendingOpenNewEvent(false)}
+            initialOpenNewLead={active && sectionId === "leads" ? pendingOpenNewLead : false}
+            onNewLeadOpened={() => setPendingOpenNewLead(false)}
+            initialAddTaskEventId={active && sectionId === "dashboard" ? pendingAddTaskEventId : null}
+            onAddTaskOpened={() => setPendingAddTaskEventId(null)}
+          />
+        </ErrorBoundary>
+      </div>
+    );
+  };
+  const keptSectionIds = [...rememberVisitedSection(visitedSections, section)];
+  const keptSections = keptSectionIds.map((id) => renderKeptSection(id, id === section));
 
   const applyAuthUser = React.useCallback(async (authUser, doBootstrap = false) => {
     const meta = authUser.user_metadata || {};
@@ -35507,8 +35684,10 @@ const AppInner = () => {
         const next = applyCuePointContractOutline(current);
         if (next !== current) {
           localStorage.setItem("cuepoint_contractTemplates", JSON.stringify(next));
+          hydrateLatestStorageValue("contractTemplates", next);
         }
         localStorage.setItem("cuepoint_contractOutlineVersion", JSON.stringify(3));
+        hydrateLatestStorageValue("contractOutlineVersion", 3);
       } catch { /* ignore */ }
       try {
         const rawInv = localStorage.getItem("cuepoint_invoiceTemplates");
@@ -35516,8 +35695,10 @@ const AppInner = () => {
         const nextInv = applyCuePointInvoiceOutline(currentInv);
         if (nextInv !== currentInv) {
           localStorage.setItem("cuepoint_invoiceTemplates", JSON.stringify(nextInv));
+          hydrateLatestStorageValue("invoiceTemplates", nextInv);
         }
         localStorage.setItem("cuepoint_invoiceOutlineVersion", JSON.stringify(2));
+        hydrateLatestStorageValue("invoiceOutlineVersion", 2);
       } catch { /* ignore */ }
       // Only upload keys that never existed in Supabase — don't re-push bootstrapped data
       // (that race can overwrite fresher cloud writes from another device).
@@ -35529,7 +35710,7 @@ const AppInner = () => {
 
     setProfile(p => {
       // Read from localStorage — React state may be stale if bootstrap just ran
-      const base = (() => { try { return JSON.parse(localStorage.getItem("cuepoint_djProfile") || "{}"); } catch { return p; } })();
+      const base = readLatestStorageValue("djProfile", p) || p;
       return {
         ...base,
         djName: base.djName || meta.name || "",
@@ -35757,6 +35938,10 @@ const AppInner = () => {
   const handleLogout = async () => {
     try { await clearOperatorCookie(); } catch { /* still sign out */ }
     try {
+      flushLocalUserEdits();
+      await flushPendingStoragePersists();
+    } catch { /* still sign out */ }
+    try {
       localStorage.removeItem("cuepoint_dev_skip_auth");
       Object.keys(localStorage)
         .filter(k => k.startsWith("cuepoint_"))
@@ -35772,7 +35957,7 @@ const AppInner = () => {
 
   return (
     <ThemeContext.Provider value={{ C: LIGHT_THEME }}>
-      <ProfileContext.Provider value={{ profile, setProfile }}>
+      <ProfileContext.Provider value={profileContextValue}>
         <div style={{ fontFamily: BRAND_FONT, background: C.bg, color: C.text, minHeight: "100vh" }}>
           {equipmentTagId && equipmentTagWork && !(currentUser && isPartnerUser(currentUser)) ? (
             <EquipmentTagWorkPage
@@ -35915,9 +36100,7 @@ const AppInner = () => {
                       onOpenNewLead={openNewLead}
                       onSignOut={handleLogout}
                     >
-                      <ErrorBoundary key={`${section}-${sectionVisit}`}>
-                        <SectionComponent setSection={setSection} onOpenCue={openCueAssistant} onCueEventContext={setCueContextEventId} onOpenEventDetail={openEventDetail} onOpenNewEvent={openNewEvent} onOpenNewLead={openNewLead} onOpenAddTaskForEvent={openAddTaskForEvent} initialDetailEventId={section === "events" ? pendingEventDetailId : null} onDetailOpened={() => setPendingEventDetailId(null)} initialOpenNewEvent={section === "events" ? pendingOpenNewEvent : false} onNewEventOpened={() => setPendingOpenNewEvent(false)} initialOpenNewLead={section === "leads" ? pendingOpenNewLead : false} onNewLeadOpened={() => setPendingOpenNewLead(false)} initialAddTaskEventId={section === "dashboard" ? pendingAddTaskEventId : null} onAddTaskOpened={() => setPendingAddTaskEventId(null)} />
-                      </ErrorBoundary>
+                      {keptSections}
                     </PhoneApp>
                     </ErrorBoundary>
                     </div>
@@ -35936,7 +36119,7 @@ const AppInner = () => {
                       </div>
                     </div>
                     {showSearch && <GlobalSearch setSection={setSection} onClose={() => setShowSearch(false)} onOpenEventDetail={openEventDetail} />}
-                    <ErrorBoundary key={`${section}-${sectionVisit}`}><SectionComponent setSection={setSection} onOpenCue={openCueAssistant} onCueEventContext={setCueContextEventId} onOpenEventDetail={openEventDetail} onOpenNewEvent={openNewEvent} onOpenNewLead={openNewLead} onOpenAddTaskForEvent={openAddTaskForEvent} initialDetailEventId={section === "events" ? pendingEventDetailId : null} onDetailOpened={() => setPendingEventDetailId(null)} initialOpenNewEvent={section === "events" ? pendingOpenNewEvent : false} onNewEventOpened={() => setPendingOpenNewEvent(false)} initialOpenNewLead={section === "leads" ? pendingOpenNewLead : false} onNewLeadOpened={() => setPendingOpenNewLead(false)} initialAddTaskEventId={section === "dashboard" ? pendingAddTaskEventId : null} onAddTaskOpened={() => setPendingAddTaskEventId(null)} /></ErrorBoundary>
+                    {keptSections}
                   </main>
                   </>
                   )}

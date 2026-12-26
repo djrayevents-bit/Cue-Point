@@ -2159,10 +2159,6 @@ export function PhoneApp({
   }, [section]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (tab !== "events") setEventDrill(false);
-  }, [tab]);
-
-  useEffect(() => {
     const onIdle = () => setEventDrill(false);
     window.addEventListener("cuepoint:phone-events-idle", onIdle);
     return () => window.removeEventListener("cuepoint:phone-events-idle", onIdle);
@@ -2192,6 +2188,9 @@ export function PhoneApp({
     if (id === "cue") {
       onOpenCue?.();
       return;
+    }
+    if (id === tab && id === "events") {
+      setEventDrill(false);
     }
     setTab(id);
     const meta = TABS.find((t) => t.id === id);
@@ -2310,7 +2309,11 @@ export function PhoneApp({
             onOpenNewLead={onOpenNewLead}
           />
         )}
-        {tab === "events" && section !== "leads" && (
+        <div
+          hidden={!(tab === "events" && section !== "leads" && !eventDrill)}
+          aria-hidden={!(tab === "events" && section !== "leads" && !eventDrill)}
+          style={{ display: tab === "events" && section !== "leads" && !eventDrill ? undefined : "none" }}
+        >
           <PhoneEvents
             C={C}
             events={events}
@@ -2323,7 +2326,7 @@ export function PhoneApp({
             onOpenLead={(id) => openLeadFromPhone(id, "events")}
             onOpenNewEvent={openNewEventFromPhone}
           />
-        )}
+        </div>
         {showNotifyHub && (
           <PhoneNotifications
             C={C}
@@ -2409,10 +2412,12 @@ export function PhoneApp({
           />
           </PhoneHubBoundary>
         )}
-        {showSectionChrome && (
-          <div
+        <div
             className="cuepoint-phone-section"
+            hidden={!showSectionChrome}
+            aria-hidden={!showSectionChrome}
             style={{
+              display: showSectionChrome ? undefined : "none",
               ...(tab === "events" && eventDrill
                 ? { padding: 0, width: "100%" }
                 : { padding: "8px 0 100px", width: "100%" }),
@@ -2449,7 +2454,6 @@ export function PhoneApp({
               {children}
             </div>
           </div>
-        )}
       </div>
 
       {/* Bottom tabs — Home · Events · CUE · Alerts · More */}
