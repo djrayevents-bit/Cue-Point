@@ -81,6 +81,7 @@ jobs:
           node src/eventNav.test.js
           node src/phoneNotifications.test.js
           node src/phoneLayout.test.js
+          node src/realtimeChannel.test.js
       - name: Build
         run: npm run build
         env:
