@@ -325,7 +325,7 @@ export default function RunSheetEditor({
                   <div style={{ position: "absolute", top: 0, bottom: idx === moments.length - 1 ? "55%" : 0, width: 2, background: C.accent + "22" }} />
                   <div style={{ width: 10, height: 10, borderRadius: "50%", background: C.accent, marginTop: 22, zIndex: 1 }} />
                 </div>
-                <div style={{ background: "rgba(12,14,24,0.62)", border: `1px solid ${C.border}`, borderRadius: 14, padding: "12px 14px" }}>
+                <div style={{ background: "rgba(255,255,255,0.82)", border: `1px solid ${C.border}`, borderRadius: 14, padding: "12px 14px" }}>
                   <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
                     <input
                       ref={(el) => { titleRefs.current[item.id] = el; }}

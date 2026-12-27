@@ -1,12 +1,12 @@
-// CuePoint Brand & Style Guide — atmospheric glass refresh.
+// CuePoint Brand & Style Guide — atmospheric light glass refresh.
 // Palette, type, radius, and component tokens.
 
 export const BRAND_FONT = "-apple-system, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif";
 
 export const BRAND_GRADIENT = "linear-gradient(135deg, #7B5CFF 0%, #5B7CFF 50%, #49A0FF 100%)";
-export const BRAND_ACCENT = "#8B74FF";
-export const BRAND_ACCENT_SOFT = "rgba(139, 116, 255, 0.18)";
-export const BRAND_INK = "#F4F5F8";
+export const BRAND_ACCENT = "#6C4DF6";
+export const BRAND_ACCENT_SOFT = "#EFEBFF";
+export const BRAND_INK = "#0F172A";
 
 export const BRAND_RADIUS = {
   icon: 9,
@@ -15,27 +15,27 @@ export const BRAND_RADIUS = {
   pill: 999,
 };
 
-export const GLASS_FILL = "rgba(12, 14, 24, 0.78)";
-export const GLASS_FILL_STRONG = "rgba(10, 12, 22, 0.78)";
-export const GLASS_BORDER = "1px solid rgba(255, 255, 255, 0.12)";
+export const GLASS_FILL = "rgba(255, 255, 255, 0.82)";
+export const GLASS_FILL_STRONG = "rgba(255, 255, 255, 0.88)";
+export const GLASS_BORDER = "1px solid rgba(15, 23, 42, 0.08)";
 export const GLASS_BLUR = "blur(20px)";
-export const GLASS_INSET = "inset 0 1px 0 rgba(255, 168, 92, 0.28)";
+export const GLASS_INSET = "inset 0 1px 0 rgba(255, 255, 255, 0.92)";
 
 export const GLASS_SURFACE = {
   background: GLASS_FILL,
   backdropFilter: GLASS_BLUR,
   WebkitBackdropFilter: GLASS_BLUR,
   border: GLASS_BORDER,
-  boxShadow: `${GLASS_INSET}, 0 16px 40px rgba(0, 0, 0, 0.28)`,
+  boxShadow: `${GLASS_INSET}, 0 8px 28px rgba(15, 23, 42, 0.06)`,
 };
 
 export const STAGE_BACKGROUND =
-  "radial-gradient(ellipse 90% 55% at 50% 108%, rgba(255, 140, 70, 0.34), transparent 58%), radial-gradient(ellipse 55% 40% at 78% 12%, rgba(108, 77, 246, 0.28), transparent 52%), radial-gradient(ellipse 40% 30% at 12% 18%, rgba(73, 160, 255, 0.12), transparent 50%), linear-gradient(180deg, #070814 0%, #101226 46%, #1a1220 100%)";
+  "radial-gradient(ellipse 90% 55% at 50% -8%, rgba(255, 176, 112, 0.28), transparent 58%), radial-gradient(ellipse 55% 40% at 82% 8%, rgba(108, 77, 246, 0.16), transparent 52%), radial-gradient(ellipse 40% 30% at 12% 12%, rgba(91, 124, 255, 0.10), transparent 50%), linear-gradient(180deg, #FBF9F6 0%, #F7F7FA 48%, #F4F1EC 100%)";
 
 export const BRAND_SHADOW = {
   quiet: GLASS_INSET,
-  card: `${GLASS_INSET}, 0 16px 40px rgba(0, 0, 0, 0.28)`,
-  glow: "0 8px 20px rgba(139, 116, 255, 0.28)",
+  card: `${GLASS_INSET}, 0 8px 28px rgba(15, 23, 42, 0.06)`,
+  glow: "0 8px 20px rgba(108, 77, 246, 0.22)",
 };
 
 export const TYPE = {
@@ -52,33 +52,33 @@ export const TYPE = {
 };
 
 export const LIGHT_THEME = {
-  bg: "#07080F",
+  bg: "#F7F7FA",
   surface: GLASS_FILL,
-  surfaceAlt: "rgba(255, 255, 255, 0.06)",
-  surfaceHover: "rgba(255, 255, 255, 0.10)",
-  border: "rgba(255, 255, 255, 0.12)",
-  borderLight: "rgba(255, 255, 255, 0.08)",
+  surfaceAlt: "rgba(15, 23, 42, 0.04)",
+  surfaceHover: "rgba(15, 23, 42, 0.06)",
+  border: "rgba(15, 23, 42, 0.08)",
+  borderLight: "rgba(15, 23, 42, 0.06)",
   accent: BRAND_ACCENT,
   accentDim: BRAND_ACCENT_SOFT,
-  accentGlow: "rgba(139, 116, 255, 0.28)",
+  accentGlow: "rgba(108, 77, 246, 0.22)",
   accentSoft: BRAND_ACCENT_SOFT,
-  green: "#4ADE80",
-  purple: "#C4B5FD",
-  orange: "#FB923C",
-  yellow: "#FBBF24",
-  red: "#F87171",
-  pink: "#F9A8D4",
-  info: "#7DD3FC",
-  text: "#F4F5F8",
-  muted: "#C5C7D1",
-  mutedLight: "#A8AAB8",
+  green: "#15803D",
+  purple: "#6D28D9",
+  orange: "#C2410C",
+  yellow: "#A16207",
+  red: "#B91C1C",
+  pink: "#BE185D",
+  info: "#0369A1",
+  text: "#0F172A",
+  muted: "#475569",
+  mutedLight: "#475569",
   white: "#FFFFFF",
 };
 
 export const CATEGORY_TINTS = {
-  events: { bg: "rgba(249, 168, 212, 0.16)", text: "#F9A8D4" },
-  clients: { bg: "rgba(125, 211, 252, 0.16)", text: "#7DD3FC" },
-  money: { bg: "rgba(74, 222, 128, 0.16)", text: "#4ADE80" },
-  contracts: { bg: "rgba(139, 116, 255, 0.18)", text: "#C4B5FD" },
-  planning: { bg: "rgba(251, 146, 60, 0.16)", text: "#FB923C" },
+  events: { bg: "#FCE8F0", text: "#9D174D" },
+  clients: { bg: "#E8F4FC", text: "#1D4ED8" },
+  money: { bg: "#E8F8EF", text: "#166534" },
+  contracts: { bg: "#EFEBFF", text: "#5B21B6" },
+  planning: { bg: "#FFF4E8", text: "#C2410C" },
 };

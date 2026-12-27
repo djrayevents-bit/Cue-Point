@@ -265,7 +265,7 @@ const PurpleToggle = ({ on, onClick, disabled }) => (
   >
     <span style={{
       position: "absolute", top: 3, left: on ? 21 : 3, width: 22, height: 22, borderRadius: "50%",
-      background: "rgba(12,14,24,0.62)", boxShadow: "0 1px 4px rgba(0,0,0,0.18)", transition: "left 0.15s",
+      background: "rgba(255,255,255,0.82)", boxShadow: "0 1px 4px rgba(0,0,0,0.18)", transition: "left 0.15s",
     }} />
   </button>
 );
@@ -325,7 +325,7 @@ export function AutoModal({ auto, onClose, setAutos, profile, sendClientEmail, s
   };
 
   const field = {
-    width: "100%", background: "rgba(12,14,24,0.62)", border: `1.5px solid ${C.border}`, borderRadius: 12,
+    width: "100%", background: "rgba(255,255,255,0.82)", border: `1.5px solid ${C.border}`, borderRadius: 12,
     padding: "12px 14px", color: C.text, fontSize: 14, fontFamily: BRAND_FONT, outline: "none", boxSizing: "border-box",
   };
 
@@ -354,7 +354,7 @@ export function AutoModal({ auto, onClose, setAutos, profile, sendClientEmail, s
         position: "fixed",
         inset: 0,
         zIndex: 240,
-        background: "rgba(12,14,24,0.62)",
+        background: "rgba(255,255,255,0.82)",
         overflow: "auto",
         WebkitOverflowScrolling: "touch",
         fontFamily: BRAND_FONT,
@@ -388,7 +388,7 @@ export function AutoModal({ auto, onClose, setAutos, profile, sendClientEmail, s
       )}
 
       <div style={{
-        background: "rgba(12,14,24,0.62)",
+        background: "rgba(255,255,255,0.82)",
         borderRadius: isNew ? 0 : 16,
         border: isNew ? "none" : `1px solid ${C.border}`,
         boxShadow: isNew ? "none" : "0 1px 3px rgba(22,22,26,0.04)",
@@ -512,14 +512,14 @@ export function AutoModal({ auto, onClose, setAutos, profile, sendClientEmail, s
                 <div style={{ fontWeight: 800, fontSize: 13, color: C.text }}>{triggerInfo.daysLabel || "How many days?"}</div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <button type="button" onClick={() => setF("triggerDays", Math.max(1, (Number(form.triggerDays) || 14) - 1))}
-                    style={{ width: 32, height: 32, borderRadius: 8, border: `1px solid ${C.border}`, background: "rgba(12,14,24,0.62)", cursor: "pointer", fontWeight: 800 }}>−</button>
+                    style={{ width: 32, height: 32, borderRadius: 8, border: `1px solid ${C.border}`, background: "rgba(255,255,255,0.82)", cursor: "pointer", fontWeight: 800 }}>−</button>
                   <input
                     type="number" min={1} max={400} value={form.triggerDays ?? 14}
                     onChange={(e) => setF("triggerDays", Math.max(1, Number(e.target.value) || 1))}
                     style={{ width: 56, textAlign: "center", fontWeight: 900, fontSize: 16, border: `1.5px solid ${C.border}`, borderRadius: 8, padding: "6px 4px", fontFamily: BRAND_FONT }}
                   />
                   <button type="button" onClick={() => setF("triggerDays", Math.min(400, (Number(form.triggerDays) || 14) + 1))}
-                    style={{ width: 32, height: 32, borderRadius: 8, border: `1px solid ${C.border}`, background: "rgba(12,14,24,0.62)", cursor: "pointer", fontWeight: 800 }}>+</button>
+                    style={{ width: 32, height: 32, borderRadius: 8, border: `1px solid ${C.border}`, background: "rgba(255,255,255,0.82)", cursor: "pointer", fontWeight: 800 }}>+</button>
                 </div>
               </div>
             )}
@@ -591,7 +591,7 @@ export function AutoModal({ auto, onClose, setAutos, profile, sendClientEmail, s
             )}
           </div>
 
-          <div style={{ padding: "20px 20px 16px", background: "rgba(255,255,255,0.06)" }}>
+          <div style={{ padding: "20px 20px 16px", background: "rgba(255,255,255,0.72)" }}>
             <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.14em", textTransform: "uppercase", color: C.muted, marginBottom: 12 }}>Preview</div>
             <div style={{ fontSize: 14, color: C.text, lineHeight: 1.55, marginBottom: 16, fontWeight: 600 }}>
               {form.name.trim() || "Untitled automation"}. For{" "}
@@ -604,7 +604,7 @@ export function AutoModal({ auto, onClose, setAutos, profile, sendClientEmail, s
             </div>
 
             {form.action !== "create_task" && form.action !== "send_sms" && (
-              <div style={{ background: "rgba(12,14,24,0.62)", border: `1px solid ${C.border}`, borderRadius: 14, padding: 14, marginBottom: 14 }}>
+              <div style={{ background: "rgba(255,255,255,0.82)", border: `1px solid ${C.border}`, borderRadius: 14, padding: 14, marginBottom: 14 }}>
                 <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 10 }}>
                   <div style={{ width: 34, height: 34, borderRadius: "50%", background: BRAND_ACCENT, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 900, fontSize: 11 }}>CP</div>
                   <div>
@@ -629,11 +629,11 @@ export function AutoModal({ auto, onClose, setAutos, profile, sendClientEmail, s
           </div>
         </div>
 
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 24px", borderTop: `1px solid ${C.border}`, gap: 12, flexWrap: "wrap", background: "rgba(12,14,24,0.62)", flexShrink: 0, marginTop: "auto" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 24px", borderTop: `1px solid ${C.border}`, gap: 12, flexWrap: "wrap", background: "rgba(255,255,255,0.82)", flexShrink: 0, marginTop: "auto" }}>
           <div style={{ fontSize: 12, color: C.muted }}>Runs automatically once saved.</div>
           <div style={{ display: "flex", gap: 8 }}>
             {Btn ? <Btn variant="ghost" onClick={onClose}>Cancel</Btn> : (
-              <button type="button" onClick={onClose} style={{ padding: "10px 16px", borderRadius: 999, border: `1px solid ${C.border}`, background: "rgba(12,14,24,0.62)", fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT }}>Cancel</button>
+              <button type="button" onClick={onClose} style={{ padding: "10px 16px", borderRadius: 999, border: `1px solid ${C.border}`, background: "rgba(255,255,255,0.82)", fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT }}>Cancel</button>
             )}
             {Btn ? (
               <Btn onClick={save}>{isNew ? "Create automation" : "Save changes"}</Btn>
@@ -801,7 +801,7 @@ export function AutomationsPage({
 
   const StatCard = ({ label, value, icon, tint }) => (
     <div style={{
-      background: "rgba(12,14,24,0.62)", border: `1px solid ${C.border}`, borderRadius: 16, padding: "18px 20px",
+      background: "rgba(255,255,255,0.82)", border: `1px solid ${C.border}`, borderRadius: 16, padding: "18px 20px",
       boxShadow: "0 1px 3px rgba(22,22,26,0.04)", display: "flex", alignItems: "center", gap: 14,
     }}>
       <div style={{
@@ -925,7 +925,7 @@ export function AutomationsPage({
 
           {orderedGroups.length === 0 ? (
             <div style={{
-              background: "rgba(12,14,24,0.62)", border: `1px solid ${C.border}`, borderRadius: 16, padding: "28px 24px",
+              background: "rgba(255,255,255,0.82)", border: `1px solid ${C.border}`, borderRadius: 16, padding: "28px 24px",
               textAlign: "center", flex: 1, display: "flex", flexDirection: "column",
               alignItems: "center", justifyContent: "center", minHeight: 280,
             }}>
@@ -960,7 +960,7 @@ export function AutomationsPage({
                           <div
                             key={auto.id}
                             style={{
-                              background: "rgba(12,14,24,0.62)", border: `1px solid ${C.border}`, borderRadius: 16, padding: "16px 18px",
+                              background: "rgba(255,255,255,0.82)", border: `1px solid ${C.border}`, borderRadius: 16, padding: "16px 18px",
                               boxShadow: "0 1px 3px rgba(22,22,26,0.04)",
                               opacity: !auto.enabled ? 0.72 : 1,
                             }}
@@ -1016,7 +1016,7 @@ export function AutomationsPage({
 
         {/* Right rail */}
         <div style={{ flex: "0 1 300px", minWidth: 260, display: "flex", flexDirection: "column", gap: 14, alignSelf: "stretch" }}>
-          <div style={{ background: "rgba(12,14,24,0.62)", border: `1px solid ${C.border}`, borderRadius: 16, padding: 16, boxShadow: "0 1px 3px rgba(22,22,26,0.04)" }}>
+          <div style={{ background: "rgba(255,255,255,0.82)", border: `1px solid ${C.border}`, borderRadius: 16, padding: 16, boxShadow: "0 1px 3px rgba(22,22,26,0.04)" }}>
             <div style={{ fontWeight: 900, fontSize: 15, marginBottom: 2 }}>Ready to add</div>
             <div style={{ fontSize: 12, color: C.muted, marginBottom: 14 }}>Proven recipes from working DJs</div>
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -1051,7 +1051,7 @@ export function AutomationsPage({
           </div>
 
           <div style={{
-            background: "rgba(12,14,24,0.62)", border: `1px solid ${C.border}`, borderRadius: 16, padding: 16,
+            background: "rgba(255,255,255,0.82)", border: `1px solid ${C.border}`, borderRadius: 16, padding: 16,
             boxShadow: "0 1px 3px rgba(22,22,26,0.04)", flex: 1, minHeight: 160,
           }}>
             <div style={{ fontWeight: 900, fontSize: 15, marginBottom: 12 }}>Recent activity</div>

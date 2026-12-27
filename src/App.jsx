@@ -1518,8 +1518,8 @@ const Btn = ({ children, onClick, variant = "primary", size = "md", style = {}, 
       border: `1px solid ${C.accent}22`,
     },
     secondary: { background: hov ? "#2A2A30" : BRAND_INK, color: "#fff" },
-    ghost: { background: hov ? C.surfaceHover : C.surfaceAlt, color: C.text, border: `1px solid ${C.border}`, backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", boxShadow: "inset 0 1px 0 rgba(255, 168, 92, 0.28)" },
-    outline: { background: hov ? C.surfaceHover : C.surfaceAlt, color: C.text, border: `1px solid ${C.border}`, backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", boxShadow: "inset 0 1px 0 rgba(255, 168, 92, 0.28)" },
+    ghost: { background: hov ? C.surfaceHover : C.surfaceAlt, color: C.text, border: `1px solid ${C.border}`, backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.92)" },
+    outline: { background: hov ? C.surfaceHover : C.surfaceAlt, color: C.text, border: `1px solid ${C.border}`, backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.92)" },
     danger: { background: hov ? C.red + "12" : C.surfaceAlt, color: C.red, border: `1px solid ${C.red}40` },
     success: { background: hov ? C.green + "12" : C.surfaceAlt, color: C.green, border: `1px solid ${C.green}40` },
   };
@@ -2038,10 +2038,10 @@ const BillingLockScreen = ({ currentUser, onLogout }) => {
   return (
     <div className="cp-stage" style={{ minHeight: "100vh", background: STAGE_BACKGROUND, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: BRAND_FONT, padding: 24 }}>
       <div style={{ maxWidth: 480, width: "100%", textAlign: "center" }}>
-        <div style={{ marginBottom: 32 }}><CuePointLogo size={52} showText={true} textSize={20} variant="dark" /></div>
-        <div style={{ fontSize: 28, fontWeight: 800, color: "#F4F5F8", letterSpacing: "-0.02em", marginBottom: 10 }}>{title}</div>
-        <div style={{ fontSize: 16, color: "#C5C7D1", lineHeight: 1.7, marginBottom: 28 }}>{body}</div>
-        <div style={{ background: "rgba(12,14,24,0.62)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 16, padding: "20px 24px", marginBottom: 24, textAlign: "left" }}>
+        <div style={{ marginBottom: 32 }}><CuePointLogo size={52} showText={true} textSize={20} variant="light" /></div>
+        <div style={{ fontSize: 28, fontWeight: 800, color: "#0F172A", letterSpacing: "-0.02em", marginBottom: 10 }}>{title}</div>
+        <div style={{ fontSize: 16, color: "#475569", lineHeight: 1.7, marginBottom: 28 }}>{body}</div>
+        <div style={{ background: "rgba(255,255,255,0.82)", border: "1px solid rgba(15,23,42,0.08)", borderRadius: 16, padding: "20px 24px", marginBottom: 24, textAlign: "left" }}>
           <div style={{ fontSize: 12, fontWeight: 800, color: isPastDue ? "#DC2626" : "#EA580C", marginBottom: 8 }}>
             {isPastDue ? "Past due" : "Subscription locked"}
           </div>
@@ -2970,10 +2970,10 @@ const Sidebar = ({ active, setActive, setView, currentUser, onOpenCue }) => {
   };
 
   return (
-    <aside className="cp-glass" style={{ width: 232, background: "rgba(10,12,22,0.72)", borderRight: `1px solid ${C.border}`, display: "flex", flexDirection: "column", flexShrink: 0, height: "100vh", position: "sticky", top: 0, backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", boxShadow: "inset 0 1px 0 rgba(255, 168, 92, 0.28)" }}>
+    <aside className="cp-glass" style={{ width: 232, background: "rgba(255,255,255,0.88)", borderRight: `1px solid ${C.border}`, display: "flex", flexDirection: "column", flexShrink: 0, height: "100vh", position: "sticky", top: 0, backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.92)" }}>
       {/* Logo */}
       <div style={{ padding: "24px 16px 16px", borderBottom: `1px solid ${C.border}` }}>
-        <CuePointLogo size={32} showText textSize={16} variant="dark" />
+        <CuePointLogo size={32} showText textSize={16} variant="light" />
         <div style={{ marginTop: 12 }}>
           <BusinessSwitcher
             businesses={businesses}
@@ -3042,7 +3042,7 @@ const Sidebar = ({ active, setActive, setView, currentUser, onOpenCue }) => {
           }}>+</div>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 13, fontWeight: 800, color: "#fff", lineHeight: 1.2 }}>CUE</div>
-            <div style={{ fontSize: 11, color: "rgba(255,255,255,0.82)", marginTop: 2, lineHeight: 1.3 }}>Emails, events & planning</div>
+            <div style={{ fontSize: 11, color: "#475569", marginTop: 2, lineHeight: 1.3 }}>Emails, events & planning</div>
           </div>
         </button>
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
@@ -4591,7 +4591,7 @@ const Dashboard = ({ setSection, onOpenCue, onOpenEventDetail, onOpenNewEvent, o
                   <button
                     type="button"
                     onClick={() => openTodayPack(nextEvent)}
-                    style={{ background: "rgba(255,255,255,0.08)", color: "#fff", border: "1px solid rgba(255,255,255,0.18)", borderRadius: BRAND_RADIUS.pill, padding: "12px 20px", minHeight: 44, fontSize: 14, fontWeight: 800, cursor: "pointer", fontFamily: BRAND_FONT }}
+                    style={{ background: "rgba(255,255,255,0.82)", color: "#0F172A", border: "1px solid rgba(15,23,42,0.08)", borderRadius: BRAND_RADIUS.pill, padding: "12px 20px", minHeight: 44, fontSize: 14, fontWeight: 800, cursor: "pointer", fontFamily: BRAND_FONT }}
                   >
                     Pack gear
                   </button>
@@ -7196,7 +7196,7 @@ const ContractTemplateEditor = ({ template, onSave, onClose }) => {
 
         {/* Editor / Preview — CuePoint Planning document look */}
         <div style={{ flex: 1, overflow: "auto", padding: "28px 40px", background: C.bg }}> <div style={{ maxWidth: 780, margin: "0 auto" }}>
-            <div style={{ background: "rgba(12,14,24,0.62)", backdropFilter: "blur(20px)", border: "1px solid " + C.border, borderRadius: 14, overflow: "hidden", boxShadow: "0 8px 28px rgba(22,22,26,0.06)" }}>
+            <div style={{ background: "rgba(255,255,255,0.82)", backdropFilter: "blur(20px)", border: "1px solid " + C.border, borderRadius: 14, overflow: "hidden", boxShadow: "0 8px 28px rgba(22,22,26,0.06)" }}>
               <CuePointContractDocHeader profile={profile} headerConfig={headerConfig} icon={icon} compact />
               {headerConfig.showMetaBar && (
                 <div style={{ background: brandColor + "08", borderBottom: "1px solid " + brandColor + "25", padding: "8px 28px", display: "flex", gap: 24, fontSize: 11, color: C.muted, fontFamily: BRAND_FONT }}>
@@ -7457,8 +7457,8 @@ const InvoicePDFView = ({ invoice, profile: incomingProfile, onClose }) => {
                   return (
                     <tr key={i} style={{ borderBottom: hair }}>
                       <td style={{ padding: "14px 0", fontWeight: i === 0 ? 700 : 500 }}>{li.description}</td>
-                      <td style={{ padding: "14px 8px", textAlign: "right", color: "#C5C7D1" }}>{li.qty || 1}</td>
-                      <td style={{ padding: "14px 8px", textAlign: "right", color: "#C5C7D1" }}>{money(li.rate)}</td>
+                      <td style={{ padding: "14px 8px", textAlign: "right", color: "#475569" }}>{li.qty || 1}</td>
+                      <td style={{ padding: "14px 8px", textAlign: "right", color: "#475569" }}>{money(li.rate)}</td>
                       <td style={{ padding: "14px 0", textAlign: "right", fontWeight: 600 }}>{money(amt)}</td>
                     </tr>
                   );
@@ -7503,7 +7503,7 @@ const InvoicePDFView = ({ invoice, profile: incomingProfile, onClose }) => {
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 36, marginBottom: 28 }}>
             <div>
               <div style={{ fontSize: 13, fontWeight: 800, letterSpacing: "0.08em", marginBottom: 10 }}>PAYMENT METHODS</div>
-              <div style={{ fontSize: 14, color: "#C5C7D1", lineHeight: 1.85 }}>
+              <div style={{ fontSize: 14, color: "#475569", lineHeight: 1.85 }}>
                 {(payList || []).map((m) => (
                   <div key={typeof m === "string" ? m : m.label || m.id}>{formatPayMethod(m)}</div>
                 ))}
@@ -7511,7 +7511,7 @@ const InvoicePDFView = ({ invoice, profile: incomingProfile, onClose }) => {
             </div>
             <div>
               <div style={{ fontSize: 13, fontWeight: 800, letterSpacing: "0.08em", marginBottom: 10 }}>NOTES</div>
-              <div style={{ fontSize: 14, color: "#C5C7D1", lineHeight: 1.7, whiteSpace: "pre-wrap" }}>{notesText}</div>
+              <div style={{ fontSize: 14, color: "#475569", lineHeight: 1.7, whiteSpace: "pre-wrap" }}>{notesText}</div>
             </div>
           </div>
 
@@ -8822,7 +8822,7 @@ const MusicTab = ({ ev, onOpenRunSheet }) => {
             const isAdding = String(addingFor) === String(item.id);
             const isEditing = String(editingId) === String(item.id);
             return (
-              <div key={item.id} style={{ background: "rgba(12,14,24,0.62)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", border: `1px solid ${C.border}`, boxShadow: "inset 0 1px 0 rgba(255, 168, 92, 0.28)", borderRadius: 14, padding: "14px 16px" }}>
+              <div key={item.id} style={{ background: "rgba(255,255,255,0.82)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", border: `1px solid ${C.border}`, boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.92)", borderRadius: 14, padding: "14px 16px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ fontFamily: "monospace", fontSize: 12, fontWeight: 800, color: C.accent, marginBottom: 4 }}>
@@ -8957,7 +8957,7 @@ const MusicTab = ({ ev, onOpenRunSheet }) => {
             const isAdding = String(addingFor) === addKey;
             const isEditing = editingId === addKey;
             return (
-              <div key={sec.id} style={{ background: "rgba(12,14,24,0.62)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", border: `1px solid ${C.border}`, boxShadow: "inset 0 1px 0 rgba(255, 168, 92, 0.28)", borderRadius: 14, padding: "14px 16px" }}>
+              <div key={sec.id} style={{ background: "rgba(255,255,255,0.82)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", border: `1px solid ${C.border}`, boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.92)", borderRadius: 14, padding: "14px 16px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, letterSpacing: "0.06em", textTransform: "uppercase", marginBottom: 4 }}>
@@ -9553,7 +9553,7 @@ class ErrorBoundary extends React.Component {
   render() {
     if (this.state.hasError) {
       return (
-        <div style={{ padding: 40, textAlign: "center", maxWidth: 480, margin: "60px auto", color: "#F4F5F8" }}> <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8, color: "#F4F5F8" }}>Something went wrong</div> <div style={{ fontSize: 13, color: "#6B7280", marginBottom: 20, lineHeight: 1.6 }}>
+        <div style={{ padding: 40, textAlign: "center", maxWidth: 480, margin: "60px auto", color: "#0F172A" }}> <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8, color: "#0F172A" }}>Something went wrong</div> <div style={{ fontSize: 13, color: "#6B7280", marginBottom: 20, lineHeight: 1.6 }}>
             This section crashed. Your data is safe — try again or open another section.
           </div> <div style={{ background: "#F3F4F6", borderRadius: 8, padding: "10px 16px", fontSize: 11, fontFamily: "monospace", color: "#B91C1C", textAlign: "left", marginBottom: 20, wordBreak: "break-word", whiteSpace: "pre-wrap" }}>
             {this.state.error?.message || "Unknown error"}
@@ -12256,7 +12256,7 @@ const ProposalPDFView = ({ proposal, lead, profile, onClose }) => {
             </div>
           </div>
           {/* Event banner */}
-          <div style={{ marginTop: 20, background: "rgba(255,255,255,0.12)", borderRadius: 10, padding: "12px 18px", display: "flex", gap: 28, flexWrap: "wrap" }}>
+          <div style={{ marginTop: 20, background: "rgba(15,23,42,0.08)", borderRadius: 10, padding: "12px 18px", display: "flex", gap: 28, flexWrap: "wrap" }}>
             <div><div style={{ fontSize: 10, color: "rgba(255,255,255,0.6)", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 3 }}>Client</div><div style={{ color: "#fff", fontWeight: 700, fontSize: 14 }}>{lead?.name}</div></div>
             <div><div style={{ fontSize: 10, color: "rgba(255,255,255,0.6)", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 3 }}>Event Type</div><div style={{ color: "#fff", fontWeight: 700, fontSize: 14 }}>{lead?.event || "—"}</div></div>
             {lead?.date && <div><div style={{ fontSize: 10, color: "rgba(255,255,255,0.6)", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 3 }}>Event Date</div><div style={{ color: "#fff", fontWeight: 700, fontSize: 14 }}>{lead.date}</div></div>}
@@ -12963,7 +12963,7 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
                   onClick={() => setSelectedLead(lead.id || lead.name)}
                   style={{
                     display: "flex", flexDirection: "column", gap: 8, textAlign: "left",
-                    background: "rgba(12,14,24,0.62)", border: `1.5px solid ${overdue ? C.orange + "60" : C.border}`,
+                    background: "rgba(255,255,255,0.82)", border: `1.5px solid ${overdue ? C.orange + "60" : C.border}`,
                     borderRadius: 16, padding: "14px 16px", minHeight: 44, cursor: "pointer",
                     fontFamily: "inherit", boxShadow: "0 1px 4px rgba(0,0,0,0.05)",
                   }}
@@ -13015,7 +13015,7 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
                     return (
                       <div key={lead.id || lead.name}
                         onClick={() => setSelectedLead(lead.id || lead.name)}
-                        style={{ background: "rgba(12,14,24,0.62)", border: `1.5px solid ${overdue ? C.orange + "60" : C.border}`, borderRadius: 10, padding: "12px 14px", marginBottom: 8, cursor: "pointer", transition: "all 0.15s", boxShadow: "0 1px 4px rgba(0,0,0,0.05)" }}
+                        style={{ background: "rgba(255,255,255,0.82)", border: `1.5px solid ${overdue ? C.orange + "60" : C.border}`, borderRadius: 10, padding: "12px 14px", marginBottom: 8, cursor: "pointer", transition: "all 0.15s", boxShadow: "0 1px 4px rgba(0,0,0,0.05)" }}
                         onMouseEnter={e => { e.currentTarget.style.boxShadow = "0 4px 12px rgba(0,0,0,0.10)"; e.currentTarget.style.transform = "translateY(-1px)"; }}
                         onMouseLeave={e => { e.currentTarget.style.boxShadow = "0 1px 4px rgba(0,0,0,0.05)"; e.currentTarget.style.transform = "none"; }}>
 
@@ -14913,7 +14913,7 @@ const NEW_EVENT_STAGE_HEADERS = EVENT_WIZARD_HEADERS;
       <div style={{ background: C.surface, borderRadius: isPhone ? 0 : 20, width: "100%", maxWidth: isPhone ? "100%" : 980, height: isPhone ? "100%" : "min(90vh, 820px)", maxHeight: isPhone ? "100%" : "min(90vh, 820px)", border: isPhone ? "none" : `1px solid ${C.border}`, display: "flex", flexDirection: isPhone ? "column" : "row", overflow: "hidden", boxShadow: "0 24px 80px rgba(22, 22, 26, 0.18)" }}>
 
         {/* Step rail / phone step chips */}
-        <aside style={{ width: isPhone ? "100%" : 248, flexShrink: 0, borderRight: isPhone ? "none" : `1px solid ${C.border}`, borderBottom: isPhone ? `1px solid ${C.border}` : "none", background: "rgba(10,12,22,0.72)", display: "flex", flexDirection: "column", padding: isPhone ? "14px 14px 10px" : "22px 18px 18px" }}>
+        <aside style={{ width: isPhone ? "100%" : 248, flexShrink: 0, borderRight: isPhone ? "none" : `1px solid ${C.border}`, borderBottom: isPhone ? `1px solid ${C.border}` : "none", background: "rgba(255,255,255,0.88)", display: "flex", flexDirection: "column", padding: isPhone ? "14px 14px 10px" : "22px 18px 18px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: isPhone ? 10 : 18 }}>
             <CuePointLogo size={28} />
             <div style={{ fontWeight: 800, fontSize: 16, color: C.text, letterSpacing: "-0.02em" }}>{isEdit ? "Edit Event" : "New Event"}</div>
@@ -16377,7 +16377,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
   const accentColor = typeColor[ev.type] || C.accent;
   const heroTint = {
     Wedding: { from: "#FCE8F0", mid: "#FDF2F7", border: "#F0B8D0" },
-    Corporate: { from: C.accentSoft, mid: "#F3EEFF", border: "#C4B5FD" },
+    Corporate: { from: C.accentSoft, mid: "#F3EEFF", border: "#6D28D9" },
     "Club / Bar": { from: "#F3E8FF", mid: "#FAF5FF", border: "#D8B4FE" },
     Birthday: { from: "#FFF4E8", mid: "#FFF8F0", border: "#FDBA74" },
   }[ev.type] || { from: accentColor + "22", mid: accentColor + "10", border: accentColor + "40" };
@@ -17504,7 +17504,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                           <div style={{ position: "absolute", top: 0, bottom: idx === sortedTimelineItems.length - 1 ? "50%" : 0, width: 2, background: (item.dotColor || C.accent) + "22" }} />
                           <div style={{ width: 12, height: 12, borderRadius: "50%", background: item.dotColor || C.accent, marginTop: 14, zIndex: 1, boxShadow: `0 0 0 4px ${(item.dotColor || C.accent)}18` }} />
                         </div>
-                        <div style={{ background: "rgba(12,14,24,0.62)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", border: `1px solid ${C.border}`, boxShadow: "inset 0 1px 0 rgba(255, 168, 92, 0.28)", borderRadius: 14, padding: "10px 14px" }}>
+                        <div style={{ background: "rgba(255,255,255,0.82)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", border: `1px solid ${C.border}`, boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.92)", borderRadius: 14, padding: "10px 14px" }}>
                           {isEditing ? (
                             <div>
                               <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginBottom: 8 }}>
@@ -17532,7 +17532,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                               <div style={{ marginBottom: 10 }}>
                                 <label style={lStyle}>Timeline dot color</label>
                                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                                  {["#C4B5FD", "#A78BFA", "#8B5CF6", "#7C3AED", "#6D28D9", "#DB2777", "#EA580C", "#16A34A", "#2563EB"].map((c) => {
+                                  {["#6D28D9", "#A78BFA", "#8B5CF6", "#7C3AED", "#6D28D9", "#DB2777", "#EA580C", "#16A34A", "#2563EB"].map((c) => {
                                     const on = (editMomentBuf.dotColor || item.dotColor || C.accent) === c;
                                     return (
                                       <button
@@ -17819,7 +17819,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                                             saveTimeline(next);
                                           }}
                                           style={{
-                                            flexShrink: 0, background: "rgba(12,14,24,0.62)", border: "1px solid #FDE68A", borderRadius: 8,
+                                            flexShrink: 0, background: "rgba(255,255,255,0.82)", border: "1px solid #FDE68A", borderRadius: 8,
                                             color: "#B45309", fontWeight: 800, fontSize: 11, padding: "5px 10px",
                                             cursor: "pointer", fontFamily: BRAND_FONT,
                                           }}
@@ -17846,7 +17846,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                   <div style={{ fontWeight: 800, fontSize: 13, marginBottom: 4, letterSpacing: "-0.02em" }}>Plan this with CUE</div>
                   <div style={{ fontSize: 11, opacity: 0.9, lineHeight: 1.4, marginBottom: 10 }}>Generate a run-of-show or import a planner.</div>
                   <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                    <button type="button" onClick={() => onOpenCue?.(ev.id, { intent: "timeline" })} style={{ background: "rgba(12,14,24,0.62)", color: C.accent, border: "none", borderRadius: 8, padding: "7px 10px", fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: "inherit", width: "100%" }}>Generate timeline →</button>
+                    <button type="button" onClick={() => onOpenCue?.(ev.id, { intent: "timeline" })} style={{ background: "rgba(255,255,255,0.82)", color: C.accent, border: "none", borderRadius: 8, padding: "7px 10px", fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: "inherit", width: "100%" }}>Generate timeline →</button>
                     <button type="button" onClick={() => { setTimelineImportTab("pdf"); setShowTimelineImport(true); }} style={{ background: "rgba(255,255,255,0.16)", color: "#fff", border: "1px solid rgba(255,255,255,0.4)", borderRadius: 8, padding: "7px 10px", fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: "inherit", width: "100%" }}>Import PDF / paste →</button>
                   </div>
                 </div>
@@ -22669,7 +22669,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
     <div style={{ position: "fixed", inset: 0, background: "rgba(15, 16, 24, 0.55)", backdropFilter: "blur(4px)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: isPhone ? 0 : "24px 20px" }}>
       <div style={{ background: C.surface, borderRadius: isPhone ? 0 : 20, width: "100%", maxWidth: isPhone ? "100%" : 980, height: isPhone ? "100%" : "min(90vh, 820px)", maxHeight: isPhone ? "100%" : "min(90vh, 820px)", border: isPhone ? "none" : `1px solid ${C.border}`, display: "flex", flexDirection: isPhone ? "column" : "row", overflow: "hidden", boxShadow: "0 24px 80px rgba(22, 22, 26, 0.18)" }}>
 
-        <aside style={{ width: isPhone ? "100%" : 248, flexShrink: 0, borderRight: isPhone ? "none" : `1px solid ${C.border}`, borderBottom: isPhone ? `1px solid ${C.border}` : "none", background: "rgba(10,12,22,0.72)", display: "flex", flexDirection: "column", padding: isPhone ? "14px 14px 10px" : "22px 18px 18px" }}>
+        <aside style={{ width: isPhone ? "100%" : 248, flexShrink: 0, borderRight: isPhone ? "none" : `1px solid ${C.border}`, borderBottom: isPhone ? `1px solid ${C.border}` : "none", background: "rgba(255,255,255,0.88)", display: "flex", flexDirection: "column", padding: isPhone ? "14px 14px 10px" : "22px 18px 18px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: isPhone ? 10 : 18 }}>
             <CuePointLogo size={28} />
             <div style={{ fontWeight: 800, fontSize: 16, color: C.text, letterSpacing: "-0.02em" }}>{editing ? "Edit Rental" : "New Rental"}</div>
@@ -24582,7 +24582,7 @@ const EquipmentRentals = ({ embedded = false, setSection }) => {
                 aria-label={`Open rental ${rentalCardTitle(rental)}`}
                 style={{
                   display: "flex", flexDirection: "column", gap: 8, textAlign: "left",
-                  background: "rgba(12,14,24,0.62)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", border: `1px solid ${C.border}`, boxShadow: "inset 0 1px 0 rgba(255, 168, 92, 0.28)", borderRadius: 16,
+                  background: "rgba(255,255,255,0.82)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", border: `1px solid ${C.border}`, boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.92)", borderRadius: 16,
                   padding: "14px 16px", minHeight: 44, cursor: "pointer", fontFamily: "inherit",
                   boxShadow: "0 1px 4px rgba(0,0,0,0.05)",
                 }}
@@ -26273,14 +26273,14 @@ const PostEventDebrief = () => {
           { icon: "", title: "Performance Trends", desc: "See your ratings trend over time. Spot patterns in what types of events you perform best at." },
           { icon: "", title: "Follow-Up Reminders", desc: "Automatic prompts to send a thank-you, request a review, or check in for rebooking." },
         ].map(f => (
-          <div key={f.title} style={{ background: "rgba(12,14,24,0.62)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 14, padding: "18px 20px" }}>
+          <div key={f.title} style={{ background: "rgba(255,255,255,0.82)", border: "1px solid rgba(15,23,42,0.08)", borderRadius: 14, padding: "18px 20px" }}>
             <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 5 }}>{f.title}</div>
             <div style={{ fontSize: 12, color: "#71717A", lineHeight: 1.6 }}>{f.desc}</div>
           </div>
         ))}
       </div>
 
-      <div style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 14, padding: "20px 24px", textAlign: "center" }}>
+      <div style={{ background: "rgba(255,255,255,0.72)", border: "1px solid rgba(15,23,42,0.08)", borderRadius: 14, padding: "20px 24px", textAlign: "center" }}>
         <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6 }}>Dropping in V2</div>
         <div style={{ fontSize: 13, color: "#71717A", lineHeight: 1.6 }}>
           Post-Event Debrief will connect directly to Day-Of Mode energy logs, your event history, and AI coaching. Every gig becomes a learning opportunity.
@@ -26305,7 +26305,7 @@ const OnboardingWizard = ({ onComplete }) => {
   });
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
 
-  const iStyle = { width: "100%", background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 10, padding: "12px 16px", color: "#F4F5F8", fontSize: 14, fontFamily: BRAND_FONT, outline: "none", boxSizing: "border-box", marginBottom: 14 };
+  const iStyle = { width: "100%", background: "rgba(255,255,255,0.72)", border: "1px solid rgba(15,23,42,0.08)", borderRadius: 10, padding: "12px 16px", color: "#0F172A", fontSize: 14, fontFamily: BRAND_FONT, outline: "none", boxSizing: "border-box", marginBottom: 14 };
   const lStyle = { fontSize: 11, color: "#71717A", fontWeight: 700, marginBottom: 7, display: "block", textTransform: "uppercase", letterSpacing: "0.07em" };
 
   const handleFinish = async () => {
@@ -26350,9 +26350,9 @@ const OnboardingWizard = ({ onComplete }) => {
           ))}
         </div>
 
-        <div style={{ background: "rgba(12,14,24,0.62)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 20, padding: 36, boxShadow: "0 4px 24px rgba(0,0,0,0.06)" }}>
+        <div style={{ background: "rgba(255,255,255,0.82)", border: "1px solid rgba(15,23,42,0.08)", borderRadius: 20, padding: 36, boxShadow: "0 4px 24px rgba(0,0,0,0.06)" }}>
           <div style={{ marginBottom: 24 }}>
-            <div style={{ fontSize: 22, fontWeight: 800, color: "#F4F5F8", marginBottom: 6 }}>{stepTitles[step-1].title}</div>
+            <div style={{ fontSize: 22, fontWeight: 800, color: "#0F172A", marginBottom: 6 }}>{stepTitles[step-1].title}</div>
             <div style={{ fontSize: 14, color: "#71717A" }}>{stepTitles[step-1].sub}</div>
           </div>
 
@@ -26373,7 +26373,7 @@ const OnboardingWizard = ({ onComplete }) => {
               <input value={form.firstEventName} onChange={e => set("firstEventName", e.target.value)} placeholder="e.g. Johnson Wedding" style={iStyle} onFocus={e => e.target.style.borderColor="#6C4DF6"} onBlur={e => e.target.style.borderColor="#E4E4E8"} />
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                 <div><label style={lStyle}>Date</label><input type="date" value={form.firstEventDate} onChange={e => set("firstEventDate", e.target.value)} style={iStyle} onFocus={e => e.target.style.borderColor="#6C4DF6"} onBlur={e => e.target.style.borderColor="#E4E4E8"} /></div>
-                <div><label style={lStyle}>Type</label><select value={form.firstEventType} onChange={e => set("firstEventType", e.target.value)} style={{ ...iStyle, background: "rgba(255,255,255,0.06)" }}>{["Wedding","Corporate","Birthday","Club / Bar","School Event","Private Party","Other"].map(t => <option key={t}>{t}</option>)}</select></div>
+                <div><label style={lStyle}>Type</label><select value={form.firstEventType} onChange={e => set("firstEventType", e.target.value)} style={{ ...iStyle, background: "rgba(255,255,255,0.72)" }}>{["Wedding","Corporate","Birthday","Club / Bar","School Event","Private Party","Other"].map(t => <option key={t}>{t}</option>)}</select></div>
               </div>
               <label style={lStyle}>Client Name</label>
               <input value={form.firstEventClient} onChange={e => set("firstEventClient", e.target.value)} placeholder="e.g. Sarah Johnson" style={iStyle} onFocus={e => e.target.style.borderColor="#6C4DF6"} onBlur={e => e.target.style.borderColor="#E4E4E8"} />
@@ -26390,9 +26390,9 @@ const OnboardingWizard = ({ onComplete }) => {
                 <div style={{ fontSize: 13, color: "#16A34A", opacity: 0.8 }}>Your dashboard is set up.</div>
               </div>
               {[["Events","Track every gig from inquiry to wrap-up"],["Contracts","Send e-sign contracts in seconds"],["Financials","Track payments, deposits, and outstanding balances"],["DJ Planning","Build playlists and timelines for each event"],["CUE","Draft emails, contracts, and MC scripts with AI"]].map(([label, desc]) => (
-                <div key={label} style={{ display: "flex", gap: 14, alignItems: "center", padding: "11px 14px", borderRadius: 12, background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.12)", marginBottom: 10 }}>
+                <div key={label} style={{ display: "flex", gap: 14, alignItems: "center", padding: "11px 14px", borderRadius: 12, background: "rgba(255,255,255,0.72)", border: "1px solid rgba(15,23,42,0.08)", marginBottom: 10 }}>
                   <span style={{ width: 28, height: 28, borderRadius: 8, background: "#EEF2FF", color: "#6C4DF6", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 800, flexShrink: 0 }}>{label.charAt(0)}</span>
-                  <div style={{ flex: 1 }}><div style={{ fontWeight: 700, color: "#F4F5F8", fontSize: 14 }}>{label}</div><div style={{ fontSize: 12, color: "#71717A" }}>{desc}</div></div>
+                  <div style={{ flex: 1 }}><div style={{ fontWeight: 700, color: "#0F172A", fontSize: 14 }}>{label}</div><div style={{ fontSize: 12, color: "#71717A" }}>{desc}</div></div>
                 </div>
               ))}
             </div>
@@ -26401,7 +26401,7 @@ const OnboardingWizard = ({ onComplete }) => {
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 20 }}>
           {step > 1 ? (
-            <button onClick={() => setStep(s => s - 1)} style={{ background: "rgba(12,14,24,0.62)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 10, padding: "11px 24px", color: "#71717A", fontSize: 14, cursor: "pointer", fontFamily: "inherit", fontWeight: 600 }}>← Back</button>
+            <button onClick={() => setStep(s => s - 1)} style={{ background: "rgba(255,255,255,0.82)", border: "1px solid rgba(15,23,42,0.08)", borderRadius: 10, padding: "11px 24px", color: "#71717A", fontSize: 14, cursor: "pointer", fontFamily: "inherit", fontWeight: 600 }}>← Back</button>
           ) : <div />}
           {step < TOTAL ? (
             <button onClick={() => setStep(s => s + 1)} disabled={step === 1 && !form.djName} style={{ background: step === 1 && !form.djName ? "#E4E4E8" : "#6C4DF6", border: "none", borderRadius: 10, padding: "12px 32px", color: step === 1 && !form.djName ? "#A1A1AA" : "#fff", fontSize: 15, fontWeight: 700, cursor: step === 1 && !form.djName ? "default" : "pointer", fontFamily: "inherit", boxShadow: step === 1 && !form.djName ? "none" : "0 4px 16px rgba(108, 77, 246,0.3)" }}>Continue →</button>
@@ -29143,14 +29143,14 @@ const StandaloneContractSigning = () => (
   <div style={{ minHeight: "100vh", background: STAGE_BACKGROUND, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: BRAND_FONT, padding: 24 }}>
     <div style={{ textAlign: "center", color: "#71717A", maxWidth: 420 }}>
       <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "#A1A1AA", marginBottom: 10 }}>Legacy link</div>
-      <div style={{ fontSize: 20, fontWeight: 700, color: "#F4F5F8", marginBottom: 10 }}>
+      <div style={{ fontSize: 20, fontWeight: 700, color: "#0F172A", marginBottom: 10 }}>
         This signing link is outdated
       </div>
       <div style={{ fontSize: 14, lineHeight: 1.7, marginBottom: 16 }}>
         Direct contract links (<code style={{ color: "#52525B" }}>#/sign/…</code>) are no longer supported.
-        Ask your DJ to resend your <strong style={{ color: "#F4F5F8" }}>event portal invite</strong> — you can review and sign there on any device.
+        Ask your DJ to resend your <strong style={{ color: "#0F172A" }}>event portal invite</strong> — you can review and sign there on any device.
       </div>
-      <div style={{ background: "rgba(12,14,24,0.62)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 10, padding: "12px 16px", fontSize: 12, color: "#71717A", textAlign: "left" }}>
+      <div style={{ background: "rgba(255,255,255,0.82)", border: "1px solid rgba(15,23,42,0.08)", borderRadius: 10, padding: "12px 16px", fontSize: 12, color: "#71717A", textAlign: "left" }}>
         Portal e-sign is the only client signing path. Local browser signing has been retired.
       </div>
       <div style={{ marginTop: 20, fontSize: 11, color: "#A1A1AA" }}>Powered by CuePoint Planning</div>
@@ -29196,22 +29196,22 @@ const PortalSpotifySearch = ({ placeholder, onAdd, brandColor, iStyle, eventId, 
 
   return (
     <div>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 10, padding: "10px 14px" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, background: "rgba(255,255,255,0.72)", border: "1px solid rgba(15,23,42,0.08)", borderRadius: 10, padding: "10px 14px" }}>
         <input value={query} onChange={e => handleChange(e.target.value)}
           placeholder={placeholder}
-          style={{ flex: 1, background: "none", border: "none", outline: "none", fontSize: 13, color: "#F4F5F8", fontFamily: BRAND_FONT }} />
+          style={{ flex: 1, background: "none", border: "none", outline: "none", fontSize: 13, color: "#0F172A", fontFamily: BRAND_FONT }} />
         {loading && <span style={{ fontSize: 11, color: "#71717A" }}>...</span>}
       </div>
       {results.length > 0 && (
-        <div style={{ border: "1px solid rgba(255,255,255,0.12)", borderRadius: 10, marginTop: 4, overflow: "hidden", maxHeight: 220, overflowY: "auto" }}>
+        <div style={{ border: "1px solid rgba(15,23,42,0.08)", borderRadius: 10, marginTop: 4, overflow: "hidden", maxHeight: 220, overflowY: "auto" }}>
           {results.slice(0, 6).map(t => (
             <div key={t.id} onClick={() => { onAdd({ title: t.title, artist: t.artist, albumArt: t.albumArt, link: t.spotifyUrl || "" }); setQuery(""); setResults([]); }}
-              style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderBottom: "1px solid #F0F0F5", cursor: "pointer", background: "rgba(12,14,24,0.62)" }}
+              style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderBottom: "1px solid #F0F0F5", cursor: "pointer", background: "rgba(255,255,255,0.82)" }}
               onMouseEnter={e => e.currentTarget.style.background = "#F9F9FB"}
               onMouseLeave={e => e.currentTarget.style.background = "#fff"}>
               {t.albumArt && <img src={t.albumArt} alt="" style={{ width: 36, height: 36, borderRadius: 4, objectFit: "cover", flexShrink: 0 }} />}
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 700, fontSize: 13, color: "#F4F5F8", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t.title}</div>
+                <div style={{ fontWeight: 700, fontSize: 13, color: "#0F172A", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t.title}</div>
                 <div style={{ fontSize: 11, color: "#71717A", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t.artist}</div>
               </div>
               <span style={{ fontSize: 11, color: brandColor, fontWeight: 700, flexShrink: 0 }}>+ Add</span>
@@ -29223,7 +29223,7 @@ const PortalSpotifySearch = ({ placeholder, onAdd, brandColor, iStyle, eventId, 
   );
 };
 
-const portalContractCardStyle = { background: "rgba(12,14,24,0.62)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 14, padding: 20, boxShadow: "0 2px 8px #0001" };
+const portalContractCardStyle = { background: "rgba(255,255,255,0.82)", border: "1px solid rgba(15,23,42,0.08)", borderRadius: 14, padding: 20, boxShadow: "0 2px 8px #0001" };
 
 const PortalContractSection = ({ evContracts, iStyle, brandColor, onSignContract, setSection }) => {
   const [sigName, setSigName] = React.useState("");
@@ -29279,7 +29279,7 @@ const PortalContractSection = ({ evContracts, iStyle, brandColor, onSignContract
         <div style={portalContractCardStyle}>
           <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 16 }}>Sign This Contract</div>
           <div style={{ marginBottom: 12 }}>
-            <label htmlFor="portal-sign-name" style={{ fontSize: 11, color: "#C5C7D1", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", display: "block", marginBottom: 6 }}>Full Legal Name</label>
+            <label htmlFor="portal-sign-name" style={{ fontSize: 11, color: "#475569", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", display: "block", marginBottom: 6 }}>Full Legal Name</label>
             <input
               id="portal-sign-name"
               type="text"
@@ -29291,12 +29291,12 @@ const PortalContractSection = ({ evContracts, iStyle, brandColor, onSignContract
             />
           </div>
           <div style={{ marginBottom: 16 }}>
-            <div id="portal-sign-preview-label" style={{ fontSize: 11, color: "#C5C7D1", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", display: "block", marginBottom: 6 }}>Signature Preview</div>
+            <div id="portal-sign-preview-label" style={{ fontSize: 11, color: "#475569", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", display: "block", marginBottom: 6 }}>Signature Preview</div>
             <button type="button" onClick={() => setSigClicked(true)} aria-labelledby="portal-sign-preview-label"
               style={{ width: "100%", height: 80, background: sigClicked ? "#F9F9FB" : "#FAFAFA", border: `2px dashed ${sigClicked ? "#16A34A" : "#E4E4E8"}`, borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
               {sigClicked && sigName
                 ? <span style={{ fontFamily: "cursive", fontSize: 28, color: brandColor }}>{sigName}</span>
-                : <span style={{ color: "#C5C7D1", fontSize: 13 }}>{sigClicked ? "Type your name above" : "Activate to sign"}</span>}
+                : <span style={{ color: "#475569", fontSize: 13 }}>{sigClicked ? "Type your name above" : "Activate to sign"}</span>}
             </button>
           </div>
           <div style={{ marginBottom: 16 }}>
@@ -29577,19 +29577,19 @@ const StandaloneClientPortal = ({ eventId, token, djHandle, embedded = false, in
     });
   };
 
-  const iStyle = { width: "100%", background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 16, padding: "12px 16px", color: "#F4F5F8", fontSize: 16, fontFamily: BRAND_FONT, outline: "none", boxSizing: "border-box", minHeight: 44 };
+  const iStyle = { width: "100%", background: "rgba(255,255,255,0.72)", border: "1px solid rgba(15,23,42,0.08)", borderRadius: 16, padding: "12px 16px", color: "#0F172A", fontSize: 16, fontFamily: BRAND_FONT, outline: "none", boxSizing: "border-box", minHeight: 44 };
 
   if (!portalData && !portalError) return (
     <div className="cp-stage" style={{ minHeight: "100vh", background: STAGE_BACKGROUND, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: BRAND_FONT }}>
-      <div style={{ textAlign: "center", color: "#C5C7D1", fontSize: 16 }}>Loading your event portal...</div>
+      <div style={{ textAlign: "center", color: "#475569", fontSize: 16 }}>Loading your event portal...</div>
     </div>
   );
 
   if (portalError) return (
     <div className="cp-stage" style={{ minHeight: "100vh", background: STAGE_BACKGROUND, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: BRAND_FONT, padding: 24 }}>
       <div style={{ textAlign: "center", maxWidth: 380 }}>
-        <div style={{ fontSize: 28, fontWeight: 800, color: "#F4F5F8", marginBottom: 8 }}>Link Expired or Invalid</div>
-        <div style={{ fontSize: 16, color: "#C5C7D1", lineHeight: 1.7 }}>This portal link is no longer valid. Links expire after 90 days. Please contact your DJ for a new link.</div>
+        <div style={{ fontSize: 28, fontWeight: 800, color: "#0F172A", marginBottom: 8 }}>Link Expired or Invalid</div>
+        <div style={{ fontSize: 16, color: "#475569", lineHeight: 1.7 }}>This portal link is no longer valid. Links expire after 90 days. Please contact your DJ for a new link.</div>
       </div>
     </div>
   );
@@ -29597,8 +29597,8 @@ const StandaloneClientPortal = ({ eventId, token, djHandle, embedded = false, in
   if (!ev) return (
     <div className="cp-stage" style={{ minHeight: "100vh", background: STAGE_BACKGROUND, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: BRAND_FONT, padding: 24 }}>
       <div style={{ textAlign: "center" }}>
-        <div style={{ fontSize: 28, fontWeight: 800, color: "#F4F5F8", marginBottom: 8 }}>Event Not Found</div>
-        <div style={{ fontSize: 16, color: "#C5C7D1" }}>Please contact your DJ.</div>
+        <div style={{ fontSize: 28, fontWeight: 800, color: "#0F172A", marginBottom: 8 }}>Event Not Found</div>
+        <div style={{ fontSize: 16, color: "#475569" }}>Please contact your DJ.</div>
       </div>
     </div>
   );
@@ -32964,7 +32964,7 @@ const Templates = ({ setSection, onOpenEventDetail, forceKind = null }) => {
             {sections.map((sec, sIdx) => (
               <div key={sec.id || sIdx} style={{
                 display: "grid", gridTemplateColumns: "36px 1fr auto", gap: 12,
-                background: "rgba(12,14,24,0.62)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", border: `1px solid ${C.border}`, boxShadow: "inset 0 1px 0 rgba(255, 168, 92, 0.28)", borderRadius: 14, padding: "16px 16px 14px",
+                background: "rgba(255,255,255,0.82)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", border: `1px solid ${C.border}`, boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.92)", borderRadius: 14, padding: "16px 16px 14px",
               }}>
                 <div style={{
                   width: 32, height: 32, borderRadius: 10, background: C.surface,
@@ -33057,7 +33057,7 @@ const Templates = ({ setSection, onOpenEventDetail, forceKind = null }) => {
                   <button key={preset.name} type="button" onClick={() => addQuickSection(preset)}
                     style={{
                       padding: "7px 12px", borderRadius: 8, border: `1px solid ${C.border}`,
-                      background: "rgba(12,14,24,0.62)", cursor: "pointer", fontFamily: BRAND_FONT,
+                      background: "rgba(255,255,255,0.82)", cursor: "pointer", fontFamily: BRAND_FONT,
                       fontSize: 14, fontWeight: 600, color: C.text,
                     }}>
                     + {preset.name}
@@ -33409,7 +33409,7 @@ const Templates = ({ setSection, onOpenEventDetail, forceKind = null }) => {
               };
               return (
                 <div key={item.id || idx} style={{ marginBottom: 14 }}>
-                  <div style={{ background: "rgba(12,14,24,0.62)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", border: `1px solid ${C.border}`, boxShadow: "inset 0 1px 0 rgba(255, 168, 92, 0.28)", borderRadius: 14, padding: "14px 16px" }}>
+                  <div style={{ background: "rgba(255,255,255,0.82)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", border: `1px solid ${C.border}`, boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.92)", borderRadius: 14, padding: "14px 16px" }}>
                     <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", marginBottom: 8 }}>
                       <button onClick={() => updateDraft({ items: (draft.items || []).filter((_, i) => i !== idx) })}
                         style={{ background: "none", border: "none", color: C.mutedLight, cursor: "pointer", fontSize: 12, fontFamily: BRAND_FONT }}>Remove</button>
@@ -33550,7 +33550,7 @@ const Templates = ({ setSection, onOpenEventDetail, forceKind = null }) => {
         {draft.kind === "questionnaire" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             {(draft.questions || []).map((q, qIdx) => (
-              <div key={q.id || qIdx} style={{ background: "rgba(12,14,24,0.62)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", border: `1px solid ${C.border}`, boxShadow: "inset 0 1px 0 rgba(255, 168, 92, 0.28)", borderRadius: 14, padding: "16px 18px" }}>
+              <div key={q.id || qIdx} style={{ background: "rgba(255,255,255,0.82)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", border: `1px solid ${C.border}`, boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.92)", borderRadius: 14, padding: "16px 18px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 12, marginBottom: 10, flexWrap: "wrap" }}>
                   <div style={{ fontSize: 11, fontWeight: 800, color: C.mutedLight, letterSpacing: "0.06em" }}>QUESTION {String(qIdx + 1).padStart(2, "0")}</div>
                   <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -35183,22 +35183,22 @@ const AuthShell = ({ children, topRight, footerItems }) => (
     display: "flex", flexDirection: "column", position: "relative", overflow: "hidden",
   }}>
     <div style={{ position: "relative", zIndex: 1, display: "flex", justifyContent: "space-between", alignItems: "center", padding: "24px 32px" }}>
-      <CuePointLogo size={32} showText textSize={16} variant="dark" />
+      <CuePointLogo size={32} showText textSize={16} variant="light" />
       {topRight}
     </div>
     <main id="main-content" style={{ position: "relative", zIndex: 1, flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "16px 24px 40px" }}>
       {children}
       {footerItems && (
-        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 24, marginTop: 32, fontSize: 14, color: "rgba(255,255,255,0.82)", fontWeight: 500 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 24, marginTop: 32, fontSize: 14, color: "#475569", fontWeight: 500 }}>
           {footerItems.map(t => <div key={t}>{t}</div>)}
         </div>
       )}
-      <footer style={{ marginTop: 24, textAlign: "center", fontSize: 14, color: "rgba(255,255,255,0.82)", lineHeight: 1.6 }}>
+      <footer style={{ marginTop: 24, textAlign: "center", fontSize: 14, color: "#475569", lineHeight: 1.6 }}>
         <div>DJ Ray Events · Rhode Island</div>
         <div style={{ display: "flex", justifyContent: "center", gap: 12, flexWrap: "wrap", marginTop: 6 }}>
-          <a href="/privacy" style={{ color: "#fff", fontWeight: 700 }}>Privacy Policy</a>
-          <a href="/terms" style={{ color: "#fff", fontWeight: 700 }}>Terms of Service</a>
-          <a href="/contact" style={{ color: "#fff", fontWeight: 700 }}>Contact</a>
+          <a href="/privacy" style={{ color: "#0F172A", fontWeight: 700 }}>Privacy Policy</a>
+          <a href="/terms" style={{ color: "#0F172A", fontWeight: 700 }}>Terms of Service</a>
+          <a href="/contact" style={{ color: "#0F172A", fontWeight: 700 }}>Contact</a>
         </div>
       </footer>
     </main>
@@ -36211,10 +36211,10 @@ const AppInner = () => {
           ) : (
             <>
               {(screen === "loading" || (screen === "app" && !currentUser)) && (
-                <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "linear-gradient(135deg, #080b18 0%, #0e1228 50%, #080b18 100%)" }}>
+                <div className="cp-stage" style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: STAGE_BACKGROUND }}>
                   <div style={{ textAlign: "center" }}>
-                    <CuePointLogo size={64} showText={true} textSize={24} variant="dark" />
-                    <div style={{ marginTop: 24, fontSize: 13, color: "rgba(255,255,255,0.3)", letterSpacing: "0.1em" }}>LOADING...</div>
+                    <CuePointLogo size={64} showText={true} textSize={24} />
+                    <div style={{ marginTop: 24, fontSize: 13, color: "#475569", letterSpacing: "0.1em" }}>LOADING...</div>
                   </div>
                 </div>
               )}
@@ -36257,7 +36257,7 @@ const AppInner = () => {
                     <div style={{ background: C.accent, color: "#fff", padding: "10px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 13, fontWeight: 600, flexShrink: 0, zIndex: 9999 }}>
                       <span>A new version of CuePoint is available.</span>
                       <div style={{ display: "flex", gap: 10 }}>
-                        <button onClick={() => { if (navigator.serviceWorker.controller) { navigator.serviceWorker.controller.postMessage({ type: "SKIP_WAITING" }); } }} style={{ background: "rgba(12,14,24,0.62)", color: C.accent, border: "none", borderRadius: 6, padding: "5px 14px", fontSize: 12, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>Update Now</button>
+                        <button onClick={() => { if (navigator.serviceWorker.controller) { navigator.serviceWorker.controller.postMessage({ type: "SKIP_WAITING" }); } }} style={{ background: "rgba(255,255,255,0.82)", color: C.accent, border: "none", borderRadius: 6, padding: "5px 14px", fontSize: 12, fontWeight: 800, cursor: "pointer", fontFamily: "inherit" }}>Update Now</button>
                         <button onClick={() => setShowUpdateBanner(false)} style={{ background: "transparent", color: "rgba(255,255,255,0.7)", border: "none", cursor: "pointer", fontSize: 18, lineHeight: 1 }}>×</button>
                       </div>
                     </div>
@@ -36330,7 +36330,7 @@ const AppInner = () => {
                   </div>
                   <main style={{ flex: 1, overflow: "auto", padding: 32, background: "transparent" }}>
                     <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 24, gap: 8 }}>
-                      <div className="cp-glass" onClick={() => setShowSearch(true)} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 16px", minHeight: 44, borderRadius: 999, background: C.surface, border: `1px solid ${C.border}`, cursor: "pointer", fontSize: 14, color: C.muted, transition: "all 0.15s", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", boxShadow: "inset 0 1px 0 rgba(255, 168, 92, 0.28)" }}
+                      <div className="cp-glass" onClick={() => setShowSearch(true)} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 16px", minHeight: 44, borderRadius: 999, background: C.surface, border: `1px solid ${C.border}`, cursor: "pointer", fontSize: 14, color: C.muted, transition: "all 0.15s", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.92)" }}
                         onMouseEnter={e => { e.currentTarget.style.borderColor = C.accent + "55"; e.currentTarget.style.color = C.text; }}
                         onMouseLeave={e => { e.currentTarget.style.borderColor = C.border; e.currentTarget.style.color = C.muted; }}>
                         <span>Search everything...</span>

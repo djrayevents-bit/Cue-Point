@@ -354,7 +354,7 @@ export function GearPackChecklist({
           display: "flex", alignItems: "center", justifyContent: "center",
           marginBottom: 14,
         }}>
-          <NfcGlyph size={26} color="#C4B5FD" />
+          <NfcGlyph size={26} color="#6D28D9" />
         </div>
         <div style={{ fontWeight: 800, fontSize: 17, letterSpacing: "-0.02em", marginBottom: 6 }}>Scan to pack</div>
         <div style={{ fontSize: 13, lineHeight: 1.45, color: "rgba(255,255,255,0.68)", marginBottom: 16 }}>
@@ -364,15 +364,15 @@ export function GearPackChecklist({
           <span style={{ fontSize: 12, fontWeight: 800, color: "rgba(255,255,255,0.75)" }}>
             {leg === "toHome" ? "Returned" : "Packed"} {packedCount} of {totalCount}
           </span>
-          <span style={{ fontSize: 12, fontWeight: 800, color: packedCount === totalCount && totalCount ? "#4ADE80" : "#C4B5FD" }}>
+          <span style={{ fontSize: 12, fontWeight: 800, color: packedCount === totalCount && totalCount ? "#15803D" : "#6D28D9" }}>
             {pct}%
           </span>
         </div>
-        <div style={{ height: 8, borderRadius: 99, background: "rgba(255,255,255,0.12)", overflow: "hidden", marginBottom: 16 }}>
+        <div style={{ height: 8, borderRadius: 99, background: "rgba(15,23,42,0.08)", overflow: "hidden", marginBottom: 16 }}>
           <div style={{
             height: "100%", width: `${pct}%`, borderRadius: 99,
             background: packedCount === totalCount && totalCount
-              ? "linear-gradient(90deg, #22C55E, #4ADE80)"
+              ? "linear-gradient(90deg, #22C55E, #15803D)"
               : "linear-gradient(90deg, #7C3AED, #A78BFA)",
             transition: "width 0.25s ease",
           }} />
@@ -383,7 +383,7 @@ export function GearPackChecklist({
           style={{
             width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 10,
             padding: "14px 16px", borderRadius: 14, border: "none", cursor: "pointer",
-            background: "rgba(12,14,24,0.62)", color: "#F4F5F8", fontWeight: 800, fontSize: 15, fontFamily: "inherit",
+            background: "rgba(255,255,255,0.82)", color: "#0F172A", fontWeight: 800, fontSize: 15, fontFamily: "inherit",
             minHeight: 48,
           }}
         >
@@ -576,7 +576,7 @@ function ScanSheet({ C, status, message, rewriteRows = [], onClose }) {
       <div
         onClick={(e) => e.stopPropagation()}
         style={{
-          width: "100%", maxWidth: 420, background: "rgba(12,14,24,0.62)", borderRadius: 24,
+          width: "100%", maxWidth: 420, background: "rgba(255,255,255,0.82)", borderRadius: 24,
           padding: "28px 22px 22px", textAlign: "center",
           boxShadow: "0 24px 64px rgba(0,0,0,0.28)",
           maxHeight: "88vh", overflowY: "auto",

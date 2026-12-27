@@ -134,7 +134,7 @@ export const TurnstileField = forwardRef(function TurnstileField(
       </div>
       <p
         id={hintId}
-        style={{ margin: "0 0 10px", fontSize: 13, lineHeight: 1.5, color: "#C5C7D1", fontFamily: BRAND_FONT }}
+        style={{ margin: "0 0 10px", fontSize: 13, lineHeight: 1.5, color: "#475569", fontFamily: BRAND_FONT }}
       >
         Complete this check to send your booking request.
       </p>

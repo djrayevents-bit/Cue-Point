@@ -1,4 +1,4 @@
-/* Cue-Point atmospheric glass design system.
+/* Cue-Point atmospheric light glass design system.
    Tokens follow an 8-point grid and a 4-step type scale. */
 
 :root {
@@ -12,33 +12,33 @@
   --cp-space-3: 24px;
   --cp-space-4: 32px;
 
-  --cp-bg: #07080f;
-  --cp-bg-elevated: #0d101a;
-  --cp-text: #f4f5f8;
-  --cp-muted: #c5c7d1;
-  --cp-muted-soft: #a8aab8;
-  --cp-accent: #8b74ff;
-  --cp-accent-strong: #6c4df6;
-  --cp-amber: #ffa85c;
-  --cp-green: #4ade80;
-  --cp-blue: #7dd3fc;
-  --cp-red: #f87171;
-  --cp-yellow: #fbbf24;
+  --cp-bg: #f7f7fa;
+  --cp-bg-elevated: #fbf9f6;
+  --cp-text: #0f172a;
+  --cp-muted: #475569;
+  --cp-muted-soft: #475569;
+  --cp-accent: #6c4df6;
+  --cp-accent-strong: #5b3fe0;
+  --cp-amber: #c2410c;
+  --cp-green: #15803d;
+  --cp-blue: #0369a1;
+  --cp-red: #b91c1c;
+  --cp-yellow: #a16207;
 
-  --cp-glass-fill: rgba(12, 14, 24, 0.78);
-  --cp-glass-fill-strong: rgba(10, 12, 22, 0.78);
-  --cp-glass-border: 1px solid rgba(255, 255, 255, 0.12);
+  --cp-glass-fill: rgba(255, 255, 255, 0.82);
+  --cp-glass-fill-strong: rgba(255, 255, 255, 0.88);
+  --cp-glass-border: 1px solid rgba(15, 23, 42, 0.08);
   --cp-glass-blur: blur(20px);
-  --cp-glass-inset: inset 0 1px 0 rgba(255, 168, 92, 0.28);
-  --cp-glass-shadow: var(--cp-glass-inset), 0 16px 40px rgba(0, 0, 0, 0.28);
+  --cp-glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --cp-glass-shadow: var(--cp-glass-inset), 0 8px 28px rgba(15, 23, 42, 0.06);
 
   --cp-stage:
-    radial-gradient(ellipse 90% 55% at 50% 108%, rgba(255, 140, 70, 0.34), transparent 58%),
-    radial-gradient(ellipse 55% 40% at 78% 12%, rgba(108, 77, 246, 0.28), transparent 52%),
-    radial-gradient(ellipse 40% 30% at 12% 18%, rgba(73, 160, 255, 0.12), transparent 50%),
-    linear-gradient(180deg, #070814 0%, #101226 46%, #1a1220 100%);
+    radial-gradient(ellipse 90% 55% at 50% -8%, rgba(255, 176, 112, 0.28), transparent 58%),
+    radial-gradient(ellipse 55% 40% at 82% 8%, rgba(108, 77, 246, 0.16), transparent 52%),
+    radial-gradient(ellipse 40% 30% at 12% 12%, rgba(91, 124, 255, 0.10), transparent 50%),
+    linear-gradient(180deg, #fbf9f6 0%, #f7f7fa 48%, #f4f1ec 100%);
 
-  --cp-focus: #f5c48a;
+  --cp-focus: #4c32d4;
   --cp-radius-card: 24px;
   --cp-radius-field: 16px;
   --cp-radius-pill: 999px;
@@ -60,7 +60,7 @@ body {
 }
 
 .cp-skip-link {
-  background: #16161a;
+  background: #0f172a;
   color: #fff;
 }
 
@@ -70,7 +70,7 @@ body {
 }
 
 .cp-stage-photo {
-  background-color: #07080f;
+  background-color: #f7f7fa;
   background-size: cover;
   background-position: center;
   color: var(--cp-text);
@@ -134,12 +134,12 @@ body {
   min-height: 32px;
   padding: 4px 12px;
   border-radius: var(--cp-radius-pill);
-  background: var(--cp-glass-fill);
+  background: var(--cp-glass-fill-strong);
   backdrop-filter: var(--cp-glass-blur);
   -webkit-backdrop-filter: var(--cp-glass-blur);
   border: var(--cp-glass-border);
   box-shadow: var(--cp-glass-inset);
-  color: #fff;
+  color: var(--cp-text);
   font-size: var(--cp-text-sm);
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -164,8 +164,8 @@ body {
   backdrop-filter: var(--cp-glass-blur);
   -webkit-backdrop-filter: var(--cp-glass-blur);
   border: var(--cp-glass-border);
-  box-shadow: var(--cp-glass-inset);
-  color: #fff;
+  box-shadow: var(--cp-glass-inset), 0 8px 28px rgba(15, 23, 42, 0.06);
+  color: var(--cp-text);
   cursor: pointer;
 }
 
@@ -176,11 +176,11 @@ body {
 
 input::placeholder,
 textarea::placeholder {
-  color: var(--cp-muted-soft);
+  color: var(--cp-muted);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(15, 23, 42, 0.22);
 }
 
 /* Printable contracts and invoices stay paper-white and fully legible. */

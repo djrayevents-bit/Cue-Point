@@ -43,7 +43,7 @@ class RootErrorBoundary extends React.Component {
     if (this.state.error) {
       const msg = this.state.error?.stack || this.state.error?.message || String(this.state.error)
       return (
-        <div style={{ fontFamily: '-apple-system,system-ui,sans-serif', padding: '28px 20px', maxWidth: 520, margin: '40px auto', color: '#F4F5F8' }}>
+        <div style={{ fontFamily: '-apple-system,system-ui,sans-serif', padding: '28px 20px', maxWidth: 520, margin: '40px auto', color: '#0F172A' }}>
           <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>CuePoint hit an error</div>
           <div style={{ fontSize: 13, color: '#6B7280', lineHeight: 1.5, marginBottom: 14 }}>
             Screenshot this red text — it tells us exactly what broke.

@@ -649,7 +649,7 @@ export function EquipmentNfcModal({ item, onClose }) {
                   width: "100%", boxSizing: "border-box",
                   fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
                   fontSize: 13, padding: "12px 14px", borderRadius: 12,
-                  border: "1px solid rgba(255,255,255,0.18)", background: "rgba(255,255,255,0.08)", color: "#fff",
+                  border: "1px solid rgba(255,255,255,0.18)", background: "rgba(15,23,42,0.06)", color: "#fff",
                   marginBottom: 10,
                 }}
               />

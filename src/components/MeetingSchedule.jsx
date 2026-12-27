@@ -1851,7 +1851,7 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
 
   if (loading) {
     return (
-      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#07080F", fontFamily: BRAND_FONT, color: "#71717A" }}>
+      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#F7F7FA", fontFamily: BRAND_FONT, color: "#71717A" }}>
         Loading schedule…
       </div>
     );
@@ -1859,9 +1859,9 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
 
   if (error && !data) {
     return (
-      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#07080F", fontFamily: BRAND_FONT, padding: 24 }}>
+      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#F7F7FA", fontFamily: BRAND_FONT, padding: 24 }}>
         <div style={{ textAlign: "center", maxWidth: 400 }}>
-          <div style={{ fontWeight: 800, fontSize: 18, marginBottom: 8, color: "#F4F5F8" }}>Scheduler unavailable</div>
+          <div style={{ fontWeight: 800, fontSize: 18, marginBottom: 8, color: "#0F172A" }}>Scheduler unavailable</div>
           <div style={{ color: "#71717A", fontSize: 14 }}>{error}</div>
         </div>
       </div>
@@ -1870,11 +1870,11 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
 
   const inputStyle = {
     width: "100%",
-    background: "#07080F",
+    background: "#F7F7FA",
     border: "none",
     borderRadius: 14,
     padding: "14px 14px",
-    color: "#F4F5F8",
+    color: "#0F172A",
     fontSize: 15,
     fontFamily: BRAND_FONT,
     outline: "none",
@@ -2019,14 +2019,14 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
         )}
 
         {submitted ? (
-          <div style={{ background: "rgba(12,14,24,0.62)", borderRadius: 20, border: "1px solid rgba(255,255,255,0.12)", padding: 28, textAlign: "center", boxShadow: "0 8px 28px rgba(22,22,26,0.06)", maxWidth: 520, margin: "0 auto" }}>
+          <div style={{ background: "rgba(255,255,255,0.82)", borderRadius: 20, border: "1px solid rgba(15,23,42,0.08)", padding: 28, textAlign: "center", boxShadow: "0 8px 28px rgba(22,22,26,0.06)", maxWidth: 520, margin: "0 auto" }}>
             <div style={{
               width: 64, height: 64, borderRadius: "50%", background: brand + "18", border: `2px solid ${brand}`,
               margin: "0 auto 16px", display: "flex", alignItems: "center", justifyContent: "center",
               fontSize: 28, color: brand, fontWeight: 900,
             }}
             >✓</div>
-            <div style={{ fontSize: 22, fontWeight: 900, marginBottom: 8, color: "#F4F5F8" }}>You're booked!</div>
+            <div style={{ fontSize: 22, fontWeight: 900, marginBottom: 8, color: "#0F172A" }}>You're booked!</div>
             <div style={{ fontSize: 14, color: "#71717A", lineHeight: 1.7, marginBottom: 18 }}>
               {formatInZone(
                 wallTimeToUtc(submitted.meeting.date, submitted.meeting.startTime, submitted.meeting.timezone || djTz),
@@ -2036,7 +2036,7 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
               <br />with {submitted.djName}
               {submitted.meeting.title ? ` · ${submitted.meeting.title}` : ""}
             </div>
-            <div style={{ background: "rgba(255,255,255,0.06)", borderRadius: 14, padding: 16, textAlign: "left", fontSize: 13, color: "#71717A", lineHeight: 1.65, marginBottom: 16 }}>
+            <div style={{ background: "rgba(255,255,255,0.72)", borderRadius: 14, padding: 16, textAlign: "left", fontSize: 13, color: "#71717A", lineHeight: 1.65, marginBottom: 16 }}>
               Check your email for confirmation + calendar invite.
               {submitted.meeting.location === "phone"
                 ? " This one is a phone call."
@@ -2059,7 +2059,7 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
         ) : showTypePicker ? (
           <>
             <div style={{ textAlign: "center", marginBottom: 22 }}>
-              <h1 style={{ fontSize: 32, fontWeight: 900, color: "#F4F5F8", letterSpacing: "-0.03em", margin: "0 0 8px" }}>Choose a meeting</h1>
+              <h1 style={{ fontSize: 32, fontWeight: 900, color: "#0F172A", letterSpacing: "-0.03em", margin: "0 0 8px" }}>Choose a meeting</h1>
               <p style={{ fontSize: 15, color: "#6B7280", margin: 0, lineHeight: 1.55 }}>Pick the type of meeting you’d like to book.</p>
             </div>
             <div style={{ display: "grid", gap: 12, maxWidth: 560, margin: "0 auto" }}>
@@ -2069,14 +2069,14 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
                   type="button"
                   onClick={() => setSelectedTypeId(t.id)}
                   style={{
-                    textAlign: "left", background: "rgba(12,14,24,0.62)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 18,
+                    textAlign: "left", background: "rgba(255,255,255,0.82)", border: "1px solid rgba(15,23,42,0.08)", borderRadius: 18,
                     padding: "18px 16px", cursor: "pointer", fontFamily: BRAND_FONT,
                     boxShadow: "0 4px 16px rgba(22,22,26,0.04)",
                   }}
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "flex-start" }}>
                     <div>
-                      <div style={{ fontWeight: 900, fontSize: 17, color: "#F4F5F8", marginBottom: 4 }}>{t.title}</div>
+                      <div style={{ fontWeight: 900, fontSize: 17, color: "#0F172A", marginBottom: 4 }}>{t.title}</div>
                       {t.description && <div style={{ fontSize: 13, color: "#71717A", lineHeight: 1.5 }}>{t.description}</div>}
                     </div>
                     <div style={{
@@ -2092,7 +2092,7 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
             </div>
           </>
         ) : !selectedType ? (
-          <div style={{ background: "rgba(12,14,24,0.62)", borderRadius: 16, padding: 24, textAlign: "center", color: "#71717A" }}>
+          <div style={{ background: "rgba(255,255,255,0.82)", borderRadius: 16, padding: 24, textAlign: "center", color: "#71717A" }}>
             No meeting types are available right now.
           </div>
         ) : step === "details" && selectedSlot ? (
@@ -2107,7 +2107,7 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
             >
               ‹ Change time
             </button>
-            <h1 style={{ fontSize: 32, fontWeight: 900, color: "#F4F5F8", letterSpacing: "-0.03em", margin: "0 0 22px" }}>
+            <h1 style={{ fontSize: 32, fontWeight: 900, color: "#0F172A", letterSpacing: "-0.03em", margin: "0 0 22px" }}>
               Your details
             </h1>
             <div style={{
@@ -2118,22 +2118,22 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
             }}
             >
               <div style={{
-                background: "rgba(12,14,24,0.62)", borderRadius: 20, border: "1px solid rgba(255,255,255,0.12)",
+                background: "rgba(255,255,255,0.82)", borderRadius: 20, border: "1px solid rgba(15,23,42,0.08)",
                 padding: "22px 20px", boxShadow: "0 8px 28px rgba(22,22,26,0.05)",
               }}
               >
                 <div style={{ display: "grid", gap: 16 }}>
                   <div>
                     <label htmlFor="meet-name" style={labelStyle}>Name</label>
-                    <input id="meet-name" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} style={{ ...inputStyle, background: "rgba(12,14,24,0.62)", border: "1px solid rgba(255,255,255,0.12)" }} placeholder="Full name" autoComplete="name" />
+                    <input id="meet-name" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} style={{ ...inputStyle, background: "rgba(255,255,255,0.82)", border: "1px solid rgba(15,23,42,0.08)" }} placeholder="Full name" autoComplete="name" />
                   </div>
                   <div>
                     <label htmlFor="meet-email" style={labelStyle}>Email</label>
-                    <input id="meet-email" type="email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} style={{ ...inputStyle, background: "rgba(12,14,24,0.62)", border: "1px solid rgba(255,255,255,0.12)" }} placeholder="you@email.com" autoComplete="email" />
+                    <input id="meet-email" type="email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} style={{ ...inputStyle, background: "rgba(255,255,255,0.82)", border: "1px solid rgba(15,23,42,0.08)" }} placeholder="you@email.com" autoComplete="email" />
                   </div>
                   <div>
                     <label htmlFor="meet-phone" style={labelStyle}>Phone (optional)</label>
-                    <input id="meet-phone" value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} style={{ ...inputStyle, background: "rgba(12,14,24,0.62)", border: "1px solid rgba(255,255,255,0.12)" }} placeholder="(555) 555-5555" autoComplete="tel" />
+                    <input id="meet-phone" value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} style={{ ...inputStyle, background: "rgba(255,255,255,0.82)", border: "1px solid rgba(15,23,42,0.08)" }} placeholder="(555) 555-5555" autoComplete="tel" />
                   </div>
                   {(selectedType.formFields || []).map((field) => (
                     <div key={field.id}>
@@ -2149,7 +2149,7 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
                       onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
                       rows={4}
                       style={{
-                        ...inputStyle, background: "rgba(12,14,24,0.62)", border: "1px solid rgba(255,255,255,0.12)",
+                        ...inputStyle, background: "rgba(255,255,255,0.82)", border: "1px solid rgba(15,23,42,0.08)",
                         resize: "vertical", minHeight: 110, lineHeight: 1.5,
                         whiteSpace: "pre-wrap", wordBreak: "break-word",
                       }}
@@ -2175,12 +2175,12 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
               </div>
 
               <div style={{
-                background: "rgba(12,14,24,0.62)", borderRadius: 20, border: "1px solid rgba(255,255,255,0.12)",
+                background: "rgba(255,255,255,0.82)", borderRadius: 20, border: "1px solid rgba(15,23,42,0.08)",
                 padding: "20px 18px", boxShadow: "0 8px 28px rgba(22,22,26,0.05)",
               }}
               >
                 <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.1em", color: "#8E8E93", marginBottom: 10 }}>MEETING</div>
-                <div style={{ fontWeight: 900, fontSize: 18, color: "#F4F5F8", marginBottom: 16, letterSpacing: "-0.02em" }}>
+                <div style={{ fontWeight: 900, fontSize: 18, color: "#0F172A", marginBottom: 16, letterSpacing: "-0.02em" }}>
                   Call with {djName}
                 </div>
                 <div style={{ display: "grid", gap: 12, fontSize: 14, color: "#4B5563" }}>
@@ -2212,7 +2212,7 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
               </button>
             )}
             <div style={{ textAlign: "center", marginBottom: 22 }}>
-              <h1 style={{ fontSize: isNarrow ? 28 : 34, fontWeight: 900, color: "#F4F5F8", letterSpacing: "-0.03em", margin: "0 0 10px" }}>
+              <h1 style={{ fontSize: isNarrow ? 28 : 34, fontWeight: 900, color: "#0F172A", letterSpacing: "-0.03em", margin: "0 0 10px" }}>
                 {pageTitle}
               </h1>
               <p style={{ fontSize: 15, color: "#6B7280", margin: "0 auto", lineHeight: 1.55, maxWidth: 520 }}>
@@ -2221,7 +2221,7 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
             </div>
 
             <div style={{
-              background: "rgba(12,14,24,0.62)", borderRadius: 22, border: "1px solid rgba(255,255,255,0.12)",
+              background: "rgba(255,255,255,0.82)", borderRadius: 22, border: "1px solid rgba(15,23,42,0.08)",
               boxShadow: "0 10px 36px rgba(22,22,26,0.06)",
               display: "grid",
               gridTemplateColumns: isNarrow ? "1fr" : "1fr 1fr",
@@ -2236,20 +2236,20 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
                     aria-label="Previous month"
                     onClick={() => setCalMonth(new Date(calMonth.getFullYear(), calMonth.getMonth() - 1, 1))}
                     style={{
-                      width: 36, height: 36, borderRadius: 10, border: "1px solid rgba(255,255,255,0.12)",
-                      background: "rgba(12,14,24,0.62)", cursor: "pointer", fontSize: 18, color: "#F4F5F8",
+                      width: 36, height: 36, borderRadius: 10, border: "1px solid rgba(15,23,42,0.08)",
+                      background: "rgba(255,255,255,0.82)", cursor: "pointer", fontSize: 18, color: "#0F172A",
                     }}
                   >
                     ‹
                   </button>
-                  <div style={{ fontWeight: 900, fontSize: 16, color: "#F4F5F8" }}>{monthLabel}</div>
+                  <div style={{ fontWeight: 900, fontSize: 16, color: "#0F172A" }}>{monthLabel}</div>
                   <button
                     type="button"
                     aria-label="Next month"
                     onClick={() => setCalMonth(new Date(calMonth.getFullYear(), calMonth.getMonth() + 1, 1))}
                     style={{
-                      width: 36, height: 36, borderRadius: 10, border: "1px solid rgba(255,255,255,0.12)",
-                      background: "rgba(12,14,24,0.62)", cursor: "pointer", fontSize: 18, color: "#F4F5F8",
+                      width: 36, height: 36, borderRadius: 10, border: "1px solid rgba(15,23,42,0.08)",
+                      background: "rgba(255,255,255,0.82)", cursor: "pointer", fontSize: 18, color: "#0F172A",
                     }}
                   >
                     ›
@@ -2300,7 +2300,7 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
                 {selectedDay ? (
                   <>
                     <div style={{ marginBottom: 14 }}>
-                      <div style={{ fontWeight: 900, fontSize: 17, color: "#F4F5F8" }}>
+                      <div style={{ fontWeight: 900, fontSize: 17, color: "#0F172A" }}>
                         {new Date(`${selectedDay.dateKey}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })}
                       </div>
                       <div style={{ fontSize: 13, color: "#8E8E93", marginTop: 4, fontWeight: 600 }}>
@@ -2481,7 +2481,7 @@ export function StandaloneMeetingJoinPage({ meetingId, token }) {
 
   if (loading) {
     return (
-      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#07080F", fontFamily: BRAND_FONT, color: "#71717A" }}>
+      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#F7F7FA", fontFamily: BRAND_FONT, color: "#71717A" }}>
         Loading meeting…
       </div>
     );
@@ -2489,7 +2489,7 @@ export function StandaloneMeetingJoinPage({ meetingId, token }) {
 
   if ((error && !payload) || !payload) {
     return (
-      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#07080F", fontFamily: BRAND_FONT, padding: 24 }}>
+      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#F7F7FA", fontFamily: BRAND_FONT, padding: 24 }}>
         <div style={{ textAlign: "center", color: "#71717A" }}>{error || "Meeting not found"}</div>
       </div>
     );
@@ -2505,10 +2505,10 @@ export function StandaloneMeetingJoinPage({ meetingId, token }) {
   );
 
   return (
-    <div style={{ minHeight: "100vh", background: "#07080F", fontFamily: BRAND_FONT, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
-      <div style={{ width: "100%", maxWidth: 520, background: "rgba(12,14,24,0.62)", borderRadius: 18, border: "1px solid rgba(255,255,255,0.12)", padding: 28, textAlign: "center" }}>
+    <div style={{ minHeight: "100vh", background: "#F7F7FA", fontFamily: BRAND_FONT, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+      <div style={{ width: "100%", maxWidth: 520, background: "rgba(255,255,255,0.82)", borderRadius: 18, border: "1px solid rgba(15,23,42,0.08)", padding: 28, textAlign: "center" }}>
         <div style={{ fontSize: 12, fontWeight: 800, color: brand, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 10 }}>CuePoint Meeting</div>
-        <div style={{ fontSize: 22, fontWeight: 900, color: "#F4F5F8", marginBottom: 8 }}>{m.title || "Meeting"}</div>
+        <div style={{ fontSize: 22, fontWeight: 900, color: "#0F172A", marginBottom: 8 }}>{m.title || "Meeting"}</div>
         <div style={{ fontSize: 14, color: "#71717A", lineHeight: 1.7, marginBottom: 20 }}>
           with {djName}<br />
           {whenLabel}
@@ -2524,7 +2524,7 @@ export function StandaloneMeetingJoinPage({ meetingId, token }) {
             Join {m.location === "zoom" ? "Zoom" : m.location === "phone" ? "call" : "Google Meet"}
           </a>
         ) : m.status !== "cancelled" ? (
-          <div style={{ background: "rgba(255,255,255,0.06)", borderRadius: 12, padding: 16, fontSize: 13, color: "#71717A", lineHeight: 1.65, marginBottom: 12 }}>
+          <div style={{ background: "rgba(255,255,255,0.72)", borderRadius: 12, padding: 16, fontSize: 13, color: "#71717A", lineHeight: 1.65, marginBottom: 12 }}>
             {m.location === "phone"
               ? "This meeting is a phone call. The host will use the number from the booking."
               : m.location === "zoom"
@@ -2542,7 +2542,7 @@ export function StandaloneMeetingJoinPage({ meetingId, token }) {
         {m.status !== "cancelled" && !rescheduleOpen && (
           <div>
             <button type="button" onClick={openReschedule}
-              style={{ marginTop: 8, background: "rgba(12,14,24,0.62)", border: `1.5px solid ${brand}`, color: brand, borderRadius: 10, padding: "10px 16px", fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT, fontSize: 13 }}>
+              style={{ marginTop: 8, background: "rgba(255,255,255,0.82)", border: `1.5px solid ${brand}`, color: brand, borderRadius: 10, padding: "10px 16px", fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT, fontSize: 13 }}>
               Reschedule
             </button>
           </div>
@@ -2550,7 +2550,7 @@ export function StandaloneMeetingJoinPage({ meetingId, token }) {
 
         {rescheduleOpen && (
           <div style={{ marginTop: 18, textAlign: "left", borderTop: "1px solid #E4E4E8", paddingTop: 16 }}>
-            <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 10, color: "#F4F5F8" }}>Pick a new time</div>
+            <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 10, color: "#0F172A" }}>Pick a new time</div>
             <div style={{ fontSize: 12, color: "#A1A1AA", marginBottom: 10 }}>Times shown in {clientTz.replace(/_/g, " ")}</div>
             {!schedData ? (
               <div style={{ fontSize: 13, color: "#71717A" }}>Loading open times…</div>
@@ -2580,7 +2580,7 @@ export function StandaloneMeetingJoinPage({ meetingId, token }) {
                     {saving ? "Saving…" : "Confirm new time"}
                   </button>
                   <button type="button" onClick={() => setRescheduleOpen(false)}
-                    style={{ background: "rgba(12,14,24,0.62)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 10, padding: "11px 14px", fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT }}>
+                    style={{ background: "rgba(255,255,255,0.82)", border: "1px solid rgba(15,23,42,0.08)", borderRadius: 10, padding: "11px 14px", fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT }}>
                     Cancel
                   </button>
                 </div>

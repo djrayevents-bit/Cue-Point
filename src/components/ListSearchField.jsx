@@ -16,7 +16,7 @@ export function ListSearchField({
           fontWeight: 800,
           letterSpacing: "0.06em",
           textTransform: "uppercase",
-          color: "var(--cp-muted, #C5C7D1)",
+          color: "var(--cp-muted, #475569)",
           marginBottom: 6,
         }}
       >
@@ -32,12 +32,12 @@ export function ListSearchField({
         style={{
           width: "100%",
           boxSizing: "border-box",
-          background: "rgba(255,255,255,0.06)",
-          border: "1px solid rgba(255,255,255,0.12)",
+          background: "rgba(255,255,255,0.72)",
+          border: "1px solid rgba(15,23,42,0.08)",
           borderRadius: 16,
           padding: "12px 16px",
           minHeight: 44,
-          color: "var(--cp-text, #F4F5F8)",
+          color: "var(--cp-text, #0F172A)",
           fontSize: 16,
           fontFamily: "inherit",
         }}
@@ -63,9 +63,9 @@ export function FilterChipRow({ options, value, onChange, ariaLabel }) {
               padding: "10px 14px",
               minHeight: 44,
               borderRadius: 999,
-              border: `1px solid ${active ? "#8B74FF" : "rgba(255,255,255,0.12)"}`,
-              background: active ? "#8B74FF" : "rgba(12,14,24,0.62)",
-              color: active ? "#fff" : "#F4F5F8",
+              border: `1px solid ${active ? "#6C4DF6" : "rgba(15,23,42,0.08)"}`,
+              background: active ? "#6C4DF6" : "rgba(255,255,255,0.82)",
+              color: active ? "#fff" : "#0F172A",
               fontSize: 14,
               fontWeight: 800,
               cursor: "pointer",
