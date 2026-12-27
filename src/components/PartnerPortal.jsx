@@ -31,7 +31,7 @@ const fieldStyle = {
   fontSize: 15,
   fontFamily: BRAND_FONT,
   color: BRAND_INK,
-  background: "#fff",
+  background: "rgba(12,14,24,0.62)",
 };
 
 const labelStyle = {
@@ -87,7 +87,7 @@ function WaitingBanner({ count, text }) {
 function RequestCard({ row, children }) {
   return (
     <div style={{
-      background: "#fff", border: `1px solid ${C.border}`, borderRadius: 20,
+      background: "rgba(12,14,24,0.62)", border: `1px solid ${C.border}`, borderRadius: 20,
       padding: 16, boxShadow: "0 8px 24px rgba(22,22,26,0.04)",
     }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start", marginBottom: 8 }}>
@@ -270,7 +270,7 @@ export function PartnerApp({ user, onSignOut }) {
     <div style={{ minHeight: "100vh", background: C.bg, fontFamily: BRAND_FONT, color: C.text }}>
       <header style={{
         display: "flex", justifyContent: "space-between", alignItems: "center",
-        padding: "16px 18px", background: "#fff", borderBottom: `1px solid ${C.border}`,
+        padding: "16px 18px", background: "rgba(12,14,24,0.62)", borderBottom: `1px solid ${C.border}`,
         position: "sticky", top: 0, zIndex: 5,
       }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -281,7 +281,7 @@ export function PartnerApp({ user, onSignOut }) {
           </div>
         </div>
         <button type="button" onClick={onSignOut} style={{
-          border: `1px solid ${C.border}`, background: "#fff", borderRadius: 12,
+          border: `1px solid ${C.border}`, background: "rgba(12,14,24,0.62)", borderRadius: 12,
           padding: "8px 12px", fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT,
         }}>Sign out</button>
       </header>
@@ -312,7 +312,7 @@ export function PartnerApp({ user, onSignOut }) {
         </div>
 
         {tab === "new" ? (
-          <div style={{ background: "#fff", borderRadius: 20, padding: 16, border: `1px solid ${C.border}` }}>
+          <div style={{ background: "rgba(12,14,24,0.62)", borderRadius: 20, padding: 16, border: `1px solid ${C.border}` }}>
             <div style={{ fontWeight: 800, fontSize: 20, marginBottom: 6 }}>Submit an event</div>
             <p style={{ color: C.muted, fontSize: 14, marginTop: 0 }}>
               Send the client, date, venue, and notes. The owner handles contracts, money, and planning.
@@ -322,7 +322,7 @@ export function PartnerApp({ user, onSignOut }) {
         ) : (
           <div style={{ display: "grid", gap: 12 }}>
             {rows.length === 0 ? (
-              <div style={{ background: "#fff", borderRadius: 20, padding: 20, color: C.muted }}>
+              <div style={{ background: "rgba(12,14,24,0.62)", borderRadius: 20, padding: 20, color: C.muted }}>
                 No events yet. Submit one, or wait for the owner to send an event for approval.
               </div>
             ) : rows.map((row) => (
@@ -478,7 +478,7 @@ export function OwnerPartnerDesk({ events, setEvents, setActiveBusinessId, onOpe
       {info ? <div style={{ color: "#15803D", fontWeight: 700, marginBottom: 12 }}>{info}</div> : null}
 
       <div style={{ display: "grid", gap: 16 }}>
-        <section style={{ background: "#fff", border: `1px solid ${C.border}`, borderRadius: 20, padding: 16 }}>
+        <section style={{ background: "rgba(12,14,24,0.62)", border: `1px solid ${C.border}`, borderRadius: 20, padding: 16 }}>
           <div style={{ fontWeight: 800, marginBottom: 8 }}>Partner login</div>
           <p style={{ color: C.muted, fontSize: 13, marginTop: 0 }}>
             Public signup stays closed. Add the partner’s real email here after the SQL is applied. Do not invent an address.
@@ -508,7 +508,7 @@ export function OwnerPartnerDesk({ events, setEvents, setActiveBusinessId, onOpe
           </form>
         </section>
 
-        <section style={{ background: "#fff", border: `1px solid ${C.border}`, borderRadius: 20, padding: 16 }}>
+        <section style={{ background: "rgba(12,14,24,0.62)", border: `1px solid ${C.border}`, borderRadius: 20, padding: 16 }}>
           <div style={{ fontWeight: 800, marginBottom: 8 }}>Send an event for approval</div>
           <form onSubmit={sendForApproval} style={{ display: "grid", gap: 10 }}>
             <label htmlFor="partner-desk-event" style={labelStyle}>Event</label>
@@ -538,7 +538,7 @@ export function OwnerPartnerDesk({ events, setEvents, setActiveBusinessId, onOpe
 
         <section style={{ display: "grid", gap: 12 }}>
           {rows.length === 0 ? (
-            <div style={{ background: "#fff", borderRadius: 20, padding: 18, color: C.muted, border: `1px solid ${C.border}` }}>
+            <div style={{ background: "rgba(12,14,24,0.62)", borderRadius: 20, padding: 18, color: C.muted, border: `1px solid ${C.border}` }}>
               No partner activity yet.
             </div>
           ) : rows.map((row) => (

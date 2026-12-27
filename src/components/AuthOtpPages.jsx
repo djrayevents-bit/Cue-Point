@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { supabase } from '../supabase';
-import { BRAND_ACCENT, BRAND_FONT, BRAND_GRADIENT, BRAND_INK, BRAND_RADIUS } from '../brand';
+import { BRAND_ACCENT, BRAND_FONT, BRAND_GRADIENT, BRAND_INK, BRAND_RADIUS, GLASS_SURFACE } from '../brand';
 import {
   formatPhoneInput,
   isValidEmail,
@@ -14,29 +14,30 @@ import { PUBLIC_SIGNUP_ENABLED } from '../privateOs';
 import { PrivacyTermsNotice, PUBLIC_MUTED } from './PublicLegal';
 
 const AUTH_CARD = {
-  width: '100%', maxWidth: 420, background: '#fff', borderRadius: 22,
-  padding: '36px 32px 32px', boxShadow: '0 24px 64px rgba(0,0,0,0.35)',
+  width: '100%', maxWidth: 420, ...GLASS_SURFACE, borderRadius: 24,
+  padding: '32px 32px 32px',
   boxSizing: 'border-box',
+  color: '#F4F5F8',
 };
 const AUTH_INPUT = {
-  width: '100%', background: '#fff', border: '1px solid #E4E4EA', borderRadius: BRAND_RADIUS.field,
-  padding: '13px 16px', color: BRAND_INK, fontSize: 15, fontFamily: BRAND_FONT,
-  outline: 'none', boxSizing: 'border-box',
+  width: '100%', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: BRAND_RADIUS.field,
+  padding: '12px 16px', color: '#F4F5F8', fontSize: 16, fontFamily: BRAND_FONT,
+  outline: 'none', boxSizing: 'border-box', minHeight: 44,
 };
 const AUTH_LABEL = {
-  fontSize: 12, color: PUBLIC_MUTED, fontWeight: 700, marginBottom: 7, display: 'block',
-  textTransform: 'uppercase', letterSpacing: '0.2em', fontFamily: BRAND_FONT,
+  fontSize: 14, color: '#C5C7D1', fontWeight: 700, marginBottom: 8, display: 'block',
+  textTransform: 'uppercase', letterSpacing: '0.12em', fontFamily: BRAND_FONT,
 };
 const AUTH_CTA = {
-  width: '100%', padding: '14px 18px', border: 'none', borderRadius: 14,
-  background: BRAND_GRADIENT, color: '#fff', fontSize: 15, fontWeight: 800,
+  width: '100%', padding: '16px 24px', border: 'none', borderRadius: 16, minHeight: 48,
+  background: BRAND_GRADIENT, color: '#fff', fontSize: 16, fontWeight: 800,
   cursor: 'pointer', fontFamily: BRAND_FONT, boxShadow: '0 8px 24px rgba(108,77,246,0.35)',
 };
 
 const ChannelToggle = ({ channel, onChange }) => (
   <div style={{
     display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 18,
-    background: '#F1F1F6', borderRadius: 14, padding: 4,
+    background: 'rgba(255,255,255,0.06)', borderRadius: 16, padding: 8,
   }}>
     {[
       { id: 'email', label: 'Email code' },
@@ -47,11 +48,11 @@ const ChannelToggle = ({ channel, onChange }) => (
         type="button"
         onClick={() => onChange(opt.id)}
         style={{
-          border: 'none', borderRadius: 10, padding: '11px 10px',
-          fontFamily: BRAND_FONT, fontWeight: 800, fontSize: 13, cursor: 'pointer',
-          background: channel === opt.id ? '#fff' : 'transparent',
-          color: channel === opt.id ? BRAND_ACCENT : PUBLIC_MUTED,
-          boxShadow: channel === opt.id ? '0 1px 4px rgba(0,0,0,0.08)' : 'none',
+          border: 'none', borderRadius: 12, padding: '12px 10px', minHeight: 44,
+          fontFamily: BRAND_FONT, fontWeight: 800, fontSize: 14, cursor: 'pointer',
+          background: channel === opt.id ? 'rgba(255,255,255,0.12)' : 'transparent',
+          color: channel === opt.id ? '#fff' : '#C5C7D1',
+          boxShadow: channel === opt.id ? 'inset 0 1px 0 rgba(255, 168, 92, 0.28)' : 'none',
         }}
       >
         {opt.label}
@@ -62,7 +63,7 @@ const ChannelToggle = ({ channel, onChange }) => (
 
 const focusBorder = {
   onFocus: (e) => { e.target.style.borderColor = BRAND_ACCENT; },
-  onBlur: (e) => { e.target.style.borderColor = '#E4E4EA'; },
+  onBlur: (e) => { e.target.style.borderColor = 'rgba(255,255,255,0.12)'; },
 };
 
 const PhoneField = ({ value, onChange, label = 'Mobile number', onEnter, id = 'auth-phone' }) => (
@@ -80,7 +81,7 @@ const PhoneField = ({ value, onChange, label = 'Mobile number', onEnter, id = 'a
       style={AUTH_INPUT}
       {...focusBorder}
     />
-    <div style={{ fontSize: 12, color: PUBLIC_MUTED, marginTop: 6 }}>
+    <div style={{ fontSize: 14, color: '#C5C7D1', marginTop: 8 }}>
       US numbers work as 10 digits — we’ll send a text to +1…
     </div>
   </div>
@@ -203,8 +204,8 @@ export function LoginPage({ AuthShell, goToSignup }) {
       footerItems={['Password-free', 'Cloud synced', 'Works everywhere']}
     >
       <div style={AUTH_CARD}>
-        <h1 style={{ fontSize: 28, fontWeight: 900, letterSpacing: '-0.03em', color: BRAND_INK, marginBottom: 6 }}>Welcome back</h1>
-        <div style={{ fontSize: 14, color: PUBLIC_MUTED, marginBottom: 22 }}>
+        <h1 style={{ fontSize: 28, fontWeight: 800, letterSpacing: '-0.03em', color: '#F4F5F8', marginBottom: 8 }}>Welcome back</h1>
+        <div style={{ fontSize: 16, color: '#C5C7D1', marginBottom: 24 }}>
           {step === 'identify'
             ? 'We’ll text or email you a one-time code — no password. Invited partners can sign in with their own email.'
             : `Enter the code we sent to ${maskDestination(channel, sentTo)}.`}
@@ -268,8 +269,8 @@ export function LoginPage({ AuthShell, goToSignup }) {
 
         {info && !error && (
           <div role="status" aria-live="polite" style={{
-            background: '#F0F7FF', border: '1px solid #BFDBFE', borderRadius: 10,
-            padding: '11px 14px', fontSize: 13, color: '#1D4ED8', marginBottom: 16,
+            background: 'rgba(125, 211, 252, 0.12)', border: '1px solid rgba(125, 211, 252, 0.28)', borderRadius: 12,
+            padding: '12px 16px', fontSize: 14, color: '#7DD3FC', marginBottom: 16,
           }}
           >
             {info}
@@ -278,8 +279,8 @@ export function LoginPage({ AuthShell, goToSignup }) {
 
         {error && (
           <div role="alert" aria-live="polite" style={{
-            background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 10,
-            padding: '11px 14px', fontSize: 13, color: '#DC2626', marginBottom: 16,
+            background: 'rgba(248, 113, 113, 0.12)', border: '1px solid rgba(248, 113, 113, 0.28)', borderRadius: 12,
+            padding: '12px 16px', fontSize: 14, color: '#F87171', marginBottom: 16,
           }}
           >
             {error}
@@ -304,7 +305,7 @@ export function LoginPage({ AuthShell, goToSignup }) {
             onClick={sendCode}
             style={{
               width: '100%', marginTop: 12, background: 'none', border: 'none',
-              color: PUBLIC_MUTED, fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: BRAND_FONT,
+              color: '#C5C7D1', fontWeight: 700, fontSize: 14, cursor: 'pointer', fontFamily: BRAND_FONT,
             }}
           >
             Resend code
@@ -413,10 +414,10 @@ export function SignupPage({ AuthShell, goToLogin }) {
       footerItems={['Password-free', 'Cloud synced', 'Clients sign from any device']}
     >
       <div style={AUTH_CARD}>
-        <h1 style={{ fontSize: 26, fontWeight: 900, letterSpacing: '-0.03em', color: BRAND_INK, marginBottom: 18 }}>
+        <h1 style={{ fontSize: 28, fontWeight: 800, letterSpacing: '-0.03em', color: '#F4F5F8', marginBottom: 16 }}>
           Create your account
         </h1>
-        <p style={{ fontSize: 13, color: PUBLIC_MUTED, marginBottom: 18, lineHeight: 1.5 }}>
+        <p style={{ fontSize: 16, color: '#C5C7D1', marginBottom: 16, lineHeight: 1.5 }}>
           Public sign-up is closed. This screen is unused unless the owner reopens account creation.
         </p>
 
@@ -482,8 +483,8 @@ export function SignupPage({ AuthShell, goToLogin }) {
 
         {error && (
           <div style={{
-            background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 10,
-            padding: '11px 14px', fontSize: 13, color: '#DC2626', marginBottom: 16,
+            background: 'rgba(248, 113, 113, 0.12)', border: '1px solid rgba(248, 113, 113, 0.28)', borderRadius: 12,
+            padding: '12px 16px', fontSize: 14, color: '#F87171', marginBottom: 16,
           }}
           >
             {error}
@@ -508,7 +509,7 @@ export function SignupPage({ AuthShell, goToLogin }) {
             onClick={sendCode}
             style={{
               width: '100%', marginTop: 12, background: 'none', border: 'none',
-              color: PUBLIC_MUTED, fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: BRAND_FONT,
+              color: '#C5C7D1', fontWeight: 700, fontSize: 14, cursor: 'pointer', fontFamily: BRAND_FONT,
             }}
           >
             Resend code
@@ -594,14 +595,14 @@ export function PhoneLoginSetup({ profilePhone, onProfilePhone }) {
   };
 
   return (
-    <div style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid #EEEEF2' }}>
-      <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>Text message login</div>
-      <div style={{ fontSize: 12, color: PUBLIC_MUTED, marginBottom: 12, lineHeight: 1.45 }}>
+    <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid rgba(255,255,255,0.12)' }}>
+      <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 8, color: '#F4F5F8' }}>Text message login</div>
+      <div style={{ fontSize: 14, color: '#C5C7D1', marginBottom: 12, lineHeight: 1.45 }}>
         Verify your mobile so you can get a login code by text (same number every time).
       </div>
       {step !== 'done' && (
         <>
-          <label htmlFor="profile-phone" style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 6 }}>Mobile number</label>
+          <label htmlFor="profile-phone" style={{ display: 'block', fontSize: 14, fontWeight: 700, marginBottom: 8, color: '#C5C7D1' }}>Mobile number</label>
           <input
             id="profile-phone"
             value={phone}
@@ -609,8 +610,8 @@ export function PhoneLoginSetup({ profilePhone, onProfilePhone }) {
             placeholder="(555) 000-0000"
             type="tel"
             style={{
-              width: '100%', background: '#F9F9FB', border: '1px solid #E4E4EA', borderRadius: 12,
-              padding: '10px 14px', fontSize: 14, fontFamily: BRAND_FONT, marginBottom: 10, boxSizing: 'border-box',
+              width: '100%', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 16,
+              padding: '12px 16px', fontSize: 16, fontFamily: BRAND_FONT, marginBottom: 8, boxSizing: 'border-box', color: '#F4F5F8', minHeight: 44,
             }}
           />
           {step === 'code' && (
@@ -623,9 +624,9 @@ export function PhoneLoginSetup({ profilePhone, onProfilePhone }) {
                 placeholder="6-digit code"
                 inputMode="numeric"
                 style={{
-                  width: '100%', background: '#fff', border: '1px solid #E4E4EA', borderRadius: 12,
-                  padding: '10px 14px', fontSize: 16, fontWeight: 700, letterSpacing: '0.15em',
-                  fontFamily: BRAND_FONT, marginBottom: 10, boxSizing: 'border-box',
+                  width: '100%', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 16,
+                  padding: '12px 16px', fontSize: 16, fontWeight: 700, letterSpacing: '0.15em',
+                  fontFamily: BRAND_FONT, marginBottom: 8, boxSizing: 'border-box', color: '#F4F5F8', minHeight: 44,
                 }}
               />
             </>

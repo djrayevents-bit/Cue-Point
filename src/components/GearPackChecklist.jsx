@@ -383,7 +383,7 @@ export function GearPackChecklist({
           style={{
             width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 10,
             padding: "14px 16px", borderRadius: 14, border: "none", cursor: "pointer",
-            background: "#fff", color: "#16161A", fontWeight: 800, fontSize: 15, fontFamily: "inherit",
+            background: "rgba(12,14,24,0.62)", color: "#F4F5F8", fontWeight: 800, fontSize: 15, fontFamily: "inherit",
             minHeight: 48,
           }}
         >
@@ -576,7 +576,7 @@ function ScanSheet({ C, status, message, rewriteRows = [], onClose }) {
       <div
         onClick={(e) => e.stopPropagation()}
         style={{
-          width: "100%", maxWidth: 420, background: "#fff", borderRadius: 24,
+          width: "100%", maxWidth: 420, background: "rgba(12,14,24,0.62)", borderRadius: 24,
           padding: "28px 22px 22px", textAlign: "center",
           boxShadow: "0 24px 64px rgba(0,0,0,0.28)",
           maxHeight: "88vh", overflowY: "auto",

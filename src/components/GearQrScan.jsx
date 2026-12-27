@@ -54,7 +54,7 @@ export function GearQrScanSheet({ onTagId, onClose }) {
       <div
         onClick={(event) => event.stopPropagation()}
         style={{
-          width: "100%", maxWidth: 420, background: "#fff", borderRadius: 24,
+          width: "100%", maxWidth: 420, background: "rgba(12,14,24,0.62)", borderRadius: 24,
           padding: "22px 18px 18px", fontFamily: BRAND_FONT,
         }}
       >

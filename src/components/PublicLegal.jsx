@@ -5,7 +5,7 @@ export const PRIVACY_HREF = "/privacy";
 export const TERMS_HREF = "/terms";
 export const PUBLIC_CONTACT_EMAIL = "djrayevents@gmail.com";
 export const PUBLIC_SUPPORT_EMAIL = "support@cuepointplanning.com";
-export const PUBLIC_MUTED = "#4B4B55";
+export const PUBLIC_MUTED = "var(--cp-muted, #C5C7D1)";
 
 const linkStyle = {
   color: BRAND_ACCENT,
@@ -70,7 +70,7 @@ export function ConsentCheckbox({
         gap: 10,
         fontSize: 13,
         lineHeight: 1.5,
-        color: "#16161A",
+        color: "var(--cp-text, #F4F5F8)",
         fontFamily: BRAND_FONT,
         cursor: "pointer",
       }}
@@ -150,7 +150,7 @@ export function PublicLegalFooter({
         fontFamily: BRAND_FONT,
       }}
     >
-      <div style={{ fontWeight: 700, color: "#16161A" }}>{name}</div>
+      <div style={{ fontWeight: 700, color: "var(--cp-text, #F4F5F8)" }}>{name}</div>
       <div>Rhode Island{extra ? ` · ${extra}` : ""}</div>
       {phone ? (
         <div>

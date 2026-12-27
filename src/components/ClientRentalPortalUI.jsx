@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from "react";
-import { BRAND_FONT, BRAND_RADIUS, TYPE } from "../brand";
+import { BRAND_FONT, BRAND_RADIUS, TYPE, GLASS_SURFACE, STAGE_BACKGROUND } from "../brand";
+import HeroMetric from "./HeroMetric";
+import { resolveHeroMetric } from "../heroMetric";
 import { CueMark } from "./CuePointLogo";
 import { formatDisplayTime } from "../timeFormat";
 import { invoicePaidAmount } from "../eventMoney";
@@ -76,8 +78,8 @@ function Icon({ d, size = 18, color = "currentColor" }) {
 function Card({ children, style }) {
   return (
     <div style={{
-      background: "#fff", border: "1px solid #EEEEF2", borderRadius: BRAND_RADIUS.card,
-      padding: "18px 18px", boxShadow: "0 2px 10px rgba(22,22,26,0.04)", ...style,
+      ...GLASS_SURFACE, borderRadius: BRAND_RADIUS.card,
+      padding: "16px 16px", ...style,
     }}>{children}</div>
   );
 }
@@ -89,7 +91,7 @@ function TaskRow({ title, sub, ctaLabel, onClick, color, brand }) {
       onClick={onClick}
       style={{
         width: "100%", display: "flex", alignItems: "center", gap: 12, textAlign: "left",
-        background: "#fff", border: "1px solid #EEEEF2", borderRadius: 14, padding: "14px 16px",
+        background: "rgba(12,14,24,0.62)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 14, padding: "14px 16px",
         cursor: "pointer", fontFamily: FONT, marginBottom: 10,
       }}
     >
@@ -101,7 +103,7 @@ function TaskRow({ title, sub, ctaLabel, onClick, color, brand }) {
       </div>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontWeight: 800, fontSize: 14 }}>{title}</div>
-        {sub && <div style={{ fontSize: 12, color: "#6B6B76", marginTop: 2 }}>{sub}</div>}
+        {sub && <div style={{ fontSize: 12, color: "#C5C7D1", marginTop: 2 }}>{sub}</div>}
       </div>
       <span style={{ fontSize: 12, fontWeight: 800, color: brand }}>{ctaLabel || "Open"} ›</span>
     </button>
@@ -218,16 +220,18 @@ export default function ClientRentalPortalUI({
 
   const sidebar = (
     <aside style={{
-      width: 248, flexShrink: 0, background: "#fff", borderRight: "1px solid #EEEFF3",
-      display: "flex", flexDirection: "column", padding: "22px 16px 16px", height: "100%",
+      width: 248, flexShrink: 0, background: "rgba(10,12,22,0.72)", borderRight: "1px solid rgba(255,255,255,0.12)",
+      display: "flex", flexDirection: "column", padding: "24px 16px 16px", height: "100%",
+      backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)",
+      boxShadow: "inset 0 1px 0 rgba(255, 168, 92, 0.28)",
     }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 8px 22px" }}>
         {logoPhoto
           ? <img src={logoPhoto} alt={`${djName} logo`} style={{ width: 36, height: 36, borderRadius: 10, objectFit: "contain" }} />
           : <CueMark size={36} tileFill={brand} barFill="#fff" />}
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontWeight: 800, fontSize: 15, color: "#16161A", lineHeight: 1.2 }}>{djName}</div>
-          <div style={{ fontSize: 11, color: "#4B4B55", marginTop: 2 }}>Rental portal</div>
+          <div style={{ fontWeight: 800, fontSize: 15, color: "#F4F5F8", lineHeight: 1.2 }}>{djName}</div>
+          <div style={{ fontSize: 11, color: "#C5C7D1", marginTop: 2 }}>Rental portal</div>
         </div>
       </div>
       <nav style={{ flex: 1, display: "flex", flexDirection: "column", gap: 4 }}>
@@ -237,11 +241,11 @@ export default function ClientRentalPortalUI({
             <button key={item.id} type="button" onClick={() => go(item.id)} style={{
               display: "flex", alignItems: "center", gap: 10, width: "100%",
               background: on ? tint(brand, 0.12) : "transparent",
-              color: on ? brand : "#3F3F46",
+              color: on ? brand : "#C5C7D1",
               border: "none", borderRadius: 12, padding: "10px 12px",
               fontWeight: on ? 800 : 600, fontSize: 14, fontFamily: FONT, cursor: "pointer", textAlign: "left",
             }}>
-              <Icon d={item.icon} size={17} color={on ? brand : "#4B4B55"} />
+              <Icon d={item.icon} size={17} color={on ? brand : "#C5C7D1"} />
               <span style={{ flex: 1 }}>{item.label}</span>
               {item.badge ? (
                 <span style={{
@@ -253,26 +257,26 @@ export default function ClientRentalPortalUI({
           );
         })}
       </nav>
-      <div style={{ background: "#F6F6FA", borderRadius: 16, padding: "14px 16px", marginTop: 16 }}>
-        <div style={{ ...TYPE.label, color: "#4B4B55", marginBottom: 4 }}>
+      <div style={{ background: "rgba(255,255,255,0.06)", borderRadius: 16, padding: "14px 16px", marginTop: 16 }}>
+        <div style={{ ...TYPE.label, color: "#C5C7D1", marginBottom: 4 }}>
           {rental?.fulfillmentType === "dropoff" ? "Drop-off" : "Pickup"}
         </div>
         <div style={{ fontSize: 22, fontWeight: 900, letterSpacing: "-0.03em" }}>
           {days == null ? "—" : days === 0 ? "Today" : days > 0 ? `${days} day${days === 1 ? "" : "s"}` : "Done"}
         </div>
-        <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 4 }}>
+        <div style={{ fontSize: 12, color: "#C5C7D1", marginTop: 4 }}>
           {fmtDate(rental?.startDate, { weekday: "long", month: "long", day: "numeric" })}
           {rental?.pickupTime ? ` · ${formatDisplayTime(rental.pickupTime)}` : ""}
         </div>
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "16px 6px 4px" }}>
         <div style={{
-          width: 36, height: 36, borderRadius: "50%", background: "#16161A", color: "#fff",
+          width: 36, height: 36, borderRadius: "50%", background: "rgba(12,14,24,0.72)", color: "#fff",
           display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 12,
         }}>{initials(clientName)}</div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontWeight: 800, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{clientName}</div>
-          <div style={{ fontSize: 11, color: "#4B4B55" }}>Rental client</div>
+          <div style={{ fontSize: 11, color: "#C5C7D1" }}>Rental client</div>
         </div>
       </div>
     </aside>
@@ -280,32 +284,30 @@ export default function ClientRentalPortalUI({
 
   const home = (
     <div>
-      <div style={{
-        background: `linear-gradient(135deg, ${brand}, ${tint(brand, 0.75)})`,
-        borderRadius: 18, padding: "28px 24px", color: "#fff", marginBottom: 18,
-      }}>
-        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", opacity: 0.85, marginBottom: 8 }}>
-          Gear rental portal
-        </div>
-        <h1 style={{ margin: 0, fontSize: 28, fontWeight: 900, letterSpacing: "-0.03em", lineHeight: 1.15 }}>{rentalName}</h1>
-        <div style={{ marginTop: 10, fontSize: 14, opacity: 0.92 }}>
-          {[dateLine, rental?.venue].filter(Boolean).join(" · ")}
-        </div>
+      <div style={{ marginBottom: 24 }}>
+        <HeroMetric
+          kicker="Gear rental"
+          metric={resolveHeroMetric({
+            nextEvent: { date: rental?.startDate, startTime: rental?.pickupTime, name: rentalName },
+            rentalCount: 1,
+          })}
+          detail={[rentalName, dateLine, rental?.venue].filter(Boolean).join(" · ")}
+        />
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12, marginBottom: 18 }}>
         <Card>
-          <div style={{ fontSize: 11, fontWeight: 700, color: "#4B4B55", textTransform: "uppercase", letterSpacing: "0.06em" }}>Status</div>
+          <div style={{ fontSize: 11, fontWeight: 700, color: "#C5C7D1", textTransform: "uppercase", letterSpacing: "0.06em" }}>Status</div>
           <div style={{ fontWeight: 800, fontSize: 16, marginTop: 6 }}>
             {contract?.status === "Signed" ? "Agreement signed" : contract ? "Agreement pending" : "In progress"}
           </div>
         </Card>
         <Card>
-          <div style={{ fontSize: 11, fontWeight: 700, color: "#4B4B55", textTransform: "uppercase", letterSpacing: "0.06em" }}>Gear</div>
+          <div style={{ fontSize: 11, fontWeight: 700, color: "#C5C7D1", textTransform: "uppercase", letterSpacing: "0.06em" }}>Gear</div>
           <div style={{ fontWeight: 800, fontSize: 16, marginTop: 6 }}>{gearItems.length} item{gearItems.length === 1 ? "" : "s"}</div>
         </Card>
         <Card>
-          <div style={{ fontSize: 11, fontWeight: 700, color: "#4B4B55", textTransform: "uppercase", letterSpacing: "0.06em" }}>Balance</div>
+          <div style={{ fontSize: 11, fontWeight: 700, color: "#C5C7D1", textTransform: "uppercase", letterSpacing: "0.06em" }}>Balance</div>
           <div style={{ fontWeight: 800, fontSize: 16, marginTop: 6 }}>{invoice ? dollars(due) : "—"}</div>
         </Card>
       </div>
@@ -323,7 +325,7 @@ export default function ClientRentalPortalUI({
       {qLeft === 0 && (!contract || contract.status === "Signed") && due <= 0 && (
         <Card>
           <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 6 }}>You're all set</div>
-          <div style={{ fontSize: 13, color: "#6B6B76", lineHeight: 1.5 }}>
+          <div style={{ fontSize: 13, color: "#C5C7D1", lineHeight: 1.5 }}>
             {djName} has everything they need for this rental. Review gear or documents anytime.
           </div>
         </Card>
@@ -333,8 +335,8 @@ export default function ClientRentalPortalUI({
         <Card style={{ marginTop: 16 }}>
           <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 8 }}>Venue</div>
           <div style={{ fontWeight: 700, fontSize: 14 }}>{rental.venue || "Venue"}</div>
-          {rental.venueAddress && <div style={{ fontSize: 13, color: "#6B6B76", marginTop: 4, lineHeight: 1.45 }}>{rental.venueAddress}</div>}
-          {rental.venueRoom && <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 6 }}>Room · {rental.venueRoom}</div>}
+          {rental.venueAddress && <div style={{ fontSize: 13, color: "#C5C7D1", marginTop: 4, lineHeight: 1.45 }}>{rental.venueAddress}</div>}
+          {rental.venueRoom && <div style={{ fontSize: 12, color: "#C5C7D1", marginTop: 6 }}>Room · {rental.venueRoom}</div>}
         </Card>
       )}
     </div>
@@ -343,18 +345,18 @@ export default function ClientRentalPortalUI({
   const gear = (
     <div>
       <h2 style={{ margin: "0 0 6px", fontSize: 22, fontWeight: 900 }}>Gear on this rental</h2>
-      <p style={{ margin: "0 0 16px", fontSize: 13, color: "#6B6B76" }}>What you’re renting — quantities included.</p>
+      <p style={{ margin: "0 0 16px", fontSize: 13, color: "#C5C7D1" }}>What you’re renting — quantities included.</p>
       <Card>
         {gearItems.length === 0 ? (
-          <div style={{ color: "#6B6B76", fontSize: 13 }}>Gear list will appear here once your DJ adds items.</div>
+          <div style={{ color: "#C5C7D1", fontSize: 13 }}>Gear list will appear here once your DJ adds items.</div>
         ) : gearItems.map((it, i) => (
           <div key={`${it.name}-${i}`} style={{
             display: "flex", justifyContent: "space-between", gap: 12, padding: "12px 0",
-            borderBottom: i < gearItems.length - 1 ? "1px solid #EEEEF2" : "none",
+            borderBottom: i < gearItems.length - 1 ? "1px solid rgba(255,255,255,0.12)" : "none",
           }}>
             <div>
               <div style={{ fontWeight: 700, fontSize: 14 }}>{it.name}</div>
-              {it.category && <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 2 }}>{it.category}</div>}
+              {it.category && <div style={{ fontSize: 12, color: "#C5C7D1", marginTop: 2 }}>{it.category}</div>}
             </div>
             <div style={{ fontWeight: 800, fontSize: 14 }}>×{it.qty || 1}</div>
           </div>
@@ -366,7 +368,7 @@ export default function ClientRentalPortalUI({
   const questionnairePage = (
     <div>
       <h2 style={{ margin: "0 0 6px", fontSize: 22, fontWeight: 900 }}>Rental form</h2>
-      <p style={{ margin: "0 0 16px", fontSize: 13, color: "#6B6B76" }}>
+      <p style={{ margin: "0 0 16px", fontSize: 13, color: "#C5C7D1" }}>
         Artwork, logos, and details for this rental (including LED Poster content when needed).
       </p>
       {submittedQ || questionnaire?.status === "Completed" ? (
@@ -378,24 +380,24 @@ export default function ClientRentalPortalUI({
             <Icon d={ICONS.check} size={20} color={brand} />
           </div>
           <div style={{ fontWeight: 800, fontSize: 18, marginBottom: 6 }}>Form submitted</div>
-          <div style={{ fontSize: 13, color: "#6B6B76" }}>Thanks — {djName} has your answers.</div>
+          <div style={{ fontSize: 13, color: "#C5C7D1" }}>Thanks — {djName} has your answers.</div>
         </Card>
       ) : (
         <>
-          <div style={{ marginBottom: 14, fontSize: 12, fontWeight: 700, color: "#6B6B76" }}>
+          <div style={{ marginBottom: 14, fontSize: 12, fontWeight: 700, color: "#C5C7D1" }}>
             {qAnswered}/{qTotal} answered
           </div>
           {qBlocks.map(({ sec, qs }) => (
             <Card key={sec.id || sec.label} style={{ marginBottom: 14, padding: 0, overflow: "hidden" }}>
-              <div style={{ padding: "14px 18px", background: tint(brand, 0.06), borderBottom: "1px solid #EEEEF2" }}>
+              <div style={{ padding: "14px 18px", background: tint(brand, 0.06), borderBottom: "1px solid rgba(255,255,255,0.12)" }}>
                 <div style={{ fontWeight: 800, fontSize: 14, color: brand }}>{sec.label || sec.id}</div>
-                {sec.desc && <div style={{ fontSize: 12, color: "#6B6B76", marginTop: 4 }}>{sec.desc}</div>}
+                {sec.desc && <div style={{ fontSize: 12, color: "#C5C7D1", marginTop: 4 }}>{sec.desc}</div>}
               </div>
               <div style={{ padding: "16px 18px", display: "flex", flexDirection: "column", gap: 16 }}>
                 {qs.map((q) => (
                   <div key={q.id}>
                     <label style={{
-                      display: "block", fontSize: 12, fontWeight: 700, color: "#6B6B76",
+                      display: "block", fontSize: 12, fontWeight: 700, color: "#C5C7D1",
                       textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 8,
                     }}>
                       {q.q}
@@ -408,8 +410,8 @@ export default function ClientRentalPortalUI({
                         onChange={(val) => onChangeAnswer?.(q.id, val)}
                         inputStyle={{
                           width: "100%", boxSizing: "border-box", padding: "11px 12px",
-                          border: "1px solid #E4E4EA", borderRadius: BRAND_RADIUS.field,
-                          background: "#FAFAFB", fontSize: 14, fontFamily: FONT, outline: "none",
+                          border: "1px solid rgba(255,255,255,0.12)", borderRadius: BRAND_RADIUS.field,
+                          background: "rgba(255,255,255,0.06)", fontSize: 14, fontFamily: FONT, outline: "none",
                         }}
                       />
                     ) : null}
@@ -445,22 +447,22 @@ export default function ClientRentalPortalUI({
   const documents = (
     <div>
       <h2 style={{ margin: "0 0 6px", fontSize: 22, fontWeight: 900 }}>Documents</h2>
-      <p style={{ margin: "0 0 16px", fontSize: 13, color: "#6B6B76" }}>Rental agreement and related paperwork.</p>
+      <p style={{ margin: "0 0 16px", fontSize: 13, color: "#C5C7D1" }}>Rental agreement and related paperwork.</p>
       {!contract ? (
         <Card>
-          <div style={{ fontSize: 13, color: "#6B6B76" }}>No agreement attached yet. Your DJ will send one when ready.</div>
+          <div style={{ fontSize: 13, color: "#C5C7D1" }}>No agreement attached yet. Your DJ will send one when ready.</div>
         </Card>
       ) : contract.status === "Signed" ? (
         <Card>
           <div style={{ fontWeight: 800, fontSize: 16, color: "#16A34A", marginBottom: 6 }}>Signed</div>
-          <div style={{ fontSize: 13, color: "#6B6B76", marginBottom: 12 }}>
-            Signed by <strong style={{ color: "#16161A" }}>{contract.signedBy}</strong>
+          <div style={{ fontSize: 13, color: "#C5C7D1", marginBottom: 12 }}>
+            Signed by <strong style={{ color: "#F4F5F8" }}>{contract.signedBy}</strong>
             {contract.signedAt ? ` on ${contract.signedAt}` : ""}
           </div>
           {contract.filledBody && (
-            <div style={{
+            <div className="print-sheet" style={{
               fontSize: 14, lineHeight: 1.7, color: "#18181B", fontFamily: "Georgia, serif",
-              maxHeight: 420, overflow: "auto", borderTop: "1px solid #EEEEF2", paddingTop: 14,
+              maxHeight: 420, overflow: "auto", borderTop: "1px solid #E4E4E8", padding: 16, background: "#fff", borderRadius: 12,
             }}
               dangerouslySetInnerHTML={{ __html: contractBodyHtml(contract.filledBody) }}
             />
@@ -469,43 +471,43 @@ export default function ClientRentalPortalUI({
       ) : (
         <Card>
           <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 4 }}>{contract.name || "Rental agreement"}</div>
-          <div style={{ fontSize: 13, color: "#6B6B76", marginBottom: 14 }}>
+          <div style={{ fontSize: 13, color: "#C5C7D1", marginBottom: 14 }}>
             Status: {contract.status || "Awaiting Signature"}
             {contract.value != null ? ` · ${dollars(contract.value)}` : ""}
           </div>
           {contract.filledBody && (
-            <div style={{
+            <div className="print-sheet" style={{
               fontSize: 14, lineHeight: 1.7, color: "#18181B", fontFamily: "Georgia, serif",
-              maxHeight: 320, overflow: "auto", border: "1px solid #EEEEF2", borderRadius: 12,
-              padding: 14, marginBottom: 16, background: "#FAFAFB",
+              maxHeight: 320, overflow: "auto", border: "1px solid #E4E4E8", borderRadius: 12,
+              padding: 14, marginBottom: 16, background: "#fff",
             }}
               dangerouslySetInnerHTML={{ __html: contractBodyHtml(contract.filledBody) }}
             />
           )}
-          <label htmlFor="rental-sign-name" style={{ display: "block", fontSize: 11, fontWeight: 700, color: "#4B4B55", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>Full legal name</label>
+          <label htmlFor="rental-sign-name" style={{ display: "block", fontSize: 11, fontWeight: 700, color: "#C5C7D1", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>Full legal name</label>
           <input
             id="rental-sign-name"
             value={signName}
             onChange={(e) => setSignName(e.target.value)}
             style={{
               width: "100%", boxSizing: "border-box", padding: "11px 12px", marginBottom: 12,
-              border: "1px solid #E4E4EA", borderRadius: BRAND_RADIUS.field, fontFamily: FONT, fontSize: 14,
+              border: "1px solid rgba(255,255,255,0.12)", borderRadius: BRAND_RADIUS.field, fontFamily: FONT, fontSize: 14,
             }}
           />
-          <div id="rental-sign-preview-label" style={{ fontSize: 11, fontWeight: 700, color: "#4B4B55", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>Signature</div>
+          <div id="rental-sign-preview-label" style={{ fontSize: 11, fontWeight: 700, color: "#C5C7D1", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>Signature</div>
           <button
             type="button"
             aria-labelledby="rental-sign-preview-label"
             onClick={() => setSignDrawn(true)}
             style={{
-              width: "100%", height: 88, borderRadius: 12, border: `2px dashed ${signDrawn ? brand : "#E4E4EA"}`,
+              width: "100%", height: 88, borderRadius: 12, border: `2px dashed ${signDrawn ? brand : "rgba(255,255,255,0.12)"}`,
               display: "grid", placeItems: "center", cursor: "pointer", marginBottom: 14,
-              background: signDrawn ? tint(brand, 0.06) : "#FAFAFB",
+              background: signDrawn ? tint(brand, 0.06) : "rgba(255,255,255,0.06)",
             }}
           >
             {signDrawn && signName
               ? <span style={{ fontFamily: "cursive", fontSize: 30, color: brand }}>{signName}</span>
-              : <span style={{ color: "#4B4B55", fontSize: 13 }}>Activate to sign</span>}
+              : <span style={{ color: "#C5C7D1", fontSize: 13 }}>Activate to sign</span>}
           </button>
           <div style={{ marginBottom: 12 }}>
             <EsignConsent id="rental-esign-consent" checked={esignConsent} onChange={setEsignConsent} />
@@ -531,15 +533,15 @@ export default function ClientRentalPortalUI({
   const payment = (
     <div>
       <h2 style={{ margin: "0 0 6px", fontSize: 22, fontWeight: 900 }}>Payments</h2>
-      <p style={{ margin: "0 0 16px", fontSize: 13, color: "#6B6B76" }}>Invoice summary for this rental. Online pay may be arranged by your DJ separately.</p>
+      <p style={{ margin: "0 0 16px", fontSize: 13, color: "#C5C7D1" }}>Invoice summary for this rental. Online pay may be arranged by your DJ separately.</p>
       {!invoice ? (
-        <Card><div style={{ fontSize: 13, color: "#6B6B76" }}>No invoice yet.</div></Card>
+        <Card><div style={{ fontSize: 13, color: "#C5C7D1" }}>No invoice yet.</div></Card>
       ) : (
         <Card>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 12, marginBottom: 14 }}>
             <div>
               <div style={{ fontWeight: 800, fontSize: 16 }}>Invoice {invoice.id}</div>
-              <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 4 }}>{invoice.status}</div>
+              <div style={{ fontSize: 12, color: "#C5C7D1", marginTop: 4 }}>{invoice.status}</div>
             </div>
             <div style={{ textAlign: "right" }}>
               <div style={{ fontWeight: 900, fontSize: 20 }}>{dollars(invoiceTotal)}</div>
@@ -547,7 +549,7 @@ export default function ClientRentalPortalUI({
             </div>
           </div>
           {(invoice.lineItems || []).map((li, i) => (
-            <div key={i} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderTop: "1px solid #EEEEF2", fontSize: 13 }}>
+            <div key={i} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderTop: "1px solid rgba(255,255,255,0.12)", fontSize: 13 }}>
               <span>{li.description} × {li.qty}</span>
               <span style={{ fontWeight: 700 }}>{dollars(li.amount)}</span>
             </div>
@@ -577,17 +579,17 @@ export default function ClientRentalPortalUI({
   const messagesPage = (
     <div>
       <h2 style={{ margin: "0 0 6px", fontSize: 22, fontWeight: 900 }}>Messages</h2>
-      <p style={{ margin: "0 0 16px", fontSize: 13, color: "#6B6B76" }}>Write here and the owner will see it on this rental.</p>
+      <p style={{ margin: "0 0 16px", fontSize: 13, color: "#C5C7D1" }}>Write here and the owner will see it on this rental.</p>
       <Card style={{ padding: 0, overflow: "hidden" }}>
-        <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12, minHeight: 240, background: "#FAFAFC" }}>
+        <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12, minHeight: 240, background: "rgba(255,255,255,0.04)" }}>
           {(messages || []).length === 0 ? (
-            <div style={{ color: "#4B4B55", fontSize: 13 }}>No messages yet.</div>
+            <div style={{ color: "#C5C7D1", fontSize: 13 }}>No messages yet.</div>
           ) : (messages || []).map((m) => {
             const mine = m.sender === "client";
             return (
               <div key={m.id} style={{ alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "82%" }}>
                 <div style={{
-                  background: mine ? brand : "#fff", color: mine ? "#fff" : "#16161A",
+                  background: mine ? brand : "#fff", color: mine ? "#fff" : "#F4F5F8",
                   border: mine ? "none" : "1px solid #EDEDF3",
                   borderRadius: mine ? "16px 16px 4px 16px" : "16px 16px 16px 4px",
                   padding: "10px 12px", fontSize: 14, whiteSpace: "pre-wrap",
@@ -615,11 +617,11 @@ export default function ClientRentalPortalUI({
     : home;
 
   return (
-    <div style={{ minHeight: "100vh", background: "#F4F4F8", fontFamily: FONT, color: "#16161A" }}>
+    <div className="cp-stage" style={{ minHeight: "100vh", background: STAGE_BACKGROUND, fontFamily: FONT, color: "#F4F5F8" }}>
       {/* Mobile top bar */}
       <div style={{
         display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12,
-        padding: "12px 16px", background: "#fff", borderBottom: "1px solid #EEEEF2",
+        padding: "12px 16px", background: "rgba(12,14,24,0.62)", borderBottom: "1px solid rgba(255,255,255,0.12)",
       }} className="rental-portal-mobile-bar">
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           {logoPhoto
@@ -627,21 +629,21 @@ export default function ClientRentalPortalUI({
             : <CueMark size={32} tileFill={brand} barFill="#fff" />}
           <div>
             <div style={{ fontWeight: 800, fontSize: 14 }}>{djName}</div>
-            <div style={{ fontSize: 11, color: "#4B4B55" }}>Rental portal</div>
+            <div style={{ fontSize: 11, color: "#C5C7D1" }}>Rental portal</div>
           </div>
         </div>
         <button type="button" onClick={() => setNavOpen((v) => !v)} style={{
-          border: `1px solid #E4E4EA`, background: "#FAFAFB", borderRadius: 10, padding: "8px 12px",
+          border: `1px solid rgba(255,255,255,0.12)`, background: "rgba(255,255,255,0.06)", borderRadius: 10, padding: "8px 12px",
           fontWeight: 700, fontSize: 12, fontFamily: FONT, cursor: "pointer",
         }}>{navOpen ? "Close" : "Menu"}</button>
       </div>
       {navOpen && (
-        <div style={{ background: "#fff", borderBottom: "1px solid #EEEEF2", padding: 12, display: "grid", gap: 6 }}>
+        <div style={{ background: "rgba(12,14,24,0.62)", borderBottom: "1px solid rgba(255,255,255,0.12)", padding: 12, display: "grid", gap: 6 }}>
           {nav.map((item) => (
             <button key={item.id} type="button" onClick={() => go(item.id)} style={{
               textAlign: "left", padding: "12px 14px", borderRadius: 12, border: "none",
               background: active === item.id ? tint(brand, 0.12) : "transparent",
-              color: active === item.id ? brand : "#16161A", fontWeight: 700, fontFamily: FONT, cursor: "pointer",
+              color: active === item.id ? brand : "#F4F5F8", fontWeight: 700, fontFamily: FONT, cursor: "pointer",
             }}>{item.label}</button>
           ))}
         </div>

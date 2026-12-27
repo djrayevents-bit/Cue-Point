@@ -29,7 +29,9 @@ class PhoneHubBoundary extends Component {
     return this.props.children;
   }
 }
-import { BRAND_ACCENT, BRAND_ACCENT_SOFT, BRAND_FONT, BRAND_GRADIENT } from "../brand";
+import { BRAND_ACCENT, BRAND_ACCENT_SOFT, BRAND_FONT, BRAND_GRADIENT, GLASS_SURFACE, STAGE_BACKGROUND } from "../brand";
+import HeroMetric, { StatusPill } from "./HeroMetric";
+import { resolveHeroMetric } from "../heroMetric";
 import { BusinessSwitcherChips } from "./BusinessSwitcher";
 import { eventPaidTotals } from "../eventMoney";
 import {
@@ -61,7 +63,7 @@ const TABS = [
 ];
 
 const TabIcon = ({ id, active, color }) => {
-  const c = active ? color : "#8E8E93";
+  const c = active ? color : "#C5C7D1";
   const s = 22;
   if (id === "home") {
     return (
@@ -194,12 +196,10 @@ function PhoneMonthCalendar({ C, events, meetings = [], selectedISO, onSelectDay
         </button>
       </div>
 
-      <div style={{
-        background: "linear-gradient(180deg, #FFFFFF 0%, #FBFBFD 100%)",
-        borderRadius: 22,
-        padding: "14px 12px 12px",
-        boxShadow: "0 8px 24px rgba(22,22,26,0.06)",
-        border: `1px solid ${C.border}`,
+      <div className="cp-glass" style={{
+        ...GLASS_SURFACE,
+        borderRadius: 24,
+        padding: "16px 16px 16px",
       }}
       >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12, padding: "0 4px" }}>
@@ -209,7 +209,7 @@ function PhoneMonthCalendar({ C, events, meetings = [], selectedISO, onSelectDay
             onClick={() => setViewDate(new Date(year, month - 1, 1))}
             style={{
               width: 36, height: 36, borderRadius: 12, border: `1px solid ${C.border}`,
-              background: "#fff", color: C.text, cursor: "pointer", fontSize: 18, fontFamily: BRAND_FONT,
+              background: "rgba(255,255,255,0.06)", color: C.text, cursor: "pointer", fontSize: 18, fontFamily: BRAND_FONT,
             }}
           >
             ‹
@@ -236,7 +236,7 @@ function PhoneMonthCalendar({ C, events, meetings = [], selectedISO, onSelectDay
             onClick={() => setViewDate(new Date(year, month + 1, 1))}
             style={{
               width: 36, height: 36, borderRadius: 12, border: `1px solid ${C.border}`,
-              background: "#fff", color: C.text, cursor: "pointer", fontSize: 18, fontFamily: BRAND_FONT,
+              background: "rgba(255,255,255,0.06)", color: C.text, cursor: "pointer", fontSize: 18, fontFamily: BRAND_FONT,
             }}
           >
             ›
@@ -285,7 +285,7 @@ function PhoneMonthCalendar({ C, events, meetings = [], selectedISO, onSelectDay
         {selectedEvents.length === 0 ? (
           <div style={{
             display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12,
-            padding: "14px 16px", borderRadius: 16, background: "#fff", border: `1px solid ${C.border}`,
+            padding: "14px 16px", borderRadius: 16, background: "rgba(12,14,24,0.62)", border: `1px solid ${C.border}`,
           }}
           >
             <div>
@@ -311,7 +311,7 @@ function PhoneMonthCalendar({ C, events, meetings = [], selectedISO, onSelectDay
                 type="button"
                 onClick={() => (ev.kind === "meeting" ? setSection("meetings") : onOpenEventDetail?.(ev.id))}
                 style={{
-                  textAlign: "left", background: "#fff", border: `1px solid ${C.border}`, borderRadius: 16,
+                  textAlign: "left", background: "rgba(12,14,24,0.62)", border: `1px solid ${C.border}`, borderRadius: 16,
                   padding: "14px 16px", cursor: "pointer", fontFamily: BRAND_FONT,
                   display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10,
                 }}
@@ -412,7 +412,7 @@ function PhoneAddTaskSheet({ C, events, onClose, onSave }) {
     >
       <div
         style={{
-          width: "100%", maxWidth: 480, background: "#fff",
+          width: "100%", maxWidth: 480, background: "rgba(12,14,24,0.62)",
           borderRadius: "24px 24px 0 0",
           fontFamily: BRAND_FONT, boxShadow: "0 -8px 40px rgba(22,22,26,0.18)",
           maxHeight: kbPad > 0 ? `calc(100vh - ${kbPad}px)` : "92vh",
@@ -512,9 +512,9 @@ function PhoneAddTaskSheet({ C, events, onClose, onSave }) {
                     style={{
                       border: "none", cursor: "pointer", fontFamily: BRAND_FONT,
                       padding: "10px 8px", borderRadius: 11, fontWeight: 800, fontSize: 13,
-                      background: active ? "#fff" : "transparent",
-                      color: active ? C.text : C.muted,
-                      boxShadow: active ? "0 1px 4px rgba(22,22,26,0.08)" : "none",
+                      background: active ? "rgba(255,255,255,0.12)" : "transparent",
+                      color: active ? "#fff" : C.muted,
+                      boxShadow: active ? "inset 0 1px 0 rgba(255, 168, 92, 0.28)" : "none",
                     }}
                   >
                     {p}
@@ -576,7 +576,7 @@ function PhoneAddTaskSheet({ C, events, onClose, onSave }) {
         <div style={{
           flexShrink: 0, display: "flex", gap: 10, padding: "12px 20px",
           paddingBottom: "max(16px, env(safe-area-inset-bottom))",
-          borderTop: `1px solid ${C.border}`, background: "#fff",
+          borderTop: `1px solid ${C.border}`, background: "rgba(12,14,24,0.62)",
         }}
         >
           <button
@@ -642,6 +642,12 @@ function PhoneHome({
   const year = today.getFullYear();
   const yearEvents = (events || []).filter((e) => e.date && new Date(`${e.date}T00:00:00`).getFullYear() === year);
   const remaining = yearEvents.filter((e) => new Date(`${e.date}T00:00:00`) >= todayStart).length;
+  const homeHero = resolveHeroMetric({
+    nextEvent,
+    remainingEvents: remaining,
+    rentalCount: 0,
+    activeCount: remaining,
+  });
   const needCharge = (invoices || []).filter((i) => i.status === "Unpaid" || i.status === "Overdue").length;
 
   const ytdBooked = yearEvents.reduce((s, e) => s + (Number(e.totalFee) || 0), 0);
@@ -707,7 +713,7 @@ function PhoneHome({
   };
 
   return (
-    <div style={{ padding: "8px 16px 120px", width: "100%", boxSizing: "border-box", fontFamily: BRAND_FONT }}>
+    <div style={{ padding: "8px 16px 120px", width: "100%", boxSizing: "border-box", fontFamily: BRAND_FONT, color: C.text }}>
       {showAddTask && (
         <PhoneAddTaskSheet
           C={C}
@@ -717,27 +723,31 @@ function PhoneHome({
         />
       )}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-        <CuePointLogo size={28} showText textSize={15} />
+        <CuePointLogo size={28} showText textSize={16} variant="dark" />
         <button
           type="button"
+          className="cp-icon-pill"
           onClick={() => setSection("settings")}
           style={{
-            width: 44, height: 44, borderRadius: "50%", border: "none", cursor: "pointer",
-            background: BRAND_ACCENT, color: "#fff", fontWeight: 800, fontSize: 12, fontFamily: BRAND_FONT,
+            width: 44, height: 44, borderRadius: "50%", cursor: "pointer",
+            background: "rgba(12,14,24,0.62)", color: "#fff", fontWeight: 800, fontSize: 14, fontFamily: BRAND_FONT,
+            border: "1px solid rgba(255,255,255,0.12)",
+            boxShadow: "inset 0 1px 0 rgba(255, 168, 92, 0.28)",
+            backdropFilter: "blur(20px)",
           }}
         >
           {(firstName || "DJ").slice(0, 2).toUpperCase()}
         </button>
       </div>
 
-      <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.14em", color: C.muted, marginBottom: 4 }}>{dateLabel}</div>
-      <div style={{ fontSize: 26, fontWeight: 900, letterSpacing: "-0.03em", color: C.text, marginBottom: 2 }}>
-        {greeting}, {firstName}
-      </div>
-      <div style={{ fontSize: 14, color: C.muted, marginBottom: 16 }}>
-        {nextEvent
-          ? (daysUntil === 0 ? "You have a gig today." : daysUntil === 1 ? "Next gig is tomorrow." : `Next gig in ${daysUntil} days.`)
-          : "Your month at a glance."}
+      <div style={{ marginBottom: 24 }}>
+        <HeroMetric
+          kicker={nextEvent ? "Next gig" : "This year"}
+          metric={homeHero}
+          detail={nextEvent
+            ? [nextEvent.name || nextEvent.client, nextEvent.venue].filter(Boolean).join(" · ")
+            : homeHero.caption}
+        />
       </div>
 
       <PhoneMonthCalendar
@@ -755,8 +765,8 @@ function PhoneHome({
         <div
           style={{
             width: "100%", textAlign: "left", marginBottom: 18,
-            background: BRAND_GRADIENT, borderRadius: 20, padding: "16px 18px",
-            boxShadow: "0 10px 28px rgba(108,77,246,0.28)", color: "#fff", fontFamily: BRAND_FONT,
+            ...GLASS_SURFACE, borderRadius: 24, padding: "16px 16px",
+            color: C.text, fontFamily: BRAND_FONT,
           }}
         >
           <button
@@ -764,19 +774,19 @@ function PhoneHome({
             onClick={() => onOpenEventDetail?.(nextEvent.id)}
             style={{
               width: "100%", textAlign: "left", cursor: "pointer",
-              background: "transparent", border: "none", padding: 0, color: "#fff", fontFamily: BRAND_FONT,
+              background: "transparent", border: "none", padding: 0, color: C.text, fontFamily: BRAND_FONT,
             }}
           >
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
-              <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: "0.08em", background: "rgba(0,0,0,0.22)", padding: "5px 10px", borderRadius: 999 }}>
-                {daysUntil === 0 ? "TODAY" : daysUntil === 1 ? "IN 1 DAY" : `IN ${daysUntil} DAYS`}
-              </span>
-              <span style={{ fontSize: 12, fontWeight: 800, opacity: 0.9 }}>Up next →</span>
+              <StatusPill tone={daysUntil === 0 ? "amber" : "blue"}>
+                {daysUntil === 0 ? "Today" : daysUntil === 1 ? "In 1 day" : `In ${daysUntil} days`}
+              </StatusPill>
+              <span style={{ fontSize: 14, fontWeight: 800, color: C.muted }}>Up next →</span>
             </div>
-            <div style={{ fontSize: 18, fontWeight: 900, letterSpacing: "-0.02em", marginBottom: 4, lineHeight: 1.2 }}>
+            <div style={{ fontSize: 16, fontWeight: 800, letterSpacing: "-0.02em", marginBottom: 4, lineHeight: 1.2 }}>
               {nextEvent.name || nextEvent.client || "Upcoming event"}
             </div>
-            <div style={{ fontSize: 13, opacity: 0.9 }}>
+            <div style={{ fontSize: 14, color: C.muted }}>
               {fmtDate(nextEvent.date)}
               {[nextEvent.venue, nextEvent.client].filter(Boolean).length
                 ? ` · ${[nextEvent.venue, nextEvent.client].filter(Boolean).join(" · ")}`
@@ -789,7 +799,7 @@ function PhoneHome({
               onClick={() => onOpenEventPack?.(nextEvent.id)}
               style={{
                 marginTop: 14, width: "100%", border: "none", borderRadius: 999, padding: "11px 14px",
-                background: "#fff", color: BRAND_ACCENT, fontWeight: 800, fontSize: 14, cursor: "pointer", fontFamily: BRAND_FONT,
+                background: BRAND_ACCENT, color: "#fff", fontWeight: 800, fontSize: 14, cursor: "pointer", fontFamily: BRAND_FONT, minHeight: 44,
               }}
             >
               Pack gear
@@ -800,7 +810,7 @@ function PhoneHome({
       {todayEvents.length > 1 && (
         <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 18 }}>
           {todayEvents.filter((ev) => String(ev.id) !== String(nextEvent?.id)).map((ev) => (
-            <div key={ev.id} style={{ background: "#fff", border: `1px solid ${C.border}`, borderRadius: 16, padding: "12px 14px" }}>
+            <div key={ev.id} style={{ background: "rgba(12,14,24,0.62)", border: `1px solid ${C.border}`, borderRadius: 16, padding: "12px 14px" }}>
               <div style={{ fontWeight: 800, fontSize: 14, color: C.text, marginBottom: 8 }}>{ev.name || ev.client || "Today's event"}</div>
               <button
                 type="button"
@@ -819,7 +829,7 @@ function PhoneHome({
 
       <div style={{
         display: "flex", gap: 0, marginBottom: 22, borderRadius: 16, overflow: "hidden",
-        background: "#fff", border: `1px solid ${C.border}`,
+        background: "rgba(12,14,24,0.62)", border: `1px solid ${C.border}`,
       }}
       >
         {[
@@ -853,7 +863,7 @@ function PhoneHome({
       {taskAlerts.length === 0 ? (
         <div style={{ fontSize: 13, color: C.muted, marginBottom: 22, padding: "2px 2px 0" }}>Nothing needs attention.</div>
       ) : (
-        <div style={{ background: "#fff", borderRadius: 18, border: `1px solid ${C.border}`, marginBottom: 22, overflow: "hidden" }}>
+        <div style={{ background: "rgba(12,14,24,0.62)", borderRadius: 18, border: `1px solid ${C.border}`, marginBottom: 22, overflow: "hidden" }}>
           {visibleTasks.map((row, i) => {
             const meta = kindMeta(row);
             return (
@@ -918,7 +928,7 @@ function PhoneHome({
             type="button"
             onClick={q.go}
             style={{
-              background: "#fff", border: `1px solid ${C.border}`, borderRadius: 16, padding: "14px 10px",
+              background: "rgba(12,14,24,0.62)", border: `1px solid ${C.border}`, borderRadius: 16, padding: "14px 10px",
               textAlign: "left", cursor: "pointer", fontFamily: BRAND_FONT,
             }}
           >
@@ -932,7 +942,7 @@ function PhoneHome({
       </div>
 
       <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.14em", color: C.muted, marginBottom: 10 }}>REVENUE SNAPSHOT</div>
-      <div style={{ background: "#fff", borderRadius: 18, border: `1px solid ${C.border}`, padding: 16, marginBottom: 8 }}>
+      <div style={{ background: "rgba(12,14,24,0.62)", borderRadius: 18, border: `1px solid ${C.border}`, padding: 16, marginBottom: 8 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 10 }}>
           <div>
             <div style={{ fontSize: 12, color: C.muted, marginBottom: 2 }}>Booked this year</div>
@@ -1054,7 +1064,7 @@ function PhoneEvents({
 
       <div style={{
         display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 4, padding: 4, marginBottom: 16,
-        background: "#ECECF2", borderRadius: 14,
+        background: "rgba(255,255,255,0.08)", borderRadius: 16,
       }}
       >
         {["Upcoming", "Leads", "Past"].map((t) => {
@@ -1067,9 +1077,9 @@ function PhoneEvents({
               style={{
                 border: "none", cursor: "pointer", fontFamily: BRAND_FONT, fontWeight: 800, fontSize: 13,
                 padding: "10px 8px", minHeight: 44, borderRadius: 11,
-                background: active ? "#fff" : "transparent",
-                color: active ? C.text : C.muted,
-                boxShadow: active ? "0 1px 3px rgba(22,22,26,0.08)" : "none",
+                background: active ? "rgba(255,255,255,0.12)" : "transparent",
+                color: active ? "#fff" : C.muted,
+                boxShadow: active ? "inset 0 1px 0 rgba(255, 168, 92, 0.28)" : "none",
               }}
             >
               {t}
@@ -1089,7 +1099,7 @@ function PhoneEvents({
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {rows.length === 0 ? (
           <div style={{
-            padding: "28px 18px", textAlign: "center", background: "#fff",
+            padding: "28px 18px", textAlign: "center", background: "rgba(12,14,24,0.62)",
             borderRadius: 18, border: `1px solid ${C.border}`,
           }}
           >
@@ -1131,7 +1141,7 @@ function PhoneEvents({
               }}
               style={{
                 display: "flex", gap: 14, alignItems: "stretch", textAlign: "left",
-                background: "#fff", border: `1px solid ${C.border}`, borderRadius: 18,
+                background: "rgba(12,14,24,0.62)", border: `1px solid ${C.border}`, borderRadius: 18,
                 padding: "14px 14px 14px 12px", cursor: "pointer", fontFamily: BRAND_FONT,
                 boxShadow: "0 2px 8px rgba(22,22,26,0.04)",
               }}
@@ -1278,7 +1288,7 @@ function PhoneNotifications({
                 onClick={() => openCard(card)}
                 style={{
                   display: "flex", gap: 12, alignItems: "flex-start", textAlign: "left",
-                  background: "#fff",
+                  background: "rgba(12,14,24,0.62)",
                   border: `1px solid ${C.border}`,
                   borderRadius: 18, padding: "14px 14px 14px 0", cursor: "pointer", fontFamily: BRAND_FONT,
                   boxShadow: "0 4px 14px rgba(22,22,26,0.05)",
@@ -1369,7 +1379,7 @@ function PhoneNotifications({
 
       {cards.length === 0 ? (
         <div style={{
-          padding: "36px 18px", textAlign: "center", background: "#fff",
+          padding: "36px 18px", textAlign: "center", background: "rgba(12,14,24,0.62)",
           borderRadius: 18, border: `1px solid ${C.border}`,
         }}
         >
@@ -1478,7 +1488,7 @@ const sectionLabelStyle = (C) => ({
 });
 
 const cardShell = (C) => ({
-  background: "#fff",
+  background: "rgba(12,14,24,0.62)",
   border: `1px solid ${C.border}`,
   borderRadius: 18,
   overflow: "hidden",
@@ -1610,7 +1620,7 @@ function PhoneContactDetail({
       disabled={disabled}
       style={{
         flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 6,
-        background: "#fff", border: `1px solid ${C.border}`, borderRadius: 16,
+        background: "rgba(12,14,24,0.62)", border: `1px solid ${C.border}`, borderRadius: 16,
         padding: "14px 8px", cursor: disabled ? "default" : "pointer",
         fontFamily: BRAND_FONT, opacity: disabled ? 0.45 : 1,
         boxShadow: "0 2px 8px rgba(22,22,26,0.04)",
@@ -1840,7 +1850,7 @@ function PhoneContactDetail({
                 onClick={onOpenFull}
                 style={{
                   width: "100%", display: "flex", alignItems: "center", gap: 12,
-                  padding: "12px 16px", background: "#fff", border: "none", cursor: "pointer",
+                  padding: "12px 16px", background: "rgba(12,14,24,0.62)", border: "none", cursor: "pointer",
                   borderBottom: i < documents.length - 1 ? `1px solid ${C.border}` : "none",
                   fontFamily: BRAND_FONT, textAlign: "left",
                 }}
@@ -1913,14 +1923,14 @@ function PhoneClients({ C, clients, events, onOpenFull, onSelectClient }) {
         placeholder="Search clients..."
         style={{
           width: "100%", boxSizing: "border-box", marginBottom: 14,
-          background: "#fff", border: `1px solid ${C.border}`, borderRadius: 14,
+          background: "rgba(12,14,24,0.62)", border: `1px solid ${C.border}`, borderRadius: 14,
           padding: "12px 14px", fontSize: 15, fontFamily: BRAND_FONT, color: C.text, outline: "none",
         }}
       />
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {filtered.length === 0 ? (
           <div style={{
-            padding: "28px 18px", textAlign: "center", background: "#fff",
+            padding: "28px 18px", textAlign: "center", background: "rgba(12,14,24,0.62)",
             borderRadius: 18, border: `1px solid ${C.border}`,
           }}
           >
@@ -1954,7 +1964,7 @@ function PhoneClients({ C, clients, events, onOpenFull, onSelectClient }) {
               onClick={() => onSelectClient?.(c)}
               style={{
                 display: "flex", gap: 12, alignItems: "center", textAlign: "left",
-                background: "#fff", border: `1px solid ${C.border}`, borderRadius: 18,
+                background: "rgba(12,14,24,0.62)", border: `1px solid ${C.border}`, borderRadius: 18,
                 padding: "14px", cursor: "pointer", fontFamily: BRAND_FONT,
                 boxShadow: "0 2px 8px rgba(22,22,26,0.04)",
               }}
@@ -2005,7 +2015,7 @@ function PhoneMore({ C, setSection, onSignOut }) {
             {name.toUpperCase()}
           </div>
           <div style={{
-            background: "#fff",
+            background: "rgba(12,14,24,0.62)",
             borderTop: `1px solid ${C.border}`,
             borderBottom: `1px solid ${C.border}`,
             overflow: "hidden",
@@ -2019,7 +2029,7 @@ function PhoneMore({ C, setSection, onSignOut }) {
                 onClick={() => setSection(item.section)}
                 style={{
                   width: "100%", display: "flex", alignItems: "center", gap: 12,
-                  padding: "14px 16px", minHeight: 44, background: "#fff", border: "none", cursor: "pointer",
+                  padding: "14px 16px", minHeight: 44, background: "rgba(12,14,24,0.62)", border: "none", cursor: "pointer",
                   borderBottom: i < items.length - 1 ? `1px solid ${C.border}` : "none",
                   fontFamily: BRAND_FONT, textAlign: "left", boxSizing: "border-box",
                 }}
@@ -2050,7 +2060,7 @@ function PhoneMore({ C, setSection, onSignOut }) {
           type="button"
           onClick={onSignOut}
           style={{
-            width: "100%", marginTop: 4, background: "#fff", border: `1px solid ${C.border}`,
+            width: "100%", marginTop: 4, background: "rgba(12,14,24,0.62)", border: `1px solid ${C.border}`,
             borderRadius: 16, padding: "14px", minHeight: 44, fontWeight: 800, color: C.muted, fontFamily: BRAND_FONT, cursor: "pointer",
           }}
         >
@@ -2246,7 +2256,7 @@ export function PhoneApp({
       style={{
         display: "flex", flexDirection: "column", height: "100%", minHeight: "100vh",
         width: "100%", maxWidth: "100vw", overflowX: "hidden", boxSizing: "border-box",
-        background: C.bg, fontFamily: BRAND_FONT,
+        background: STAGE_BACKGROUND, fontFamily: BRAND_FONT, color: C.text,
         paddingTop: "env(safe-area-inset-top)",
       }}
     >
@@ -2289,9 +2299,12 @@ export function PhoneApp({
             position: "sticky",
             top: 0,
             zIndex: 20,
-            padding: "10px 16px 8px",
-            background: C.bg,
+            padding: "8px 16px 8px",
+            background: "rgba(10,12,22,0.55)",
+            backdropFilter: "blur(20px)",
+            WebkitBackdropFilter: "blur(20px)",
             borderBottom: `1px solid ${C.border}`,
+            boxShadow: "inset 0 1px 0 rgba(255, 168, 92, 0.28)",
           }}
         >
           <BusinessSwitcherChips
@@ -2470,8 +2483,9 @@ export function PhoneApp({
       {/* Bottom tabs — Home · Events · CUE · Alerts · More */}
       <nav style={{
         position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 70,
-        background: "rgba(251,251,253,0.96)", backdropFilter: "blur(12px)",
-        borderTop: `1px solid ${C.border}`,
+        background: "rgba(10,12,22,0.72)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)",
+        borderTop: `1px solid rgba(255,255,255,0.12)`,
+        boxShadow: "inset 0 1px 0 rgba(255, 168, 92, 0.28)",
         paddingBottom: "env(safe-area-inset-bottom)",
         display: "grid", gridTemplateColumns: "1fr 1fr 72px 1fr 1fr",
         alignItems: "end",
@@ -2487,7 +2501,7 @@ export function PhoneApp({
                   onClick={() => onTab("cue")}
                   aria-label="Open CUE Assistant"
                   style={{
-                    width: 58, height: 58, marginTop: -22, borderRadius: "50%", border: "3px solid #FBFBFD",
+                    width: 58, height: 58, marginTop: -22, borderRadius: "50%", border: "3px solid rgba(12,14,24,0.9)",
                     cursor: "pointer", background: BRAND_GRADIENT, color: "#fff",
                     boxShadow: "0 10px 24px rgba(108,77,246,0.4)",
                     display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
@@ -2526,7 +2540,7 @@ export function PhoneApp({
                   </span>
                 )}
               </span>
-              <span style={{ fontSize: 10, fontWeight: 800, color: active ? BRAND_ACCENT : "#8E8E93" }}>{t.label}</span>
+              <span style={{ fontSize: 14, fontWeight: 800, color: active ? BRAND_ACCENT : "#C5C7D1" }}>{t.label}</span>
             </button>
           );
         })}

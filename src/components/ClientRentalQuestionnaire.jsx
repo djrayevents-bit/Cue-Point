@@ -109,7 +109,7 @@ export default function ClientRentalQuestionnaire({
 
   if (submitted) {
     return (
-      <div style={{ minHeight: "100vh", background: "#F7F7F9", fontFamily: FONT, color: "#16161A" }}>
+      <div style={{ minHeight: "100vh", background: "#F7F7F9", fontFamily: FONT, color: "#F4F5F8" }}>
         <header style={{ background: brand, color: "#fff", padding: "28px 20px 36px" }}>
           <div style={{ maxWidth: 640, margin: "0 auto", display: "flex", alignItems: "center", gap: 12 }}>
             {profile.logoPhoto ? (
@@ -127,7 +127,7 @@ export default function ClientRentalQuestionnaire({
         </header>
         <main style={{ maxWidth: 640, margin: "-18px auto 40px", padding: "0 16px" }}>
           <div style={{
-            background: "#fff", borderRadius: BRAND_RADIUS.card, border: "1px solid #EEEEF2",
+            background: "rgba(12,14,24,0.62)", borderRadius: BRAND_RADIUS.card, border: "1px solid rgba(255,255,255,0.12)",
             padding: "36px 28px", textAlign: "center", boxShadow: "0 8px 28px rgba(22,22,26,0.06)",
           }}>
             <div style={{
@@ -135,7 +135,7 @@ export default function ClientRentalQuestionnaire({
               display: "grid", placeItems: "center", margin: "0 auto 16px", fontSize: 24, fontWeight: 800,
             }}>✓</div>
             <h1 style={{ fontSize: 22, fontWeight: 800, margin: "0 0 8px" }}>Thanks — we got it</h1>
-            <p style={{ margin: 0, color: "#6B6B76", fontSize: 14, lineHeight: 1.55 }}>
+            <p style={{ margin: 0, color: "#C5C7D1", fontSize: 14, lineHeight: 1.55 }}>
               Your LED poster details were sent to {djName}. They’ll follow up if anything else is needed.
             </p>
           </div>
@@ -145,7 +145,7 @@ export default function ClientRentalQuestionnaire({
   }
 
   return (
-    <div style={{ minHeight: "100vh", background: "#F7F7F9", fontFamily: FONT, color: "#16161A" }}>
+    <div style={{ minHeight: "100vh", background: "#F7F7F9", fontFamily: FONT, color: "#F4F5F8" }}>
       <header style={{ background: brand, color: "#fff", padding: "28px 20px 40px" }}>
         <div style={{ maxWidth: 640, margin: "0 auto" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 18 }}>
@@ -173,11 +173,11 @@ export default function ClientRentalQuestionnaire({
 
       <main style={{ maxWidth: 640, margin: "-20px auto 48px", padding: "0 16px" }}>
         <div style={{
-          background: "#fff", borderRadius: BRAND_RADIUS.card, border: "1px solid #EEEEF2",
+          background: "rgba(12,14,24,0.62)", borderRadius: BRAND_RADIUS.card, border: "1px solid rgba(255,255,255,0.12)",
           padding: "14px 16px", marginBottom: 16, boxShadow: "0 4px 16px rgba(22,22,26,0.04)",
         }}>
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, fontWeight: 700, marginBottom: 8 }}>
-            <span style={{ color: "#6B6B76" }}>{doneCount}/{total} answered</span>
+            <span style={{ color: "#C5C7D1" }}>{doneCount}/{total} answered</span>
             <span style={{ color: brand }}>{pct}%</span>
           </div>
           <div style={{ height: 8, borderRadius: 99, background: "#F0F0F4", overflow: "hidden" }}>
@@ -189,23 +189,23 @@ export default function ClientRentalQuestionnaire({
           <section
             key={sec.id || sec.label}
             style={{
-              background: "#fff",
+              background: "rgba(12,14,24,0.62)",
               borderRadius: BRAND_RADIUS.card,
-              border: "1px solid #EEEEF2",
+              border: "1px solid rgba(255,255,255,0.12)",
               padding: "20px 18px",
               marginBottom: 14,
               boxShadow: "0 2px 10px rgba(22,22,26,0.04)",
             }}
           >
-            <div style={{ marginBottom: 16, paddingBottom: 12, borderBottom: "1px solid #EEEEF2" }}>
+            <div style={{ marginBottom: 16, paddingBottom: 12, borderBottom: "1px solid rgba(255,255,255,0.12)" }}>
               <div style={{ fontWeight: 800, fontSize: 15, color: brand }}>{sec.label || sec.id}</div>
-              {sec.desc && <div style={{ fontSize: 12, color: "#6B6B76", marginTop: 4, lineHeight: 1.45 }}>{sec.desc}</div>}
+              {sec.desc && <div style={{ fontSize: 12, color: "#C5C7D1", marginTop: 4, lineHeight: 1.45 }}>{sec.desc}</div>}
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
               {qs.map((q) => (
                 <div key={q.id}>
                   <label style={{
-                    display: "block", fontSize: 12, fontWeight: 700, color: "#6B6B76",
+                    display: "block", fontSize: 12, fontWeight: 700, color: "#C5C7D1",
                     textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 8,
                   }}>
                     {q.q}
@@ -218,8 +218,8 @@ export default function ClientRentalQuestionnaire({
                       onChange={(val) => onChangeAnswer?.(q.id, val)}
                       inputStyle={{
                         width: "100%", boxSizing: "border-box", padding: "11px 12px",
-                        border: "1px solid #E4E4EA", borderRadius: BRAND_RADIUS.field,
-                        background: "#FAFAFB", fontSize: 14, fontFamily: FONT, color: "#16161A", outline: "none",
+                        border: "1px solid rgba(255,255,255,0.12)", borderRadius: BRAND_RADIUS.field,
+                        background: "rgba(255,255,255,0.06)", fontSize: 14, fontFamily: FONT, color: "#F4F5F8", outline: "none",
                       }}
                     />
                   ) : (
@@ -228,8 +228,8 @@ export default function ClientRentalQuestionnaire({
                       onChange={(e) => onChangeAnswer?.(q.id, e.target.value)}
                       style={{
                         width: "100%", boxSizing: "border-box", padding: "11px 12px",
-                        border: "1px solid #E4E4EA", borderRadius: BRAND_RADIUS.field,
-                        background: "#FAFAFB", fontSize: 14, fontFamily: FONT,
+                        border: "1px solid rgba(255,255,255,0.12)", borderRadius: BRAND_RADIUS.field,
+                        background: "rgba(255,255,255,0.06)", fontSize: 14, fontFamily: FONT,
                       }}
                     />
                   )}
@@ -240,7 +240,7 @@ export default function ClientRentalQuestionnaire({
         ))}
 
         {!questions.length && (
-          <div style={{ textAlign: "center", color: "#6B6B76", padding: 40, fontSize: 14 }}>
+          <div style={{ textAlign: "center", color: "#C5C7D1", padding: 40, fontSize: 14 }}>
             This form doesn’t have questions yet. Ask your DJ to attach a template.
           </div>
         )}

@@ -1,0 +1,203 @@
+/* Cue-Point atmospheric glass design system.
+   Tokens follow an 8-point grid and a 4-step type scale. */
+
+:root {
+  --cp-text-sm: 14px;
+  --cp-text-base: 16px;
+  --cp-text-title: 28px;
+  --cp-text-hero: clamp(48px, 11vw, 72px);
+
+  --cp-space-1: 8px;
+  --cp-space-2: 16px;
+  --cp-space-3: 24px;
+  --cp-space-4: 32px;
+
+  --cp-bg: #07080f;
+  --cp-bg-elevated: #0d101a;
+  --cp-text: #f4f5f8;
+  --cp-muted: #c5c7d1;
+  --cp-muted-soft: #a8aab8;
+  --cp-accent: #8b74ff;
+  --cp-accent-strong: #6c4df6;
+  --cp-amber: #ffa85c;
+  --cp-green: #4ade80;
+  --cp-blue: #7dd3fc;
+  --cp-red: #f87171;
+  --cp-yellow: #fbbf24;
+
+  --cp-glass-fill: rgba(12, 14, 24, 0.78);
+  --cp-glass-fill-strong: rgba(10, 12, 22, 0.78);
+  --cp-glass-border: 1px solid rgba(255, 255, 255, 0.12);
+  --cp-glass-blur: blur(20px);
+  --cp-glass-inset: inset 0 1px 0 rgba(255, 168, 92, 0.28);
+  --cp-glass-shadow: var(--cp-glass-inset), 0 16px 40px rgba(0, 0, 0, 0.28);
+
+  --cp-stage:
+    radial-gradient(ellipse 90% 55% at 50% 108%, rgba(255, 140, 70, 0.34), transparent 58%),
+    radial-gradient(ellipse 55% 40% at 78% 12%, rgba(108, 77, 246, 0.28), transparent 52%),
+    radial-gradient(ellipse 40% 30% at 12% 18%, rgba(73, 160, 255, 0.12), transparent 50%),
+    linear-gradient(180deg, #070814 0%, #101226 46%, #1a1220 100%);
+
+  --cp-focus: #f5c48a;
+  --cp-radius-card: 24px;
+  --cp-radius-field: 16px;
+  --cp-radius-pill: 999px;
+}
+
+html, body, #root {
+  background: var(--cp-bg);
+  color: var(--cp-text);
+}
+
+body {
+  font-family: -apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  font-size: var(--cp-text-base);
+}
+
+:focus-visible {
+  outline: 3px solid var(--cp-focus);
+  outline-offset: 2px;
+}
+
+.cp-skip-link {
+  background: #16161a;
+  color: #fff;
+}
+
+.cp-stage {
+  background: var(--cp-stage);
+  color: var(--cp-text);
+}
+
+.cp-stage-photo {
+  background-color: #07080f;
+  background-size: cover;
+  background-position: center;
+  color: var(--cp-text);
+}
+
+.cp-glass {
+  background: var(--cp-glass-fill);
+  backdrop-filter: var(--cp-glass-blur);
+  -webkit-backdrop-filter: var(--cp-glass-blur);
+  border: var(--cp-glass-border);
+  box-shadow: var(--cp-glass-shadow);
+}
+
+.cp-glass-strong {
+  background: var(--cp-glass-fill-strong);
+  backdrop-filter: var(--cp-glass-blur);
+  -webkit-backdrop-filter: var(--cp-glass-blur);
+  border: var(--cp-glass-border);
+  box-shadow: var(--cp-glass-shadow);
+}
+
+.cp-hero-metric {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  font-size: var(--cp-text-hero);
+  font-weight: 800;
+  letter-spacing: -0.05em;
+  line-height: 0.92;
+  color: var(--cp-text);
+}
+
+.cp-hero-unit {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.38em;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--cp-muted);
+  margin-left: 0.12em;
+}
+
+.cp-kicker {
+  font-size: var(--cp-text-sm);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--cp-muted);
+}
+
+.cp-title {
+  font-size: var(--cp-text-title);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  color: var(--cp-text);
+}
+
+.cp-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: var(--cp-radius-pill);
+  background: var(--cp-glass-fill);
+  backdrop-filter: var(--cp-glass-blur);
+  -webkit-backdrop-filter: var(--cp-glass-blur);
+  border: var(--cp-glass-border);
+  box-shadow: var(--cp-glass-inset);
+  color: #fff;
+  font-size: var(--cp-text-sm);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.cp-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow: 0 0 8px currentColor;
+}
+
+.cp-icon-pill {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--cp-glass-fill);
+  backdrop-filter: var(--cp-glass-blur);
+  -webkit-backdrop-filter: var(--cp-glass-blur);
+  border: var(--cp-glass-border);
+  box-shadow: var(--cp-glass-inset);
+  color: #fff;
+  cursor: pointer;
+}
+
+.cp-nums {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--cp-muted-soft);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* Printable contracts and invoices stay paper-white and fully legible. */
+@media print {
+  html, body, #root {
+    background: #fff !important;
+    color: #18181b !important;
+  }
+  .print-sheet,
+  .print-sheet * {
+    color: #18181b;
+  }
+}
+
+.print-sheet,
+.print-sheet input,
+.print-sheet textarea,
+.print-sheet select {
+  color-scheme: light;
+}

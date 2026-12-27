@@ -133,8 +133,8 @@ const sectionLabel = {
 };
 
 const card = {
-  background: "#fff",
-  border: "1px solid #E8E8EE",
+  background: "rgba(12,14,24,0.62)",
+  border: "1px solid rgba(255,255,255,0.12)",
   borderRadius: 18,
   boxShadow: "0 2px 10px rgba(22,22,26,0.04)",
 };
@@ -153,7 +153,7 @@ const Toggle = ({ on, onChange }) => (
   >
     <span style={{
       position: "absolute", top: 3, left: on ? 23 : 3, width: 22, height: 22,
-      borderRadius: "50%", background: "#fff", boxShadow: "0 1px 4px rgba(0,0,0,0.2)",
+      borderRadius: "50%", background: "rgba(12,14,24,0.62)", boxShadow: "0 1px 4px rgba(0,0,0,0.2)",
       transition: "left 0.15s",
     }}
     />
@@ -609,7 +609,7 @@ export default function PhoneScheduling({
                 </div>
               </div>
               <span style={{
-                fontSize: 10, fontWeight: 800, color: C.muted, background: "#F3F4F6",
+                fontSize: 10, fontWeight: 800, color: C.muted, background: "rgba(255,255,255,0.08)",
                 padding: "5px 8px", borderRadius: 8, flexShrink: 0,
               }}
               >
@@ -703,7 +703,7 @@ export default function PhoneScheduling({
                 key={row.id}
                 style={{
                   display: "flex", alignItems: "center", gap: 12, padding: "14px 14px",
-                  borderBottom: i < arr.length - 1 ? "1px solid #E8E8EE" : "none",
+                  borderBottom: i < arr.length - 1 ? "1px solid rgba(255,255,255,0.12)" : "none",
                 }}
               >
                 <div style={{ flex: 1, minWidth: 0 }}>
@@ -713,7 +713,7 @@ export default function PhoneScheduling({
                 {row.connected ? (
                   <span style={{ fontSize: 12, fontWeight: 800, color: BRAND_ACCENT }}>Synced</span>
                 ) : row.soon ? (
-                  <span style={{ fontSize: 11, fontWeight: 800, color: C.muted, background: "#F3F4F6", padding: "6px 10px", borderRadius: 999 }}>Soon</span>
+                  <span style={{ fontSize: 11, fontWeight: 800, color: C.muted, background: "rgba(255,255,255,0.08)", padding: "6px 10px", borderRadius: 999 }}>Soon</span>
                 ) : (
                   <button
                     type="button"
@@ -965,7 +965,7 @@ export default function PhoneScheduling({
                 onClick={row.onClick || (row.href ? () => window.open(row.href, row.href.startsWith("tel:") ? "_self" : "_blank") : undefined)}
                 style={{
                   width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "14px 14px",
-                  background: "#fff", border: "none", borderBottom: i < arr.length - 1 ? "1px solid #E8E8EE" : "none",
+                  background: "rgba(12,14,24,0.62)", border: "none", borderBottom: i < arr.length - 1 ? "1px solid rgba(255,255,255,0.12)" : "none",
                   textAlign: "left", cursor: row.onClick || row.href || row.chevron ? "pointer" : "default",
                   fontFamily: BRAND_FONT,
                 }}
@@ -1006,7 +1006,7 @@ export default function PhoneScheduling({
             type="button"
             onClick={() => markCompleted(m)}
             style={{
-              width: "100%", marginTop: 18, background: "#fff", border: `1px solid ${C.border}`,
+              width: "100%", marginTop: 18, background: "rgba(12,14,24,0.62)", border: `1px solid ${C.border}`,
               borderRadius: 14, padding: "14px", fontWeight: 800, fontFamily: BRAND_FONT, cursor: "pointer", color: C.text,
             }}
           >
@@ -1084,7 +1084,7 @@ export default function PhoneScheduling({
                   key={label}
                   style={{
                     display: "flex", alignItems: "center", gap: 10, padding: "14px 14px",
-                    borderBottom: dayIdx < 6 ? "1px solid #E8E8EE" : "none",
+                    borderBottom: dayIdx < 6 ? "1px solid rgba(255,255,255,0.12)" : "none",
                   }}
                 >
                   <button
@@ -1154,8 +1154,8 @@ export default function PhoneScheduling({
                 onClick={row.onClick}
                 style={{
                   width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "14px 14px",
-                  background: "#fff", border: "none",
-                  borderBottom: i < arr.length - 1 ? "1px solid #E8E8EE" : "none",
+                  background: "rgba(12,14,24,0.62)", border: "none",
+                  borderBottom: i < arr.length - 1 ? "1px solid rgba(255,255,255,0.12)" : "none",
                   textAlign: "left", cursor: row.onClick ? "pointer" : "default", fontFamily: BRAND_FONT,
                 }}
               >
@@ -1196,7 +1196,7 @@ export default function PhoneScheduling({
           type="button"
           onClick={() => setShowAddOverride((v) => !v)}
           style={{
-            width: "100%", marginTop: 16, background: "#fff",
+            width: "100%", marginTop: 16, background: "rgba(12,14,24,0.62)",
             border: "1.5px dashed #C7C7D1", borderRadius: 16, padding: "16px 14px",
             display: "flex", gap: 12, alignItems: "center", cursor: "pointer", fontFamily: BRAND_FONT,
           }}
@@ -1295,7 +1295,7 @@ export default function PhoneScheduling({
                 return (
                   <div key={`${row.date}-${row.type}-${row.note}`} style={{ ...card, padding: "12px 14px", display: "flex", gap: 12, alignItems: "center" }}>
                     <div style={{
-                      width: 44, height: 44, borderRadius: "50%", background: "#F3F4F6",
+                      width: 44, height: 44, borderRadius: "50%", background: "rgba(255,255,255,0.08)",
                       display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", flexShrink: 0,
                     }}
                     >
@@ -1384,7 +1384,7 @@ export default function PhoneScheduling({
                   onClick={() => patchType(t.id, { durationMins: n })}
                   style={{
                     border: "none", borderRadius: 999, padding: "8px 12px", cursor: "pointer",
-                    background: on ? BRAND_ACCENT : "#F1F1F6", color: on ? "#fff" : C.text,
+                    background: on ? BRAND_ACCENT : "rgba(255,255,255,0.08)", color: on ? "#fff" : C.text,
                     fontWeight: 800, fontSize: 13, fontFamily: BRAND_FONT,
                   }}
                 >
@@ -1403,7 +1403,7 @@ export default function PhoneScheduling({
                   onClick={() => patchType(t.id, { location: opt.id })}
                   style={{
                     border: "none", borderRadius: 999, padding: "8px 12px", cursor: "pointer",
-                    background: on ? BRAND_ACCENT : "#F1F1F6", color: on ? "#fff" : C.text,
+                    background: on ? BRAND_ACCENT : "rgba(255,255,255,0.08)", color: on ? "#fff" : C.text,
                     fontWeight: 800, fontSize: 13, fontFamily: BRAND_FONT,
                   }}
                 >
@@ -1424,7 +1424,7 @@ export default function PhoneScheduling({
                 key={preset.id}
                 style={{
                   display: "flex", alignItems: "center", gap: 10, padding: "12px 14px",
-                  borderBottom: i < MEETING_QUESTION_PRESETS.length - 1 ? "1px solid #E8E8EE" : "none",
+                  borderBottom: i < MEETING_QUESTION_PRESETS.length - 1 ? "1px solid rgba(255,255,255,0.12)" : "none",
                 }}
               >
                 <div style={{ flex: 1, minWidth: 0 }}>
@@ -1506,7 +1506,7 @@ export default function PhoneScheduling({
           type="button"
           onClick={() => patchType(t.id, { formFields: [...(t.formFields || []), blankFormField()] })}
           style={{
-            width: "100%", background: "#fff", border: "1.5px dashed #C7C7D1", borderRadius: 16,
+            width: "100%", background: "rgba(12,14,24,0.62)", border: "1.5px dashed #C7C7D1", borderRadius: 16,
             padding: "14px", fontWeight: 800, fontSize: 14, color: C.text, cursor: "pointer", fontFamily: BRAND_FONT,
           }}
         >
@@ -1558,7 +1558,7 @@ export default function PhoneScheduling({
           type="button"
           onClick={addType}
           style={{
-            width: "100%", background: "#fff", border: "1.5px dashed #C7C7D1", borderRadius: 16,
+            width: "100%", background: "rgba(12,14,24,0.62)", border: "1.5px dashed #C7C7D1", borderRadius: 16,
             padding: "14px", display: "flex", gap: 12, alignItems: "center", cursor: "pointer",
             fontFamily: BRAND_FONT, marginBottom: 12,
           }}
@@ -1625,7 +1625,7 @@ export default function PhoneScheduling({
                     type="button"
                     onClick={() => { setTypeEditorId(t.id); setView("type"); }}
                     style={{
-                      border: "none", background: "#F1F1F6", color: C.text, borderRadius: 999,
+                      border: "none", background: "rgba(255,255,255,0.08)", color: C.text, borderRadius: 999,
                       padding: "8px 12px", fontWeight: 800, fontSize: 12, cursor: "pointer", fontFamily: BRAND_FONT,
                     }}
                   >
