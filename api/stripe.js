@@ -6,6 +6,10 @@
 const { createClient } = require("@supabase/supabase-js");
 const Stripe = require("stripe");
 const ALLOWED_ORIGINS = require("./_lib/allowedOrigins");
+const { rejectUnlessOwner } = require("./_lib/partnerAccess");
+const { isPrivateOs } = require("./_lib/privateOs");
+const { isRateLimited } = require("./_lib/rateLimit");
+const { safeAppUrl } = require("./_lib/safeOrigin");
 
 function emailsMatch(a, b) {
   return String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
@@ -65,6 +69,10 @@ module.exports = async (req, res) => {
   );
   const { data: { user }, error: authError } = await supabase.auth.getUser(token);
   if (authError || !user) return res.status(401).json({ error: "Invalid session" });
+  if (rejectUnlessOwner(res, user)) return;
+  if (await isRateLimited(`stripe:${user.id}`, { limit: 20, windowMs: 60 * 1000 })) {
+    return res.status(429).json({ error: "Too many requests. Please wait a moment." });
+  }
 
   const action = String(req.body?.action || "checkout").toLowerCase();
   const stripe = new Stripe(process.env.STRIPE_SECRET_KEY, { apiVersion: "2023-10-16" });
@@ -74,13 +82,12 @@ module.exports = async (req, res) => {
   let authEmail = user.email || user.user_metadata?.billing_email || null;
   const bodyEmail = req.body?.email ? String(req.body.email).trim() : "";
 
-  // Phone-OTP signup: attach billing email once (service role) so Stripe can check out
+  // Phone-only accounts may supply a billing email for Stripe receipts.
+  // Never write that address onto auth.users.email without proving ownership.
   if (!user.email && bodyEmail && user.phone) {
     const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(bodyEmail);
     if (!emailOk) return res.status(400).json({ error: "Valid billing email required" });
-    const { data: updated, error: linkErr } = await supabase.auth.admin.updateUserById(user.id, {
-      email: bodyEmail,
-      email_confirm: true,
+    const { error: linkErr } = await supabase.auth.admin.updateUserById(user.id, {
       user_metadata: {
         ...(user.user_metadata || {}),
         billing_email: bodyEmail,
@@ -88,9 +95,9 @@ module.exports = async (req, res) => {
     });
     if (linkErr) {
       console.error("stripe link email:", linkErr.message);
-      return res.status(400).json({ error: linkErr.message || "Could not attach email" });
+      return res.status(400).json({ error: "Could not attach email" });
     }
-    authEmail = updated?.user?.email || bodyEmail;
+    authEmail = bodyEmail;
   }
 
   if (!authEmail) {
@@ -175,12 +182,15 @@ module.exports = async (req, res) => {
 
       const session = await stripe.billingPortal.sessions.create({
         customer: owned.id,
-        return_url: process.env.APP_URL || "https://cuepointplanning.com",
+        return_url: `${safeAppUrl()}/app`,
       });
       return res.status(200).json({ url: session.url });
     }
 
     // default: checkout
+    if (isPrivateOs()) {
+      return res.status(403).json({ error: "New subscriptions are closed." });
+    }
     const name = (req.body?.name && String(req.body.name).slice(0, 120)) || "";
 
     let customerId;
@@ -211,14 +221,14 @@ module.exports = async (req, res) => {
       },
       payment_method_collection: "always",
       metadata: { supabase_user_id: supabaseUserId },
-      success_url: `${process.env.APP_URL}/index.html?stripe=success`,
-      cancel_url: `${process.env.APP_URL}/index.html?stripe=cancel`,
+      success_url: `${safeAppUrl()}/app?stripe=success`,
+      cancel_url: `${safeAppUrl()}/app?stripe=cancel`,
       allow_promotion_codes: true,
     });
 
     return res.status(200).json({ url: session.url });
   } catch (err) {
     console.error("stripe api error:", err.message);
-    return res.status(500).json({ error: err.message });
+    return res.status(500).json({ error: "Billing request failed" });
   }
 };

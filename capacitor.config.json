@@ -1,7 +1,7 @@
 {
   "appId": "com.cuepointplanning.app",
   "appName": "CuePoint",
-  "webDir": "dist",
+  "webDir": "native-www",
   "backgroundColor": "#F1F1F6",
   "ios": {
     "backgroundColor": "#F1F1F6",
@@ -10,11 +10,17 @@
     "preferredContentMode": "mobile"
   },
   "server": {
+    "url": "https://cuepointplanning.com/app",
+    "cleartext": false,
+    "errorPath": "offline.html",
     "allowNavigation": [
       "cuepointplanning.com",
       "www.cuepointplanning.com",
       "*.supabase.co",
-      "*.stripe.com"
+      "supabase.co",
+      "*.stripe.com",
+      "stripe.com",
+      "challenges.cloudflare.com"
     ]
   },
   "plugins": {

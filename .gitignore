@@ -21,6 +21,7 @@ build/
 
 # OS
 .DS_Store
+**/.DS_Store
 *.log
 
 # App-specific

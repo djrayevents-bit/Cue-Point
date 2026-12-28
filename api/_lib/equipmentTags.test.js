@@ -19,6 +19,7 @@ const {
   handleOperator,
   handleTags,
   handleTap,
+  publicView,
   normalizeHttpUrl,
   readOperator,
   signOperator,
@@ -146,7 +147,7 @@ test("redirect targets are absolute and ?as=visitor forces the public path", asy
     headers: { host: "192.168.1.20:5173", cookie: cookiePair },
   }, asOwner);
   assert.equal(asOwner.statusCode, 302);
-  assert.equal(asOwner.headers.Location, `http://192.168.1.20:5173/#/equipment-tag/${tag.id}/work`);
+  assert.equal(asOwner.headers.Location, `http://192.168.1.20:5173/#/equipment-tag/${tag.id}`);
   assert.match(asOwner.headers.Location, /^https?:\/\//);
 
   const asVisitor = mockRes();
@@ -165,14 +166,14 @@ test("redirect targets are absolute and ?as=visitor forces the public path", asy
     url: `/t/${tag.id}`,
     headers: { host: "192.168.1.20:5173", cookie: strangerCookie },
   }, stranger);
-  assert.equal(stranger.headers.Location, "https://example.com/manual");
+  assert.equal(stranger.headers.Location, `http://192.168.1.20:5173/#/equipment-tag/${tag.id}`);
 
   const anon = mockRes();
   await handleTap({
     ...httpReq(),
     url: `/t/${tag.id}`,
   }, anon);
-  assert.equal(anon.headers.Location, "https://example.com/manual");
+  assert.equal(anon.headers.Location, `http://192.168.1.20:5173/#/equipment-tag/${tag.id}`);
 
   const missing = mockRes();
   await handleTap({ ...httpReq(), url: "/t/abcdefghjk" }, missing);
@@ -183,9 +184,14 @@ test("redirect targets are absolute and ?as=visitor forces the public path", asy
   const publicRead = mockRes();
   await handleTags({ ...httpReq(), url: `/api/equipment-tags?id=${tag.id}` }, publicRead);
   const publicBody = JSON.parse(publicRead.body);
-  assert.equal(publicBody.tag.name, "Left speaker");
+  assert.equal(publicBody.tag.id, tag.id);
+  assert.equal(publicBody.tag.name, undefined);
   assert.equal(publicBody.tag.note, undefined);
   assert.equal(publicBody.tag.inApp, undefined);
+  assert.deepEqual(publicView({ id: tag.id, name: "Left speaker" }, { showLabel: true, publicLabel: "Speaker A" }), {
+    id: tag.id,
+    name: "Speaker A",
+  });
 
   const ownerRead = mockRes();
   await handleTags({

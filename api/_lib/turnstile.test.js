@@ -15,7 +15,9 @@ function assert(cond, msg) {
   assert(!missing.ok && !missing.skipped, "fail closed when secret set and token missing");
 
   assert(turnstileTokenFromBody({ turnstileToken: "abc" }) === "abc", "token field");
+  assert(turnstileTokenFromBody({ cfTurnstileResponse: "def" }) === "def", "camel cf field");
   assert(turnstileTokenFromBody({ "cf-turnstile-response": "xyz" }) === "xyz", "cf field");
+  assert(turnstileTokenFromBody({}) == null, "missing token stays empty");
 
   console.log("turnstile.test.js OK");
 })().catch((e) => {

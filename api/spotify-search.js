@@ -1,90 +1,7 @@
 const { createClient } = require("@supabase/supabase-js");
-
-/**
- * Portal token lookup — O(1) by key `portalToken:<token>`.
- * Value shape: { eventId: string }
- * Legacy dual-read: scan portalTokens blobs once, then backfill the index row.
- */
-
-const PORTAL_TOKEN_PREFIX = "portalToken:";
-
-function portalTokenKey(token) {
-  return PORTAL_TOKEN_PREFIX + String(token);
-}
-
-/**
- * Resolve portal (eventId, token) → djUserId.
- * Returns { djUserId } or null.
- */
-async function resolvePortalAccess(supabase, eventId, token) {
-  if (eventId == null || eventId === "" || !token) return null;
-  const id = String(eventId);
-  const key = portalTokenKey(token);
-
-  // Fast path: individual index row
-  const { data: row, error } = await supabase
-    .from("user_data")
-    .select("user_id, value")
-    .eq("key", key)
-    .maybeSingle();
-
-  if (!error && row?.user_id) {
-    if (String(row.value?.eventId) === id) {
-      return { djUserId: row.user_id };
-    }
-    // Token exists but wrong event — reject (do not fall through to legacy)
-    return null;
-  }
-
-  // Legacy fallback: scan portalTokens blobs once, then backfill index
-  const { data: tokenRows, error: tokErr } = await supabase
-    .from("user_data")
-    .select("user_id, value")
-    .eq("key", "portalTokens");
-  if (tokErr) throw tokErr;
-
-  for (const r of tokenRows || []) {
-    const map = r.value && typeof r.value === "object" ? r.value : {};
-    const match =
-      map[id] === token ||
-      map[eventId] === token ||
-      map[String(eventId)] === token;
-    if (!match) continue;
-
-    // Backfill index for steady-state O(1) next time
-    await supabase.from("user_data").upsert(
-      {
-        user_id: r.user_id,
-        key,
-        value: { eventId: id },
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "user_id,key" }
-    );
-    return { djUserId: r.user_id };
-  }
-
-  return null;
-}
-
+const { resolvePortalAccess } = require("./_lib/portalTokens");
 const ALLOWED_ORIGINS = require("./_lib/allowedOrigins");
-
-const rateLimitMap = new Map();
-const WINDOW_MS = 60 * 1000;
-const MAX_REQUESTS = 20;
-
-function isRateLimited(key) {
-  const now = Date.now();
-  const entry = rateLimitMap.get(key) || { count: 0, start: now };
-  if (now - entry.start > WINDOW_MS) {
-    rateLimitMap.set(key, { count: 1, start: now });
-    return false;
-  }
-  if (entry.count >= MAX_REQUESTS) return true;
-  entry.count++;
-  rateLimitMap.set(key, entry);
-  return false;
-}
+const { isRateLimited } = require("./_lib/rateLimit");
 
 async function resolveAuth(req, supabase) {
   const authHeader = req.headers.authorization;
@@ -92,12 +9,20 @@ async function resolveAuth(req, supabase) {
     const accessToken = authHeader.split(" ")[1];
     const { data: { user }, error } = await supabase.auth.getUser(accessToken);
     if (!error && user) {
+      if (require("./_lib/partnerAccess").isPartnerUser(user)) {
+        return { ok: false, status: 403, error: "This account cannot use that CuePoint tool." };
+      }
+      const { isPrivateOs } = require("./_lib/privateOs");
+      const { isOwnerUser } = require("./_lib/partnerAccess");
+      if (isPrivateOs() && !isOwnerUser(user)) {
+        return { ok: false, status: 403, error: "This account cannot use that CuePoint tool." };
+      }
       return { ok: true, rateKey: `user:${user.id}` };
     }
   }
 
-  const eventId = req.query?.eventId;
-  const portalToken = req.query?.token;
+  const eventId = req.body?.eventId || req.query?.eventId;
+  const portalToken = req.body?.token;
   if (!eventId || !portalToken) {
     return { ok: false, status: 401, error: "Unauthorized" };
   }
@@ -162,10 +87,12 @@ module.exports = async (req, res) => {
     res.setHeader("Access-Control-Allow-Origin", origin);
   }
   res.setHeader("Vary", "Origin");
-  res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
   if (req.method === "OPTIONS") return res.status(200).end();
-  if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
+  if (req.method !== "GET" && req.method !== "POST") {
+    return res.status(405).json({ error: "Method not allowed" });
+  }
 
   const supabase = createClient(
     process.env.SUPABASE_URL,
@@ -175,12 +102,13 @@ module.exports = async (req, res) => {
   const auth = await resolveAuth(req, supabase);
   if (!auth.ok) return res.status(auth.status).json({ error: auth.error });
 
-  if (isRateLimited(auth.rateKey)) {
+  if (await isRateLimited(`spotify:${auth.rateKey}`, { limit: 20, windowMs: 60 * 1000 })) {
     return res.status(429).json({ error: "Too many requests. Please wait a moment." });
   }
 
-  const { q } = req.query;
+  const q = req.method === "POST" ? req.body?.q : req.query?.q;
   if (!q || !String(q).trim()) return res.status(400).json({ error: "Query required" });
+  if (String(q).trim().length > 200) return res.status(400).json({ error: "Query too long" });
 
   try {
     const result = await searchSpotify(String(q).trim());
@@ -188,6 +116,6 @@ module.exports = async (req, res) => {
     return res.status(200).json({ tracks: result.tracks });
   } catch (err) {
     console.error("Spotify search error:", err.message);
-    return res.status(500).json({ error: err.message });
+    return res.status(500).json({ error: "Search failed" });
   }
 };

@@ -1,5 +1,5 @@
 /** Shared browser origins allowed to call CuePoint APIs (CORS). */
-module.exports = new Set([
+const ALL = [
   "https://cuepointplanning.com",
   "https://www.cuepointplanning.com",
   "http://localhost:5173",
@@ -13,4 +13,17 @@ module.exports = new Set([
   "ionic://localhost",
   "http://localhost",
   "https://localhost",
-]);
+];
+
+const production = process.env.VERCEL_ENV === "production";
+module.exports = new Set(
+  production
+    ? ALL.filter((origin) =>
+      origin.startsWith("https://cuepointplanning.com")
+      || origin.startsWith("https://www.cuepointplanning.com")
+      || origin.startsWith("capacitor://")
+      || origin.startsWith("ionic://")
+      || origin === "https://localhost"
+    )
+    : ALL
+);

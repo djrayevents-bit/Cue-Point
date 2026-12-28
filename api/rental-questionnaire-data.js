@@ -9,6 +9,10 @@ const { createClient } = require("@supabase/supabase-js");
 const { resolveRentalQAccess } = require("./_lib/rentalQTokens");
 const { isRateLimited, clientIp } = require("./_lib/rateLimit");
 const { applyCors } = require("./_lib/cors");
+const { brandingProfileForRecord } = require("./_lib/businesses");
+const { publicQuestionnaireTemplate, publicQuestionnaireInstance } = require("./_lib/publicProfile");
+const { sanitizeSignerName, sanitizeSignatureData, serverSignedAt } = require("./_lib/signature");
+const { appendPortalMessage, publicPortalMessage, publicPortalMessages } = require("./_lib/portalMessages");
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -20,6 +24,8 @@ const PUBLIC_DJ_PROFILE_FIELDS = [
   "businessName",
   "djName",
   "logoPhoto",
+  "bgPhoto",
+  "fullName",
   "city",
   "market",
   "location",
@@ -218,7 +224,7 @@ module.exports = async function handler(req, res) {
   const djUserId = access.djUserId;
 
   const { action } = req.body || {};
-  const isWrite = action === "submitAnswers" || action === "signContract" || action === "ensureInstance";
+  const isWrite = action === "submitAnswers" || action === "signContract" || action === "ensureInstance" || action === "sendPortalMessage";
   if (isWrite) {
     if (await isRateLimited(`rental-portal:write:${ip}:${id}`, { limit: 20, windowMs: 60 * 1000 })) {
       return res.status(429).json({ error: "Too many requests. Please wait a moment." });
@@ -227,6 +233,7 @@ module.exports = async function handler(req, res) {
 
   const readKeys = [
     "djProfile",
+    "businesses",
     "rentals",
     "questionnaireInstances",
     "customQuestionnaires",
@@ -242,7 +249,10 @@ module.exports = async function handler(req, res) {
 
   const arr = (x) => (Array.isArray(x) ? x : []);
   const thisRental = arr(blob.rentals).find((r) => String(r.id) === id) || null;
-  const questionnaireInstances = arr(blob.questionnaireInstances).filter((q) => sameRentalQ(q, id));
+  const questionnaireInstances = arr(blob.questionnaireInstances)
+    .filter((q) => sameRentalQ(q, id))
+    .map(publicQuestionnaireInstance)
+    .filter(Boolean);
   const contracts = arr(blob.contracts)
     .filter((c) => linksToRental(c, id) || (thisRental?.contractId != null && String(c.id) === String(thisRental.contractId)))
     .map(publicContract)
@@ -253,12 +263,13 @@ module.exports = async function handler(req, res) {
     .filter(Boolean);
 
   const buildLoadPayload = () => ({
-    djProfile: publicDjProfile(blob.djProfile),
-    customQuestionnaires: blob.customQuestionnaires ?? [],
+    djProfile: publicDjProfile(brandingProfileForRecord(blob.djProfile, blob.businesses, thisRental, { rentals: blob.rentals })),
+    customQuestionnaires: arr(blob.customQuestionnaires).map(publicQuestionnaireTemplate).filter(Boolean),
     rental: publicRental(thisRental),
     questionnaireInstances,
     contracts,
     invoices,
+    messages: publicPortalMessages(thisRental?.portalMessages),
     portalSettings: {
       allowContract: true,
       allowQuestionnaire: true,
@@ -275,7 +286,7 @@ module.exports = async function handler(req, res) {
     const existing = arr(blob.questionnaireInstances);
     const idx = existing.findIndex((q) => sameRentalQ(q, id));
     if (idx >= 0) {
-      return res.status(200).json({ ok: true, instance: existing[idx], created: false });
+      return res.status(200).json({ ok: true, instance: publicQuestionnaireInstance(existing[idx]), created: false });
     }
     if (!thisRental) return res.status(404).json({ error: "Rental not found" });
 
@@ -310,8 +321,8 @@ module.exports = async function handler(req, res) {
       { user_id: djUserId, key: "questionnaireInstances", value: merged, updated_at: new Date().toISOString() },
       { onConflict: "user_id,key" }
     );
-    if (writeErr) return res.status(500).json({ error: writeErr.message });
-    return res.status(200).json({ ok: true, instance, created: true });
+    if (writeErr) return res.status(500).json({ error: "Could not save" });
+    return res.status(200).json({ ok: true, instance: publicQuestionnaireInstance(instance), created: true });
   }
 
   if (action === "submitAnswers") {
@@ -353,15 +364,44 @@ module.exports = async function handler(req, res) {
       { user_id: djUserId, key: "questionnaireInstances", value: merged, updated_at: new Date().toISOString() },
       { onConflict: "user_id,key" }
     );
-    if (writeErr) return res.status(500).json({ error: writeErr.message });
-    return res.status(200).json({ ok: true, instance: updated });
+    if (writeErr) return res.status(500).json({ error: "Could not save" });
+    return res.status(200).json({ ok: true, instance: publicQuestionnaireInstance(updated) });
+  }
+
+  if (action === "sendPortalMessage") {
+    if (await isRateLimited(`rental-msg:${clientIp(req)}:${id}`, { limit: 8, windowMs: 60 * 1000 })) {
+      return res.status(429).json({ error: "Too many messages. Please wait a moment." });
+    }
+    if (!thisRental) return res.status(404).json({ error: "Rental not found" });
+    const appended = appendPortalMessage(thisRental.portalMessages, {
+      sender: "client",
+      text: req.body?.text,
+    });
+    if (!appended.ok) return res.status(400).json({ error: appended.error });
+    const rentals = arr(blob.rentals).map((row) => (
+      String(row.id) === id ? { ...row, portalMessages: appended.messages } : row
+    ));
+    const { error: writeErr } = await supabase.from("user_data").upsert(
+      { user_id: djUserId, key: "rentals", value: rentals, updated_at: new Date().toISOString() },
+      { onConflict: "user_id,key" }
+    );
+    if (writeErr) return res.status(500).json({ error: "Could not save" });
+    return res.status(200).json({
+      ok: true,
+      message: publicPortalMessage(appended.message),
+      messages: publicPortalMessages(appended.messages),
+    });
   }
 
   if (action === "signContract") {
     const contractId = req.body?.contractId;
-    const signerName = String(req.body?.signerName || "").trim().slice(0, 200);
-    const signatureData = req.body?.signatureData;
-    const signedAt = req.body?.signedAt;
+    const signerName = sanitizeSignerName(req.body?.signerName);
+    const signatureCheck = sanitizeSignatureData(req.body?.signatureData);
+    if (!signatureCheck.ok) {
+      return res.status(400).json({ error: signatureCheck.error });
+    }
+    const signatureData = signatureCheck.value;
+    const signedAt = serverSignedAt();
     if (!contractId || !signerName) {
       return res.status(400).json({ error: "Missing contractId or signerName" });
     }
@@ -383,7 +423,7 @@ module.exports = async function handler(req, res) {
       { user_id: djUserId, key: "contracts", value: merged, updated_at: new Date().toISOString() },
       { onConflict: "user_id,key" }
     );
-    if (writeErr) return res.status(500).json({ error: writeErr.message });
+    if (writeErr) return res.status(500).json({ error: "Could not save" });
     return res.status(200).json({ ok: true, contract: publicContract(updated) });
   }
 

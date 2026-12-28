@@ -3,12 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>What's New — CuePoint Planning</title>
-  <meta name="description" content="New features and updates to CuePoint Planning, the DJ business platform built by a working DJ." />
+  <title>What's New — Cue-Point</title>
+  <meta name="description" content="Release notes for Cue-Point, the private operations app used by DJ Ray Events in Rhode Island." />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;0,9..40,800;0,9..40,900&family=DM+Serif+Display:ital@0;1&display=swap" rel="stylesheet" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -20,8 +17,8 @@
       --border: rgba(255,255,255,0.08);
       --border2: rgba(255,255,255,0.14);
       --text: #f0f0f8;
-      --muted: rgba(255,255,255,0.45);
-      --muted2: rgba(255,255,255,0.25);
+      --muted: rgba(255,255,255,0.78);
+      --muted2: rgba(255,255,255,0.68);
       --accent: #6C4DF6;
       --accent2: #7B5CFF;
       --teal: #22D3EE;
@@ -34,7 +31,7 @@
     body {
       background: var(--bg);
       color: var(--text);
-      font-family: 'DM Sans', sans-serif;
+      font-family: -apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
       line-height: 1.6;
       overflow-x: hidden;
     }
@@ -104,7 +101,7 @@
       border-radius: 10px;
       font-size: 14px;
       font-weight: 700;
-      font-family: 'DM Sans', sans-serif;
+      font-family: -apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
       cursor: pointer;
       text-decoration: none;
       transition: all 0.15s;
@@ -159,7 +156,7 @@
     }
 
     .hero h1 {
-      font-family: 'DM Serif Display', serif;
+      font-family: Georgia, "Times New Roman", serif;
       font-size: clamp(40px, 6vw, 64px);
       font-weight: 400;
       line-height: 1.1;
@@ -406,7 +403,7 @@
     }
 
     .subscribe-card h3 {
-      font-family: 'DM Serif Display', serif;
+      font-family: Georgia, "Times New Roman", serif;
       font-size: 28px;
       font-weight: 400;
       margin-bottom: 10px;
@@ -458,6 +455,9 @@
       transform: translateY(0);
     }
 
+    :focus-visible { outline: 3px solid #c4b5fd; outline-offset: 2px; }
+    .skip-link { position: absolute; left: 12px; top: -48px; background: #fff; color: #07080f; padding: 8px 12px; border-radius: 8px; z-index: 200; }
+    .skip-link:focus { top: 12px; }
     @media (max-width: 600px) {
       nav { padding: 16px 20px; }
       .hero { padding: 120px 20px 60px; }
@@ -467,27 +467,29 @@
   </style>
 <meta name="robots" content="noindex" /></head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
 
   <!-- NAV -->
-  <nav>
-    <a href="/" class="nav-logo">
+  <nav aria-label="Release notes">
+    <a href="/app" class="nav-logo">
       <img src="/favicon.svg" width="32" height="32" alt="" />
-      <div class="nav-logo-text">CuePoint</div>
+      <div class="nav-logo-text">Cue-Point</div>
     </a>
     <div class="nav-right">
-      <a href="/">Home</a>
-      <a href="/#features">Features</a>
-      <a href="/#pricing">Pricing and Packaging</a>
-      <a href="/#waitlist" class="btn btn-primary">Join Waitlist →</a>
+      <a href="/app">Sign in</a>
+      <a href="/privacy">Privacy</a>
+      <a href="/terms">Terms</a>
+      <a href="/contact" class="btn btn-primary">Contact</a>
     </div>
   </nav>
 
   <!-- HERO -->
+  <main id="main-content">
   <div class="hero">
     <div class="hero-glow"></div>
     <div class="hero-eyebrow">Release Notes</div>
     <h1>What's <em>New</em></h1>
-    <p class="hero-sub">CuePoint ships new features every month, driven by feedback from working DJs. Every update is free for all subscribers.</p>
+    <p class="hero-sub">Release notes for Cue-Point, the private operations app used by DJ Ray Events in Rhode Island.</p>
   </div>
 
   <!-- CHANGELOG ENTRIES -->
@@ -623,7 +625,7 @@
               <span class="change-type type-improved">Improved</span>
               <div class="change-content">
                 <div class="change-title">Login Page Redesign</div>
-                <div class="change-detail">Two-panel dark layout — brand story on the left, sign-in form on the right. Looks and feels like a real professional platform.</div>
+                <div class="change-detail">Two-panel dark layout with the brand on the left and the sign-in form on the right.</div>
               </div>
             </div>
             <div class="change-item">
@@ -701,7 +703,7 @@
         <span class="version-badge badge-stable">Stable</span>
         <span class="version-date">February 2026</span>
       </div>
-      <p class="version-desc">The initial launch of CuePoint Planning. A complete DJ business management platform built from scratch by a working DJ in Rhode Island.</p>
+      <p class="version-desc">Initial Cue-Point release for DJ Ray Events operations in Rhode Island.</p>
 
       <div class="changes-grid">
         <div class="change-group">
@@ -729,7 +731,7 @@
               <span class="change-type type-new">New</span>
               <div class="change-content">
                 <div class="change-title">Contracts & E-Sign</div>
-                <div class="change-detail">Template library, PDF export, simulated e-sign, open tracking.</div>
+                <div class="change-detail">Template library, PDF export, portal e-sign, and open tracking.</div>
               </div>
             </div>
             <div class="change-item">
@@ -788,26 +790,26 @@
 
     <!-- SUBSCRIBE -->
     <div class="subscribe-card fade-up">
-      <h3>Get notified when we ship</h3>
-      <p>New features drop every month. Sign up to be the first to know what's coming.</p>
-      <a href="/#waitlist" class="btn btn-primary" style="font-size:15px;padding:13px 32px">Join the Waitlist →</a>
+      <h2>Questions about Cue-Point</h2>
+      <p>Public sign-up is closed. Contact DJ Ray Events if you need help with an event, rental, or portal link.</p>
+      <a href="/contact" class="btn btn-primary" style="font-size:15px;padding:13px 32px">Contact</a>
     </div>
 
-  </div>
+  </main>
 
   <!-- FOOTER -->
   <footer>
     <div class="nav-logo" style="text-decoration:none">
       <img src="/favicon.svg" width="24" height="24" alt="" />
-      <div class="nav-logo-text">CuePoint</div>
+      <div class="nav-logo-text">Cue-Point</div>
     </div>
     <div style="display:flex;gap:20px;flex-wrap:wrap;justify-content:center">
-      <a href="/">Home</a>
-      <a href="/#features">Features</a>
-      <a href="/#pricing">Pricing and Packaging</a>
-      <a href="/#waitlist">Join Waitlist</a>
+      <a href="/app">Sign in</a>
+      <a href="/privacy">Privacy Policy</a>
+      <a href="/terms">Terms of Service</a>
+      <a href="/contact">Contact</a>
     </div>
-    <p>© 2026 IV Studios · <span style="color:var(--accent2);font-weight:700">v1.1</span> · Built by a working DJ.</p>
+    <p>© 2026 DJ Ray Events · Cue-Point · Rhode Island</p>
   </footer>
 
   <script>

@@ -1,8 +1,12 @@
 import { supabase } from "./supabase";
 
+export const PRODUCTION_TAG_ORIGIN = "https://cuepointplanning.com";
+
 export function nfcOrigin() {
   const protocol = window.location.protocol;
-  if (protocol === "capacitor:" || protocol === "ionic:") return "https://cuepointplanning.com";
+  if (protocol === "capacitor:" || protocol === "ionic:") return PRODUCTION_TAG_ORIGIN;
+  const host = window.location.hostname;
+  if (host === "cuepointplanning.com" || host === "www.cuepointplanning.com") return PRODUCTION_TAG_ORIGIN;
   return window.location.origin;
 }
 
@@ -10,7 +14,12 @@ export function tagTapUrl(id, asVisitor = false) {
   return `${nfcOrigin()}/t/${id}${asVisitor ? "?as=visitor" : ""}`;
 }
 
-/** App deep link for physical gear tags — opens CuePoint instead of Safari. */
+/** URL written on physical NFC tags and printed as a QR code. iPhone reads this from the lock screen. */
+export function tagWriteUrl(id) {
+  return `${PRODUCTION_TAG_ORIGIN}/t/${id}`;
+}
+
+/** Kept so older cuepoint:// tags still resolve if iOS opens the app. */
 export function tagAppTapUrl(id) {
   return `cuepoint://t/${id}`;
 }
@@ -18,7 +27,7 @@ export function tagAppTapUrl(id) {
 export function tagUrlHostWarning() {
   const host = window.location.hostname;
   if (host === "localhost" || host === "127.0.0.1" || host === "::1") {
-    return "This address only works on this computer. On your phone, open CuePoint with this Mac’s network address, then copy the NFC URL again.";
+    return "This computer address is only for testing. Write the live CuePoint URL onto the tag: https://cuepointplanning.com/t/…";
   }
   return "";
 }
