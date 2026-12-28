@@ -1,6 +1,15 @@
 const { createClient } = require("@supabase/supabase-js");
 const { handleCueImportTimeline, isImportTimelineRequest } = require("../_lib/cueImportTimeline");
 const { isRateLimited } = require("../_lib/rateLimit");
+const { applyCors } = require("../_lib/cors");
+
+function isDisabledAnthropicProxy(req) {
+  if (String(req.query?.anthropic || "") === "disabled") return true;
+  const raw = [req.url, req.headers?.["x-forwarded-uri"], req.headers?.["x-vercel-original-url"]]
+    .filter(Boolean)
+    .join(" ");
+  return /\/api\/anthropic\/v1\/messages(?:\?|$|\s)/.test(raw);
+}
 
 const WINDOW_MS = 60 * 1000;
 const MAX_REQUESTS = 20;
@@ -229,10 +238,14 @@ async function assertCueSpendAllowed(userId, estimatedTokens) {
 }
 
 module.exports = async (req, res) => {
-  res.setHeader("Access-Control-Allow-Origin", "https://cuepointplanning.com");
-  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  applyCors(req, res, { methods: "POST, OPTIONS", headers: "Content-Type, Authorization" });
   if (req.method === "OPTIONS") return res.status(200).end();
+  if (isDisabledAnthropicProxy(req)) {
+    return res.status(410).json({
+      error: "This Anthropic proxy has been disabled. Use /api/cue/chat instead.",
+      code: "ANTHROPIC_PROXY_DISABLED",
+    });
+  }
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
   const authHeader = req.headers.authorization;
@@ -246,13 +259,14 @@ module.exports = async (req, res) => {
   );
   const { data: { user }, error: authError } = await supabase.auth.getUser(token);
   if (authError || !user) return res.status(401).json({ error: "Invalid session" });
+  if (require("../_lib/partnerAccess").rejectUnlessOwner(res, user)) return;
 
   if (await isRateLimited(`cue-chat:${user.id}`, { limit: MAX_REQUESTS, windowMs: WINDOW_MS })) {
     return res.status(429).json({ error: "Too many requests. Please wait a moment." });
   }
 
   const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) return res.status(500).json({ error: "Anthropic API key not configured" });
+  if (!apiKey) return res.status(500).json({ error: "CUE is not configured." });
 
   // Wave 2: PDF/paste timeline import (also reachable via /api/cue/import-timeline rewrite)
   if (isImportTimelineRequest(req.body)) {
@@ -335,9 +349,18 @@ module.exports = async (req, res) => {
     });
   }
 
+  if (!serverBiz.pricingPackages) {
+    const { data: priceRows } = await supabase
+      .from("user_data")
+      .select("key, value")
+      .eq("user_id", user.id)
+      .in("key", ["pricingPackages", "pricingAddOns"]);
+    for (const r of priceRows || []) serverBiz[r.key] = r.value;
+  }
+
   const packagesContext = stringifyCtx({
-    packages: serverBiz.pricingPackages || packages || [],
-    addOns: serverBiz.pricingAddOns || addOns || [],
+    packages: serverBiz.pricingPackages || [],
+    addOns: serverBiz.pricingAddOns || [],
   })?.slice(0, 6000) || null;
 
   let leadCtx = null;
@@ -345,11 +368,22 @@ module.exports = async (req, res) => {
     const leadId = lead.id != null ? String(lead.id) : null;
     const leads = Array.isArray(serverBiz.leads) ? serverBiz.leads : [];
     const ownedLead = leadId ? leads.find((l) => String(l?.id) === leadId) : null;
-    leadCtx = stringifyCtx(ownedLead || { name: lead.name, email: lead.email, notes: lead.notes }).slice(0, 4000);
+    leadCtx = ownedLead ? stringifyCtx(ownedLead).slice(0, 4000) : null;
   }
-  const questionnaireCtx = questionnaireAnswers
-    ? stringifyCtx(questionnaireAnswers).slice(0, 6000)
-    : null;
+  let questionnaireCtx = null;
+  if (requestedEventId) {
+    const { data: qrow } = await supabase
+      .from("user_data")
+      .select("value")
+      .eq("user_id", user.id)
+      .eq("key", "questionnaireInstances")
+      .maybeSingle();
+    const list = Array.isArray(qrow?.value) ? qrow.value : [];
+    const ownedQ = list.filter((q) => String(q?.eventId || q?.linkedEventId || "") === String(requestedEventId));
+    questionnaireCtx = ownedQ.length ? stringifyCtx(ownedQ).slice(0, 6000) : null;
+  } else if (questionnaireAnswers) {
+    questionnaireCtx = null;
+  }
 
   const system = buildSystemPrompt({
     scope: intent === "chat" ? scope : (intent === "new_event" || intent === "lead_email" ? "business" : "event"),
@@ -386,7 +420,8 @@ module.exports = async (req, res) => {
     });
     const data = await response.json();
     if (!response.ok) {
-      return res.status(response.status).json({ error: data.error?.message || "Upstream error" });
+      console.error("CUE upstream error:", response.status);
+      return res.status(502).json({ error: "Could not complete that CUE request." });
     }
     const text = (data.content || [])
       .filter((b) => b.type === "text")
@@ -421,6 +456,6 @@ module.exports = async (req, res) => {
     return res.status(200).json({ reply: text, actions: [] });
   } catch (err) {
     console.error("CUE chat error:", err.message);
-    return res.status(500).json({ error: err.message });
+    return res.status(500).json({ error: "Could not complete that CUE request." });
   }
 };

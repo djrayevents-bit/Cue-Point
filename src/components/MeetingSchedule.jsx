@@ -3,6 +3,7 @@ import { BRAND_ACCENT, BRAND_FONT, BRAND_RADIUS, BRAND_SHADOW, LIGHT_THEME, TYPE
 import { formatDisplayTime, DEFAULT_TIME_FORMAT } from "../timeFormat";
 import { supabase } from "../supabase";
 import CuePointLogo from "./CuePointLogo";
+import { FormConsent, PublicLegalFooter, SkipToMain, useDocumentTitle } from "./PublicLegal";
 import {
   getBrowserTimeZone,
   groupSlotsForClient,
@@ -1666,6 +1667,8 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
   const [customAnswers, setCustomAnswers] = useState({});
   const [submitted, setSubmitted] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [formConsent, setFormConsent] = useState(false);
+  useDocumentTitle("Schedule a meeting — Cue-Point");
   const clientTz = useMemo(() => getBrowserTimeZone(), []);
   const [isNarrow, setIsNarrow] = useState(() => typeof window !== "undefined" && window.innerWidth < 820);
   useEffect(() => {
@@ -1802,6 +1805,10 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
 
   const book = async () => {
     if (!form.name.trim() || !form.email.trim() || !selectedSlot || !selectedType) return;
+    if (!formConsent) {
+      setError("Please agree to the Privacy Policy and Terms of Service.");
+      return;
+    }
     const customErr = validateCustom();
     if (customErr) {
       setError(customErr);
@@ -1895,19 +1902,20 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
   const renderCustomField = (field) => {
     const value = customAnswers[field.id] ?? "";
     const setVal = (v) => setCustomAnswers((prev) => ({ ...prev, [field.id]: v }));
+    const fieldId = `meet-field-${field.id}`;
     if (field.type === "textarea") {
-      return <textarea value={value} onChange={(e) => setVal(e.target.value)} rows={3} placeholder={field.placeholder || ""} style={{ ...inputStyle, resize: "vertical", minHeight: 88 }} />;
+      return <textarea id={fieldId} value={value} onChange={(e) => setVal(e.target.value)} rows={3} placeholder={field.placeholder || ""} style={{ ...inputStyle, resize: "vertical", minHeight: 88 }} />;
     }
     if (field.type === "select") {
       return (
-        <select value={value} onChange={(e) => setVal(e.target.value)} style={inputStyle}>
+        <select id={fieldId} value={value} onChange={(e) => setVal(e.target.value)} style={inputStyle}>
           <option value="">Select…</option>
           {(field.options || []).map((o) => <option key={o} value={o}>{o}</option>)}
         </select>
       );
     }
     const type = field.type === "number" ? "number" : field.type === "date" ? "date" : field.type === "email" ? "email" : field.type === "phone" ? "tel" : "text";
-    return <input type={type} value={value} onChange={(e) => setVal(e.target.value)} placeholder={field.placeholder || ""} style={inputStyle} />;
+    return <input id={fieldId} type={type} value={value} onChange={(e) => setVal(e.target.value)} placeholder={field.placeholder || ""} style={inputStyle} />;
   };
 
   const showTypePicker = !selectedType && meetingTypes.length > 1;
@@ -1956,7 +1964,7 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
       >
         <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
           {data?.djProfile?.logoPhoto ? (
-            <img src={data.djProfile.logoPhoto} alt="" style={{ width: 40, height: 40, borderRadius: "50%", objectFit: "cover", border: "2px solid rgba(255,255,255,0.3)" }} />
+            <img src={data.djProfile.logoPhoto} alt={`${djName} logo`} style={{ width: 40, height: 40, borderRadius: "50%", objectFit: "cover", border: "2px solid rgba(255,255,255,0.3)" }} />
           ) : (
             <div style={{
               width: 40, height: 40, borderRadius: "50%", background: "rgba(255,255,255,0.18)",
@@ -1988,14 +1996,12 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
   );
 
   const Footer = () => (
-    <div style={{
-      marginTop: 36, paddingBottom: 28, display: "flex", justifyContent: "center",
-      alignItems: "center", gap: 8, color: "#8E8E93", fontSize: 12, fontWeight: 600,
-    }}
-    >
-      <CuePointLogo size={18} showText={false} />
-      <span>Powered by CuePoint</span>
-    </div>
+    <PublicLegalFooter
+      businessName={djName}
+      email={data?.djProfile?.email}
+      phone={data?.djProfile?.phone}
+      extra="Meeting scheduling"
+    />
   );
 
   return (
@@ -2004,11 +2010,12 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
       overflowX: "hidden",
     }}
     >
+      <SkipToMain />
       <HeaderBar />
 
-      <div style={{ maxWidth: 920, margin: "0 auto", padding: "28px 16px 20px", boxSizing: "border-box", width: "100%" }}>
+      <main id="main-content" style={{ maxWidth: 920, margin: "0 auto", padding: "28px 16px 20px", boxSizing: "border-box", width: "100%" }}>
         {error && data && (
-          <div style={{ background: "#FEF2F2", border: "1px solid #FECACA", color: "#DC2626", borderRadius: 14, padding: "12px 14px", marginBottom: 16, fontSize: 13 }}>{error}</div>
+          <div role="alert" aria-live="polite" style={{ background: "#FEF2F2", border: "1px solid #FECACA", color: "#DC2626", borderRadius: 14, padding: "12px 14px", marginBottom: 16, fontSize: 13 }}>{error}</div>
         )}
 
         {submitted ? (
@@ -2117,26 +2124,27 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
               >
                 <div style={{ display: "grid", gap: 16 }}>
                   <div>
-                    <label style={labelStyle}>Name</label>
-                    <input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} style={{ ...inputStyle, background: "#fff", border: "1px solid #E4E4E8" }} placeholder="Full name" />
+                    <label htmlFor="meet-name" style={labelStyle}>Name</label>
+                    <input id="meet-name" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} style={{ ...inputStyle, background: "#fff", border: "1px solid #E4E4E8" }} placeholder="Full name" autoComplete="name" />
                   </div>
                   <div>
-                    <label style={labelStyle}>Email</label>
-                    <input type="email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} style={{ ...inputStyle, background: "#fff", border: "1px solid #E4E4E8" }} placeholder="you@email.com" />
+                    <label htmlFor="meet-email" style={labelStyle}>Email</label>
+                    <input id="meet-email" type="email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} style={{ ...inputStyle, background: "#fff", border: "1px solid #E4E4E8" }} placeholder="you@email.com" autoComplete="email" />
                   </div>
                   <div>
-                    <label style={labelStyle}>Phone (optional)</label>
-                    <input value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} style={{ ...inputStyle, background: "#fff", border: "1px solid #E4E4E8" }} placeholder="(555) 555-5555" />
+                    <label htmlFor="meet-phone" style={labelStyle}>Phone (optional)</label>
+                    <input id="meet-phone" value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} style={{ ...inputStyle, background: "#fff", border: "1px solid #E4E4E8" }} placeholder="(555) 555-5555" autoComplete="tel" />
                   </div>
                   {(selectedType.formFields || []).map((field) => (
                     <div key={field.id}>
-                      <label style={labelStyle}>{field.label}{field.required ? " *" : ""}</label>
+                      <label htmlFor={`meet-field-${field.id}`} style={labelStyle}>{field.label}{field.required ? " *" : ""}</label>
                       {renderCustomField(field)}
                     </div>
                   ))}
                   <div>
-                    <label style={labelStyle}>What&apos;s the call about?</label>
+                    <label htmlFor="meet-notes" style={labelStyle}>What&apos;s the call about?</label>
                     <textarea
+                      id="meet-notes"
                       value={form.notes}
                       onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
                       rows={4}
@@ -2148,15 +2156,16 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
                       placeholder="Event type, date, venue..."
                     />
                   </div>
+                  <FormConsent id="meet-consent" checked={formConsent} onChange={setFormConsent} />
                   <button
                     type="button"
-                    disabled={saving || !form.name.trim() || !form.email.trim()}
+                    disabled={saving || !form.name.trim() || !form.email.trim() || !formConsent}
                     onClick={book}
                     style={{
-                      background: saving || !form.name.trim() || !form.email.trim() ? "#E4E4E8" : brand,
-                      color: saving || !form.name.trim() || !form.email.trim() ? "#A1A1AA" : "#fff",
+                      background: saving || !form.name.trim() || !form.email.trim() || !formConsent ? "#E4E4E8" : brand,
+                      color: saving || !form.name.trim() || !form.email.trim() || !formConsent ? "#3F3F46" : "#fff",
                       border: "none", borderRadius: 14, padding: "15px 18px", fontWeight: 800, fontSize: 15,
-                      cursor: saving || !form.name.trim() || !form.email.trim() ? "not-allowed" : "pointer",
+                      cursor: saving || !form.name.trim() || !form.email.trim() || !formConsent ? "not-allowed" : "pointer",
                       fontFamily: BRAND_FONT, width: "100%",
                     }}
                   >
@@ -2349,7 +2358,7 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
         )}
 
         <Footer />
-      </div>
+      </main>
     </div>
   );
 }

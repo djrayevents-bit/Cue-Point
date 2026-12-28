@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { BRAND_FONT, BRAND_RADIUS } from "../brand";
 import { CueMark } from "./CuePointLogo";
+import { FormConsent, PublicLegalFooter, useDocumentTitle } from "./PublicLegal";
 
 const FONT = BRAND_FONT;
 
@@ -52,6 +53,8 @@ export default function ClientRentalQuestionnaire({
   const rentalName = rental?.eventName || rental?.name || rental?.client || "LED Poster rental";
   const dateLine = [fmtDate(rental?.startDate), fmtDate(rental?.endDate)].filter(Boolean).join(" → ");
   const [localErr, setLocalErr] = useState("");
+  const [consent, setConsent] = useState(false);
+  useDocumentTitle(`Rental questionnaire — ${djName}`);
 
   const isAnswered = (q) => {
     const a = answers[q.id]?.answer;
@@ -89,6 +92,10 @@ export default function ClientRentalQuestionnaire({
 
   const handleSubmit = async () => {
     setLocalErr("");
+    if (!consent) {
+      setLocalErr("Please agree to the Privacy Policy and Terms of Service.");
+      return;
+    }
     if (!total) {
       setLocalErr("No questions on this form yet.");
       return;
@@ -106,7 +113,7 @@ export default function ClientRentalQuestionnaire({
         <header style={{ background: brand, color: "#fff", padding: "28px 20px 36px" }}>
           <div style={{ maxWidth: 640, margin: "0 auto", display: "flex", alignItems: "center", gap: 12 }}>
             {profile.logoPhoto ? (
-              <img src={profile.logoPhoto} alt="" style={{ width: 44, height: 44, borderRadius: 12, objectFit: "cover" }} />
+              <img src={profile.logoPhoto} alt={`${djName} logo`} style={{ width: 44, height: 44, borderRadius: 12, objectFit: "cover" }} />
             ) : (
               <div style={{ width: 44, height: 44, borderRadius: 12, background: "rgba(255,255,255,0.2)", display: "grid", placeItems: "center" }}>
                 <CueMark size={22} tileFill="rgba(255,255,255,0.95)" barFill={brand} />
@@ -143,7 +150,7 @@ export default function ClientRentalQuestionnaire({
         <div style={{ maxWidth: 640, margin: "0 auto" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 18 }}>
             {profile.logoPhoto ? (
-              <img src={profile.logoPhoto} alt="" style={{ width: 44, height: 44, borderRadius: 12, objectFit: "cover" }} />
+              <img src={profile.logoPhoto} alt={`${djName} logo`} style={{ width: 44, height: 44, borderRadius: 12, objectFit: "cover" }} />
             ) : (
               <div style={{ width: 44, height: 44, borderRadius: 12, background: "rgba(255,255,255,0.2)", display: "grid", placeItems: "center" }}>
                 <CueMark size={22} tileFill="rgba(255,255,255,0.95)" barFill={brand} />
@@ -238,14 +245,20 @@ export default function ClientRentalQuestionnaire({
           </div>
         )}
 
+        {!!questions.length && (
+          <div style={{ marginBottom: 14 }}>
+            <FormConsent id="standalone-rental-q-consent" checked={consent} onChange={setConsent} />
+          </div>
+        )}
+
         {localErr && (
-          <div style={{ color: "#B91C1C", fontSize: 13, marginBottom: 12, textAlign: "center" }}>{localErr}</div>
+          <div role="alert" aria-live="polite" style={{ color: "#B91C1C", fontSize: 13, marginBottom: 12, textAlign: "center" }}>{localErr}</div>
         )}
 
         {!!questions.length && (
           <button
             type="button"
-            disabled={submitting}
+            disabled={submitting || !consent}
             onClick={handleSubmit}
             style={{
               width: "100%", padding: "14px 18px", border: "none", borderRadius: 12,
@@ -258,9 +271,7 @@ export default function ClientRentalQuestionnaire({
           </button>
         )}
 
-        <div style={{ textAlign: "center", marginTop: 28, fontSize: 11, color: "#9A9AA3" }}>
-          Powered by CuePoint Planning · Rental questionnaire (not event portal)
-        </div>
+        <PublicLegalFooter businessName={djName} email={profile.email} phone={profile.phone} extra="Rental questionnaire" />
       </main>
     </div>
   );

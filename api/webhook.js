@@ -1,5 +1,12 @@
-const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
+const Stripe = require("stripe");
 const { createClient } = require("@supabase/supabase-js");
+
+// stripe 23 defaults to 2026-12-16.endive, which removes invoice.subscription
+// and other fields this webhook still reads. Pin the same version as api/stripe.js.
+// Construct per request: stripe 23 throws if the secret key is missing at import.
+function createStripeClient() {
+  return new Stripe(process.env.STRIPE_SECRET_KEY, { apiVersion: "2023-10-16" });
+}
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -32,14 +39,13 @@ async function markWebhookProcessed(eventId, type) {
     if (error) {
       // 23505 = already processed
       if (error.code === "23505") return true;
-      // Table may not exist yet — continue without idempotency
-      console.warn("stripe_webhook_events insert:", error.message);
-      return false;
+      console.error("stripe_webhook_events insert:", error.message);
+      throw new Error("idempotency_store_failed");
     }
     return false;
   } catch (err) {
-    console.warn("stripe_webhook_events unavailable:", err.message);
-    return false;
+    console.error("stripe_webhook_events unavailable:", err.message);
+    throw err;
   }
 }
 
@@ -61,7 +67,7 @@ async function updateUserPlan(userId, plan, stripeCustomerId, subscriptionId, st
       app_metadata: {
         ...prevApp,
         plan,
-        role: prevApp.role === "superadmin" ? "superadmin" : "dj",
+        role: prevApp.role === "superadmin" ? "superadmin" : prevApp.role === "partner" ? "partner" : "dj",
         stripe_customer_id: stripeCustomerId,
         stripe_subscription_id: subscriptionId,
         subscription_status: status,
@@ -88,16 +94,25 @@ module.exports = async (req, res) => {
 
   const sig = req.headers["stripe-signature"];
   const rawBody = await getRawBody(req);
+  const stripe = createStripeClient();
 
   let event;
   try {
     event = stripe.webhooks.constructEvent(rawBody, sig, process.env.STRIPE_WEBHOOK_SECRET);
   } catch (err) {
+    // stripe 23 includes signing-secret length and suffix in some diagnostics.
+    // Keep that detail in server logs only.
     console.error("Webhook signature failed:", err.message);
-    return res.status(400).json({ error: `Webhook error: ${err.message}` });
+    return res.status(400).json({ error: "Webhook error" });
   }
 
-  const duplicate = await markWebhookProcessed(event.id, event.type);
+  let duplicate = false;
+  try {
+    duplicate = await markWebhookProcessed(event.id, event.type);
+  } catch (err) {
+    console.error("Webhook idempotency failed:", err.message);
+    return res.status(500).json({ error: "Webhook error" });
+  }
   if (duplicate) {
     return res.status(200).json({ received: true, duplicate: true });
   }
@@ -134,12 +149,12 @@ module.exports = async (req, res) => {
                     <p style="color: #71717A; margin: 0; font-size: 14px;">Your 30-day free trial has started.</p>
                   </div>
                   <p style="color: #3D3D3D; font-size: 15px; line-height: 1.7; margin-bottom: 16px;">Hey${safeFirst ? ` ${safeFirst}` : ""},</p>
-                  <p style="color: #3D3D3D; font-size: 15px; line-height: 1.7; margin-bottom: 16px;">Thanks for joining CuePoint Planning. You now have full access to events, contracts, invoices, client portal, music planning, and more.</p>
-                  <p style="color: #3D3D3D; font-size: 15px; line-height: 1.7; margin-bottom: 32px;">Your free trial runs for 30 days. After that, you will be charged $20/mo (Founder rate). You can cancel anytime from Settings, then Billing.</p>
+                  <p style="color: #3D3D3D; font-size: 15px; line-height: 1.7; margin-bottom: 16px;">Thanks for joining Cue-Point. You now have access to the private operations app for DJ Ray Events.</p>
+                  <p style="color: #3D3D3D; font-size: 15px; line-height: 1.7; margin-bottom: 32px;">Public sign-up is closed. If you received this message unexpectedly, reply to this email.</p>
                   <div style="margin-bottom: 32px;">
                     <a href="https://cuepointplanning.com/app" style="background: #7C5BF5; color: #ffffff; text-decoration: none; padding: 14px 32px; border-radius: 8px; font-weight: 700; font-size: 15px; display: inline-block;">Open CuePoint Planning</a>
                   </div>
-                  <p style="color: #71717A; font-size: 13px; border-top: 1px solid #e4e4e7; padding-top: 20px; margin: 0;">CuePoint Planning LLC. Built by a working DJ. Questions? Reply to this email.</p>
+                  <p style="color: #71717A; font-size: 13px; border-top: 1px solid #e4e4e7; padding-top: 20px; margin: 0;">DJ Ray Events · Cue-Point · Rhode Island. Questions? Reply to this email.</p>
                 </div>
               `,
             }),

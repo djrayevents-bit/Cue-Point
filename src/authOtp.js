@@ -111,12 +111,10 @@ export const mapOtpError = (err, { channel = "email", creating = false } = {}) =
   if (/lock:.*auth-token|another request stole|navigator\.locks/i.test(m)) {
     return "Sign-in got interrupted. Tap Sign in again — if it still fails, request a new code.";
   }
-  if (/signups not allowed|user not found|unable to validate/i.test(m)) {
+  if (/signups not allowed|user not found|unable to validate|no account found|could not send a sign-in code/i.test(m)) {
     return creating
-      ? m
-      : channel === "sms"
-        ? "No account found for that number. Use the same mobile you signed up with, or sign in with email and add your phone in Account & Brand."
-        : "No account found for that contact. Start free to create one.";
+      ? "Could not create that account. Try again."
+      : "Could not send a sign-in code. Check the details and try again.";
   }
   if (/sms|twilio|vonage|messagebird|phone provider|unsupported phone provider|error sending.*sms/i.test(m)) {
     return "We couldn’t send a text right now. Check the number, wait a minute, or use email login.";

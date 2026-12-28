@@ -10,6 +10,12 @@ const DEFAULT_ORIGINS = [
   "http://localhost:5174",
   "http://localhost:5175",
   "http://localhost:5176",
+  "http://127.0.0.1:5173",
+  "http://127.0.0.1:5199",
+  "capacitor://localhost",
+  "ionic://localhost",
+  "http://localhost",
+  "https://localhost",
 ];
 
 function allowedOrigins() {
@@ -17,7 +23,15 @@ function allowedOrigins() {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
-  return new Set([...DEFAULT_ORIGINS, ...extra]);
+  const production = process.env.VERCEL_ENV === "production";
+  const base = production
+    ? DEFAULT_ORIGINS.filter((origin) => origin.startsWith("https://cuepointplanning.com")
+      || origin.startsWith("https://www.cuepointplanning.com")
+      || origin.startsWith("capacitor://")
+      || origin.startsWith("ionic://")
+      || origin === "https://localhost")
+    : DEFAULT_ORIGINS;
+  return new Set([...base, ...extra]);
 }
 
 /**

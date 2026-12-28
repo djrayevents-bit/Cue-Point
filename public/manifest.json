@@ -1,7 +1,7 @@
 {
   "name": "CuePoint Planning",
   "short_name": "CuePoint",
-  "description": "DJ Business Management Platform",
+  "description": "Private event-planning and rental operations for DJ Ray Events",
   "start_url": "/index.html",
   "display": "standalone",
   "background_color": "#F1F1F6",

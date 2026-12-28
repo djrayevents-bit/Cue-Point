@@ -2,6 +2,18 @@ const { createClient } = require("@supabase/supabase-js");
 const { resolvePortalAccess } = require("./_lib/portalTokens");
 const { isRateLimited, clientIp } = require("./_lib/rateLimit");
 const { applyCors } = require("./_lib/cors");
+const { brandingProfileForRecord } = require("./_lib/businesses");
+const {
+  publicPortalEvent,
+  publicPortalContract,
+  publicPortalInvoice,
+  publicPortalTimeline,
+  publicPortalRequest,
+  publicQuestionnaireTemplate,
+  publicQuestionnaireInstance,
+} = require("./_lib/publicProfile");
+const { sanitizeSignerName, sanitizeSignatureData, serverSignedAt } = require("./_lib/signature");
+const { appendPortalMessage, publicPortalMessage, publicPortalMessages } = require("./_lib/portalMessages");
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -26,6 +38,8 @@ const PUBLIC_DJ_PROFILE_FIELDS = [
   "businessName",
   "djName",
   "logoPhoto",
+  "bgPhoto",
+  "fullName",
   "city",
   "market",
   "location",
@@ -101,7 +115,7 @@ module.exports = async function handler(req, res) {
   // 2. Load ONLY this DJ's rows.
   const readKeys = ["djProfile","events","contracts","invoices","requests",
                     "timelines","djTimelines","questionnaireInstances","customQuestionnaires","portalSettings",
-                    "pricingPackages","pricingAddOns"];
+                    "pricingPackages","pricingAddOns","businesses"];
   const { data: rows, error } = await supabase
     .from("user_data").select("key, value").eq("user_id", djUserId).in("key", readKeys);
   if (error) return res.status(500).json({ error: "DB error" });
@@ -128,22 +142,23 @@ module.exports = async function handler(req, res) {
     const thisEvent = (blob.events || []).find(e => String(e.id) === id) || null;
     const arr = (x) => Array.isArray(x) ? x : [];
     const tl  = blob.djTimelines || blob.timelines || {};
-    const contracts = arr(blob.contracts).filter(c => recordLinksToEvent(c, id));
-    const invoices = arr(blob.invoices).filter(i => recordLinksToEvent(i, id));
+    const contracts = arr(blob.contracts).filter(c => recordLinksToEvent(c, id)).map(publicPortalContract).filter(Boolean);
+    const invoices = arr(blob.invoices).filter(i => recordLinksToEvent(i, id)).map(publicPortalInvoice).filter(Boolean);
     const questionnaireInstances = arr(blob.questionnaireInstances).filter(q =>
       recordLinksToEvent(q, id)
       && !(q?.kind === "rental" || (q?.rentalId != null && q.rentalId !== ""))
     );
     return {
       // Do not expose internal djUserId to portal clients.
-      djProfile: publicDjProfile(blob.djProfile),
-      customQuestionnaires: blob.customQuestionnaires ?? [],
-      events: thisEvent ? [thisEvent] : [],
+      djProfile: publicDjProfile(brandingProfileForRecord(blob.djProfile, blob.businesses, thisEvent, { events: blob.events })),
+      customQuestionnaires: arr(blob.customQuestionnaires).map(publicQuestionnaireTemplate).filter(Boolean),
+      events: thisEvent ? [publicPortalEvent(thisEvent)] : [],
       contracts,
       invoices,
-      requests: arr(blob.requests).filter(r => sameEvent(r, id)),
-      questionnaireInstances,
-      djTimelines: { [id]: tl[id] || tl[Number(id)] || [] },
+      requests: arr(blob.requests).filter(r => sameEvent(r, id)).map(publicPortalRequest).filter(Boolean),
+      questionnaireInstances: questionnaireInstances.map(publicQuestionnaireInstance).filter(Boolean),
+      djTimelines: { [id]: publicPortalTimeline(tl[id] || tl[Number(id)] || []) },
+      messages: publicPortalMessages(thisEvent?.portalMessages),
       pricingPackages: publicPackages,
       pricingAddOns: publicAddOns,
       portalSettings: {
@@ -203,7 +218,7 @@ module.exports = async function handler(req, res) {
         { user_id: djUserId, key: "events", value: updatedEvents, updated_at: new Date().toISOString() },
         { onConflict: "user_id,key" }
       );
-      if (writeErr) return res.status(500).json({ error: writeErr.message });
+      if (writeErr) return res.status(500).json({ error: "Could not save" });
 
       return res.status(200).json({ ok: true, music: mergedMusic });
     }
@@ -303,7 +318,7 @@ module.exports = async function handler(req, res) {
         { user_id: djUserId, key: "djTimelines", value: nextTimelines, updated_at: new Date().toISOString() },
         { onConflict: "user_id,key" }
       );
-      if (tlErr) return res.status(500).json({ error: tlErr.message });
+      if (tlErr) return res.status(500).json({ error: "Could not save" });
 
       const events = Array.isArray(blob.events) ? blob.events : [];
       const evIdx = events.findIndex((e) => String(e.id) === id);
@@ -316,7 +331,7 @@ module.exports = async function handler(req, res) {
           { user_id: djUserId, key: "events", value: updatedEvents, updated_at: new Date().toISOString() },
           { onConflict: "user_id,key" }
         );
-        if (evErr) return res.status(500).json({ error: evErr.message });
+        if (evErr) return res.status(500).json({ error: "Could not save" });
       }
 
       return res.status(200).json({ ok: true, items: nextItems, music: mergedMusic, moment: nextItem });
@@ -351,7 +366,7 @@ module.exports = async function handler(req, res) {
         { user_id: djUserId, key: "djTimelines", value: nextTimelines, updated_at: new Date().toISOString() },
         { onConflict: "user_id,key" }
       );
-      if (tlErr) return res.status(500).json({ error: tlErr.message });
+      if (tlErr) return res.status(500).json({ error: "Could not save" });
       return res.status(200).json({ ok: true, items: nextItems, moment: nextItem, comment });
     }
 
@@ -384,15 +399,46 @@ module.exports = async function handler(req, res) {
         { user_id: djUserId, key: "djTimelines", value: nextTimelines, updated_at: new Date().toISOString() },
         { onConflict: "user_id,key" }
       );
-      if (tlErr) return res.status(500).json({ error: tlErr.message });
+      if (tlErr) return res.status(500).json({ error: "Could not save" });
       return res.status(200).json({ ok: true, items: nextItems });
+    }
+
+    if (action === "sendPortalMessage") {
+      if (await isRateLimited(`portal-msg:${ip}:${id}`, { limit: 8, windowMs: 60 * 1000 })) {
+        return res.status(429).json({ error: "Too many messages. Please wait a moment." });
+      }
+      const events = Array.isArray(blob.events) ? blob.events : [];
+      const idx = events.findIndex((e) => String(e.id) === id);
+      if (idx < 0) return res.status(404).json({ error: "Event not found" });
+      const appended = appendPortalMessage(events[idx].portalMessages, {
+        sender: "client",
+        text: req.body?.text,
+      });
+      if (!appended.ok) return res.status(400).json({ error: appended.error });
+      const updatedEvents = events.map((e, i) => (
+        i === idx ? { ...e, portalMessages: appended.messages } : e
+      ));
+      const { error: writeErr } = await supabase.from("user_data").upsert(
+        { user_id: djUserId, key: "events", value: updatedEvents, updated_at: new Date().toISOString() },
+        { onConflict: "user_id,key" }
+      );
+      if (writeErr) return res.status(500).json({ error: "Could not save" });
+      return res.status(200).json({
+        ok: true,
+        message: publicPortalMessage(appended.message),
+        messages: publicPortalMessages(appended.messages),
+      });
     }
 
     if (action === "signContract") {
       const contractId = req.body?.contractId;
-      const signerName = String(req.body?.signerName || "").trim();
-      const signatureData = req.body?.signatureData;
-      const signedAt = req.body?.signedAt;
+      const signerName = sanitizeSignerName(req.body?.signerName);
+      const signatureCheck = sanitizeSignatureData(req.body?.signatureData);
+      if (!signatureCheck.ok) {
+        return res.status(400).json({ error: signatureCheck.error });
+      }
+      const signatureData = signatureCheck.value;
+      const signedAt = serverSignedAt();
 
       if (!contractId || !signerName) {
         return res.status(400).json({ error: "Missing contractId or signerName" });
@@ -412,7 +458,7 @@ module.exports = async function handler(req, res) {
       }
 
       if (current.status === "Signed" && current.signedBy) {
-        return res.status(200).json({ ok: true, contract: current, alreadySigned: true });
+        return res.status(200).json({ ok: true, contract: publicPortalContract(current), alreadySigned: true });
       }
 
       const updated = applyClientSignature(current, { signerName, signatureData, signedAt });
@@ -422,9 +468,9 @@ module.exports = async function handler(req, res) {
         { user_id: djUserId, key: "contracts", value: merged, updated_at: new Date().toISOString() },
         { onConflict: "user_id,key" }
       );
-      if (writeErr) return res.status(500).json({ error: writeErr.message });
+      if (writeErr) return res.status(500).json({ error: "Could not save" });
 
-      return res.status(200).json({ ok: true, contract: updated });
+      return res.status(200).json({ ok: true, contract: publicPortalContract(updated) });
     }
 
     const { key, value } = req.body;
@@ -434,7 +480,7 @@ module.exports = async function handler(req, res) {
     const dbKey = key === "timelines" ? "djTimelines" : key;
     const { data: cur, error: curErr } = await supabase
       .from("user_data").select("value").eq("user_id", djUserId).eq("key", dbKey).maybeSingle();
-    if (curErr) return res.status(500).json({ error: curErr.message });
+    if (curErr) return res.status(500).json({ error: "DB error" });
 
     let merged;
     if (key === "timelines") {
@@ -456,7 +502,7 @@ module.exports = async function handler(req, res) {
       { user_id: djUserId, key: dbKey, value: merged, updated_at: new Date().toISOString() },
       { onConflict: "user_id,key" }
     );
-    if (writeErr) return res.status(500).json({ error: writeErr.message });
+    if (writeErr) return res.status(500).json({ error: "Could not save" });
     return res.status(200).json({ ok: true });
   }
 

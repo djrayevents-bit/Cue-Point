@@ -30,6 +30,7 @@ class PhoneHubBoundary extends Component {
   }
 }
 import { BRAND_ACCENT, BRAND_ACCENT_SOFT, BRAND_FONT, BRAND_GRADIENT } from "../brand";
+import { BusinessSwitcherChips } from "./BusinessSwitcher";
 import { eventPaidTotals } from "../eventMoney";
 import {
   NOTIF_CATALOG,
@@ -43,6 +44,13 @@ import {
   mergeNotificationLog,
   savePhoneNotifRead,
 } from "../phoneNotifications";
+import { queueOpenEventPanel, queueOpenGearPack, queueOpenLead, queueOpenRental } from "../eventNav";
+import { eventSearchFields, filterByQuery } from "../listSearch";
+import { listPartnerRequests } from "../partnerEventsApi";
+import { PHONE_MORE_ITEMS, phoneLeadOpenTarget, phoneMoreGroups } from "../phoneLayout";
+import { ListSearchField } from "./ListSearchField";
+
+export { PHONE_MORE_ITEMS };
 
 const TABS = [
   { id: "home", label: "Home", section: null },
@@ -50,26 +58,6 @@ const TABS = [
   { id: "cue", label: "CUE", section: null, center: true },
   { id: "notifications", label: "Alerts", section: null },
   { id: "more", label: "More", section: null },
-];
-
-/** More menu — matches iOS mock: Clients · Templates · Money · Operations · Settings */
-export const PHONE_MORE_ITEMS = [
-  { label: "Clients", blurb: "Everyone you have booked", section: "clients", group: "Clients", tint: "#DBEAFE", ink: "#2563EB", mark: "👤" },
-  { label: "Scheduling", blurb: "Share a booking link", section: "meetings", group: "Clients", tint: "#EDE9FE", ink: "#6C4DF6", mark: "📅" },
-  { label: "Quick Texts", blurb: "Saved replies", section: "quicktexts", group: "Clients", tint: "#EDE9FE", ink: "#6C4DF6", mark: "💬" },
-  { label: "Automations", blurb: "Follow-ups that send themselves", section: "automations", group: "Clients", tint: "#EDE9FE", ink: "#6C4DF6", mark: "⚡" },
-  { label: "Templates", blurb: "Run sheets, quotes & replies", section: "templates", group: "Templates", tint: "#FFEDD5", ink: "#C2410C", mark: "📄" },
-  { label: "Music", blurb: "Set lists & vibe blocks", section: "music", group: "Templates", tint: "#EDE9FE", ink: "#6C4DF6", mark: "♪" },
-  { label: "Contracts", blurb: "Build & send agreements", section: "templates", group: "Templates", tint: "#DCFCE7", ink: "#16A34A", mark: "📝" },
-  { label: "Rentals", blurb: "Gear invoices & contracts", section: "rentals", group: "Rentals", tint: "#DBEAFE", ink: "#2563EB", mark: "💵" },
-  { label: "Client Portal Rentals", blurb: "Share rental links with renters", section: "rentalportal", group: "Rentals", tint: "#EDE9FE", ink: "#6C4DF6", mark: "🌐" },
-  { label: "Pricing and Packaging", blurb: "Packages & add-ons", section: "pricing", group: "Money", tint: "#FFEDD5", ink: "#C2410C", mark: "🏷" },
-  { label: "Financials", blurb: "Invoices, expenses & P&L", section: "financials", group: "Money", tint: "#DCFCE7", ink: "#16A34A", mark: "📊" },
-  { label: "Venues", blurb: "Saved locations", section: "venues", group: "Operations", tint: "#FFEDD5", ink: "#C2410C", mark: "📍" },
-  { label: "Equipment", blurb: "Inventory and NFC tags", section: "equipment", group: "Operations", tint: "#DBEAFE", ink: "#2563EB", mark: "📦" },
-  { label: "Wardrobe", blurb: "Outfits per event", section: "wardrobe", group: "Operations", tint: "#EDE9FE", ink: "#6C4DF6", mark: "👗" },
-  { label: "Staff", blurb: "MCs, dancers, ops", section: "staff", group: "Operations", tint: "#DCFCE7", ink: "#16A34A", mark: "👥" },
-  { label: "Settings", blurb: "Account, profile & billing", section: "settings", group: "Settings", tint: "#F3F4F6", ink: "#4B5563", mark: "⚙️" },
 ];
 
 const TabIcon = ({ id, active, color }) => {
@@ -625,7 +613,7 @@ function PhoneAddTaskSheet({ C, events, onClose, onSave }) {
 }
 
 function PhoneHome({
-  C, profile, events, meetings = [], leads, invoices, setSection, onOpenCue, onOpenEventDetail, onOpenNewEvent, onOpenNewLead,
+  C, profile, events, meetings = [], leads, invoices, setSection, onOpenCue, onOpenEventDetail, onOpenEventPack, onOpenNewEvent, onOpenNewLead,
   taskAlerts = [], onToggleTaskAlert, taskAlertColors, onSaveTask,
 }) {
   const today = new Date();
@@ -649,6 +637,7 @@ function PhoneHome({
   const daysUntil = nextEvent
     ? Math.round((new Date(`${nextEvent.date}T00:00:00`) - todayStart) / 86400000)
     : null;
+  const todayEvents = upcoming.filter((e) => e.date === todayISO);
 
   const year = today.getFullYear();
   const yearEvents = (events || []).filter((e) => e.date && new Date(`${e.date}T00:00:00`).getFullYear() === year);
@@ -702,7 +691,7 @@ function PhoneHome({
   const quick = [
     { label: "New event", go: () => (onOpenNewEvent ? onOpenNewEvent() : setSection("events")), tint: BRAND_ACCENT_SOFT, ink: BRAND_ACCENT, mark: "+" },
     { label: "New lead", go: () => (onOpenNewLead ? onOpenNewLead() : setSection("leads")), tint: "#E8F4FC", ink: "#2563EB", mark: "L" },
-    { label: "Send contract", go: () => setSection("templates"), tint: "#FCE7F3", ink: "#DB2777", mark: "C" },
+    { label: "Send contract", go: () => setSection("events"), tint: "#FCE7F3", ink: "#DB2777", mark: "C" },
     { label: "Build playlist", go: () => setSection("music"), tint: "#E8F8EF", ink: "#2FBF6B", mark: "♪" },
     { label: "Ask assistant", go: () => onOpenCue?.(), tint: BRAND_ACCENT_SOFT, ink: BRAND_ACCENT, mark: "+" },
     { label: "New task", go: () => setShowAddTask(true), tint: "#FFF4E5", ink: "#C2410C", mark: "✓" },
@@ -733,7 +722,7 @@ function PhoneHome({
           type="button"
           onClick={() => setSection("settings")}
           style={{
-            width: 36, height: 36, borderRadius: "50%", border: "none", cursor: "pointer",
+            width: 44, height: 44, borderRadius: "50%", border: "none", cursor: "pointer",
             background: BRAND_ACCENT, color: "#fff", fontWeight: 800, fontSize: 12, fontFamily: BRAND_FONT,
           }}
         >
@@ -763,31 +752,69 @@ function PhoneHome({
       />
 
       {nextEvent && (
-        <button
-          type="button"
-          onClick={() => onOpenEventDetail?.(nextEvent.id)}
+        <div
           style={{
-            width: "100%", textAlign: "left", marginBottom: 18, cursor: "pointer",
-            background: BRAND_GRADIENT, borderRadius: 20, padding: "16px 18px", border: "none",
+            width: "100%", textAlign: "left", marginBottom: 18,
+            background: BRAND_GRADIENT, borderRadius: 20, padding: "16px 18px",
             boxShadow: "0 10px 28px rgba(108,77,246,0.28)", color: "#fff", fontFamily: BRAND_FONT,
           }}
         >
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
-            <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: "0.08em", background: "rgba(0,0,0,0.22)", padding: "5px 10px", borderRadius: 999 }}>
-              {daysUntil === 0 ? "TODAY" : daysUntil === 1 ? "IN 1 DAY" : `IN ${daysUntil} DAYS`}
-            </span>
-            <span style={{ fontSize: 12, fontWeight: 800, opacity: 0.9 }}>Up next →</span>
-          </div>
-          <div style={{ fontSize: 18, fontWeight: 900, letterSpacing: "-0.02em", marginBottom: 4, lineHeight: 1.2 }}>
-            {nextEvent.name || nextEvent.client || "Upcoming event"}
-          </div>
-          <div style={{ fontSize: 13, opacity: 0.9 }}>
-            {fmtDate(nextEvent.date)}
-            {[nextEvent.venue, nextEvent.client].filter(Boolean).length
-              ? ` · ${[nextEvent.venue, nextEvent.client].filter(Boolean).join(" · ")}`
-              : ""}
-          </div>
-        </button>
+          <button
+            type="button"
+            onClick={() => onOpenEventDetail?.(nextEvent.id)}
+            style={{
+              width: "100%", textAlign: "left", cursor: "pointer",
+              background: "transparent", border: "none", padding: 0, color: "#fff", fontFamily: BRAND_FONT,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
+              <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: "0.08em", background: "rgba(0,0,0,0.22)", padding: "5px 10px", borderRadius: 999 }}>
+                {daysUntil === 0 ? "TODAY" : daysUntil === 1 ? "IN 1 DAY" : `IN ${daysUntil} DAYS`}
+              </span>
+              <span style={{ fontSize: 12, fontWeight: 800, opacity: 0.9 }}>Up next →</span>
+            </div>
+            <div style={{ fontSize: 18, fontWeight: 900, letterSpacing: "-0.02em", marginBottom: 4, lineHeight: 1.2 }}>
+              {nextEvent.name || nextEvent.client || "Upcoming event"}
+            </div>
+            <div style={{ fontSize: 13, opacity: 0.9 }}>
+              {fmtDate(nextEvent.date)}
+              {[nextEvent.venue, nextEvent.client].filter(Boolean).length
+                ? ` · ${[nextEvent.venue, nextEvent.client].filter(Boolean).join(" · ")}`
+                : ""}
+            </div>
+          </button>
+          {daysUntil === 0 && (
+            <button
+              type="button"
+              onClick={() => onOpenEventPack?.(nextEvent.id)}
+              style={{
+                marginTop: 14, width: "100%", border: "none", borderRadius: 999, padding: "11px 14px",
+                background: "#fff", color: BRAND_ACCENT, fontWeight: 800, fontSize: 14, cursor: "pointer", fontFamily: BRAND_FONT,
+              }}
+            >
+              Pack gear
+            </button>
+          )}
+        </div>
+      )}
+      {todayEvents.length > 1 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 18 }}>
+          {todayEvents.filter((ev) => String(ev.id) !== String(nextEvent?.id)).map((ev) => (
+            <div key={ev.id} style={{ background: "#fff", border: `1px solid ${C.border}`, borderRadius: 16, padding: "12px 14px" }}>
+              <div style={{ fontWeight: 800, fontSize: 14, color: C.text, marginBottom: 8 }}>{ev.name || ev.client || "Today's event"}</div>
+              <button
+                type="button"
+                onClick={() => onOpenEventPack?.(ev.id)}
+                style={{
+                  border: "none", borderRadius: 999, padding: "9px 12px", background: BRAND_ACCENT, color: "#fff",
+                  fontWeight: 800, fontSize: 13, cursor: "pointer", fontFamily: BRAND_FONT,
+                }}
+              >
+                Pack gear
+              </button>
+            </div>
+          ))}
+        </div>
       )}
 
       <div style={{
@@ -927,9 +954,13 @@ function PhoneHome({
 }
 
 function PhoneEvents({
-  C, events, invoices, leads, onOpenEventDetail, onOpenNewEvent, setSection,
+  C, events, invoices, leads, onOpenEventDetail, onOpenLead, onOpenNewEvent, setSection,
+  listTab, onListTab,
 }) {
-  const [tab, setTab] = useState("Upcoming");
+  const [innerTab, setInnerTab] = useState("Upcoming");
+  const tab = listTab || innerTab;
+  const setTab = onListTab || setInnerTab;
+  const [search, setSearch] = useState("");
   const todayStr = toISODate(new Date());
 
   const hasBalanceDue = (ev) => {
@@ -956,6 +987,7 @@ function PhoneEvents({
       .filter((l) => l.stage !== "Booked" && l.stage !== "Lost")
       .map((l) => ({
         id: `lead-${l.id}`,
+        leadId: l.id,
         isLead: true,
         name: l.name || l.client || "Lead",
         date: l.eventDate || l.date || "",
@@ -976,7 +1008,9 @@ function PhoneEvents({
     return { Upcoming: upcoming, Leads: leadsCombined, Past: past };
   }, [events, leads, todayStr]);
 
-  const rows = lists[tab] || [];
+  const rows = filterByQuery(lists[tab] || [], search, (row) => (
+    row.isLead ? [row.name, row.venue, row.type, row.status, row.date] : eventSearchFields(row)
+  ));
 
   const dateParts = (iso) => {
     if (!iso) return { mon: "TBD", day: "—" };
@@ -1008,7 +1042,7 @@ function PhoneEvents({
           aria-label="New event"
           onClick={() => (onOpenNewEvent ? onOpenNewEvent() : setSection("events"))}
           style={{
-            width: 40, height: 40, borderRadius: "50%", border: "none", cursor: "pointer",
+            width: 44, height: 44, borderRadius: "50%", border: "none", cursor: "pointer",
             background: BRAND_ACCENT, color: "#fff", fontSize: 24, fontWeight: 300, lineHeight: 1,
             display: "flex", alignItems: "center", justifyContent: "center", fontFamily: BRAND_FONT,
             boxShadow: "0 6px 16px rgba(108,77,246,0.28)",
@@ -1032,7 +1066,7 @@ function PhoneEvents({
               onClick={() => setTab(t)}
               style={{
                 border: "none", cursor: "pointer", fontFamily: BRAND_FONT, fontWeight: 800, fontSize: 13,
-                padding: "10px 8px", borderRadius: 11,
+                padding: "10px 8px", minHeight: 44, borderRadius: 11,
                 background: active ? "#fff" : "transparent",
                 color: active ? C.text : C.muted,
                 boxShadow: active ? "0 1px 3px rgba(22,22,26,0.08)" : "none",
@@ -1044,6 +1078,14 @@ function PhoneEvents({
         })}
       </div>
 
+      <ListSearchField
+        id="phone-events-search"
+        label="Search events"
+        value={search}
+        onChange={setSearch}
+        placeholder="Event, client, venue, or lead"
+      />
+
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {rows.length === 0 ? (
           <div style={{
@@ -1052,18 +1094,18 @@ function PhoneEvents({
           }}
           >
             <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 6, color: C.text }}>
-              {tab === "Upcoming" ? "No upcoming events" : tab === "Leads" ? "No leads yet" : "No past events"}
+              {search ? "No matching events" : tab === "Upcoming" ? "No upcoming events" : tab === "Leads" ? "No leads yet" : "No past events"}
             </div>
             <div style={{ fontSize: 13, color: C.muted, marginBottom: 14 }}>
-              {tab === "Leads" ? "New inquiries will show up here." : "Add a gig to fill this list."}
+              {search ? "Try a different name, client, or venue." : tab === "Leads" ? "New inquiries will show up here." : "Add a gig to fill this list."}
             </div>
-            {tab !== "Past" && (
+            {!search && tab !== "Past" && (
               <button
                 type="button"
                 onClick={() => (tab === "Leads" ? setSection("leads") : (onOpenNewEvent ? onOpenNewEvent() : setSection("events")))}
                 style={{
                   background: BRAND_ACCENT, color: "#fff", border: "none", borderRadius: 999,
-                  padding: "10px 16px", fontWeight: 800, fontFamily: BRAND_FONT, cursor: "pointer",
+                  padding: "10px 16px", minHeight: 44, fontWeight: 800, fontFamily: BRAND_FONT, cursor: "pointer",
                 }}
               >
                 {tab === "Leads" ? "Open leads" : "+ New event"}
@@ -1080,8 +1122,12 @@ function PhoneEvents({
               key={ev.id}
               type="button"
               onClick={() => {
-                if (ev.isLead) setSection("leads");
-                else onOpenEventDetail?.(ev.id);
+                const target = phoneLeadOpenTarget(ev);
+                if (target?.kind === "lead") {
+                  onOpenLead?.(target.id);
+                  return;
+                }
+                onOpenEventDetail?.(ev.id);
               }}
               style={{
                 display: "flex", gap: 14, alignItems: "stretch", textAlign: "left",
@@ -1153,18 +1199,21 @@ function PhoneNotifications({
   meetings,
   questionnaireInstances,
   requests,
+  rentals,
+  partnerRequests,
   notifLog,
   onNotifLogChange,
   readMap,
   onReadMapChange,
   onOpenEventDetail,
+  onOpenRentalDetail,
   setSection,
 }) {
   const rawCards = useMemo(
     () => buildPhoneNotifications({
-      invoices, events, leads, contracts, meetings, questionnaireInstances, requests, notifLog,
+      invoices, events, leads, contracts, meetings, questionnaireInstances, requests, rentals, partnerRequests, notifLog,
     }),
-    [invoices, events, leads, contracts, meetings, questionnaireInstances, requests, notifLog]
+    [invoices, events, leads, contracts, meetings, questionnaireInstances, requests, rentals, partnerRequests, notifLog]
   );
 
   const cards = useMemo(() => attachLogTimestamps(rawCards, notifLog), [rawCards, notifLog]);
@@ -1194,7 +1243,12 @@ function PhoneNotifications({
 
   const openCard = (card) => {
     markRead(card.id);
+    if (card.rentalId != null && onOpenRentalDetail) {
+      onOpenRentalDetail(card.rentalId, card.rentalTab || "Messages");
+      return;
+    }
     if (card.eventId != null && onOpenEventDetail) {
+      if (card.eventTab) queueOpenEventPanel(card.eventId, { tab: card.eventTab });
       onOpenEventDetail(card.eventId);
       return;
     }
@@ -1933,26 +1987,22 @@ function PhoneClients({ C, clients, events, onOpenFull, onSelectClient }) {
 }
 
 function PhoneMore({ C, setSection, onSignOut }) {
-  const groups = {};
-  PHONE_MORE_ITEMS.forEach((item) => {
-    if (!groups[item.group]) groups[item.group] = [];
-    groups[item.group].push(item);
-  });
+  const groups = phoneMoreGroups();
 
   return (
     <div style={{ padding: "12px 0 120px", width: "100%", boxSizing: "border-box", fontFamily: BRAND_FONT }}>
       <div style={{ padding: "0 16px", marginBottom: 18 }}>
         <h1 style={{ margin: 0, fontSize: 32, fontWeight: 900, letterSpacing: "-0.04em", color: C.text }}>More</h1>
-        <div style={{ fontSize: 14, color: C.muted, marginTop: 4 }}>Everything else in your CuePoint toolkit.</div>
+        <div style={{ fontSize: 14, color: C.muted, marginTop: 4 }}>Daily work up top, setup and settings below.</div>
       </div>
-      {Object.entries(groups).map(([group, items]) => (
-        <div key={group} style={{ marginBottom: 22 }}>
+      {groups.map(({ name, items }) => (
+        <div key={name} style={{ marginBottom: 22 }}>
           <div style={{
             fontSize: 11, fontWeight: 800, letterSpacing: "0.12em", color: C.muted,
             marginBottom: 8, padding: "0 16px",
           }}
           >
-            {group.toUpperCase()}
+            {name.toUpperCase()}
           </div>
           <div style={{
             background: "#fff",
@@ -1969,7 +2019,7 @@ function PhoneMore({ C, setSection, onSignOut }) {
                 onClick={() => setSection(item.section)}
                 style={{
                   width: "100%", display: "flex", alignItems: "center", gap: 12,
-                  padding: "14px 16px", background: "#fff", border: "none", cursor: "pointer",
+                  padding: "14px 16px", minHeight: 44, background: "#fff", border: "none", cursor: "pointer",
                   borderBottom: i < items.length - 1 ? `1px solid ${C.border}` : "none",
                   fontFamily: BRAND_FONT, textAlign: "left", boxSizing: "border-box",
                 }}
@@ -2001,7 +2051,7 @@ function PhoneMore({ C, setSection, onSignOut }) {
           onClick={onSignOut}
           style={{
             width: "100%", marginTop: 4, background: "#fff", border: `1px solid ${C.border}`,
-            borderRadius: 16, padding: "14px", fontWeight: 800, color: C.muted, fontFamily: BRAND_FONT, cursor: "pointer",
+            borderRadius: 16, padding: "14px", minHeight: 44, fontWeight: 800, color: C.muted, fontFamily: BRAND_FONT, cursor: "pointer",
           }}
         >
           Sign out
@@ -2024,6 +2074,9 @@ export function PhoneApp({
   setSection,
   profile,
   setProfile,
+  businesses,
+  activeBusinessId,
+  setActiveBusinessId,
   events,
   leads,
   invoices,
@@ -2037,6 +2090,7 @@ export function PhoneApp({
   timeFormat,
   questionnaireInstances,
   requests,
+  rentals,
   notifLog,
   onNotifLogChange,
   taskAlerts,
@@ -2058,19 +2112,36 @@ export function PhoneApp({
   };
 
   const [tab, setTab] = useState(() => tabFromSection(section));
+  const [sectionReturn, setSectionReturn] = useState(null);
+  const [eventsListTab, setEventsListTab] = useState("Upcoming");
   const [eventDrill, setEventDrill] = useState(false);
   const [clientsDrill, setClientsDrill] = useState(false);
   const [selectedClient, setSelectedClient] = useState(null);
   const [readMap, setReadMap] = useState(() => loadPhoneNotifRead());
+  const [partnerRequests, setPartnerRequests] = useState([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const rows = await listPartnerRequests();
+        if (!cancelled) setPartnerRequests(rows || []);
+      } catch {
+        if (!cancelled) setPartnerRequests([]);
+      }
+    };
+    load();
+    return () => { cancelled = true; };
+  }, []);
 
   const notifCards = useMemo(
     () => attachLogTimestamps(
       buildPhoneNotifications({
-        invoices, events, leads, contracts, meetings, questionnaireInstances, requests, notifLog,
+        invoices, events, leads, contracts, meetings, questionnaireInstances, requests, rentals, partnerRequests, notifLog,
       }),
       notifLog
     ),
-    [invoices, events, leads, contracts, meetings, questionnaireInstances, requests, notifLog]
+    [invoices, events, leads, contracts, meetings, questionnaireInstances, requests, rentals, partnerRequests, notifLog]
   );
   const unreadNotifCount = notifCards.filter((c) => !isNotifRead(c, readMap)).length;
 
@@ -2083,17 +2154,25 @@ export function PhoneApp({
   useEffect(() => {
     // Keep More hub / Alerts hub when section is dashboard
     if ((tab === "more" || tab === "notifications") && (!section || section === "dashboard")) return;
+    if (tab === "events" && section === "leads") return;
     setTab(tabFromSection(section));
   }, [section]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    if (tab !== "events") setEventDrill(false);
-  }, [tab]);
 
   useEffect(() => {
     const onIdle = () => setEventDrill(false);
     window.addEventListener("cuepoint:phone-events-idle", onIdle);
     return () => window.removeEventListener("cuepoint:phone-events-idle", onIdle);
+  }, []);
+
+  useEffect(() => {
+    const onOpenCreated = (event) => {
+      if (event?.detail == null || event.detail === "") return;
+      setSelectedClient(null);
+      setTab("events");
+      setEventDrill(true);
+    };
+    window.addEventListener("cuepoint:phone-open-event", onOpenCreated);
+    return () => window.removeEventListener("cuepoint:phone-open-event", onOpenCreated);
   }, []);
 
   useEffect(() => {
@@ -2107,17 +2186,22 @@ export function PhoneApp({
   const showNotifyHub = tab === "notifications";
   const inMoreDetail = tab === "more" && section && section !== "dashboard"
     && section !== "events";
+  const viewingLeadFromEvents = tab === "events" && section === "leads";
   const showClientsHub = inMoreDetail && section === "clients" && !clientsDrill;
   const showClientDetail = showClientsHub && !!selectedClient;
   const showSchedulingHub = inMoreDetail && section === "meetings";
   // Events list is always PhoneEvents; detail/create mount as overlays via eventDrill
   const showSectionChrome = (inMoreDetail && !showClientsHub && !showSchedulingHub)
-    || (tab === "events" && eventDrill);
+    || (tab === "events" && eventDrill)
+    || viewingLeadFromEvents;
 
   const onTab = (id) => {
     if (id === "cue") {
       onOpenCue?.();
       return;
+    }
+    if (id === tab && id === "events") {
+      setEventDrill(false);
     }
     setTab(id);
     const meta = TABS.find((t) => t.id === id);
@@ -2130,6 +2214,25 @@ export function PhoneApp({
     setTab("events");
     setEventDrill(true);
     onOpenEventDetail?.(id);
+  };
+
+  const openEventPackFromPhone = (id) => {
+    queueOpenGearPack(id, { isPhone: true, leg: "toEvent" });
+    openEventFromPhone(id);
+  };
+
+  const openRentalFromPhone = (rentalId, tabName = "Messages") => {
+    queueOpenRental(rentalId);
+    try { sessionStorage.setItem("cuepoint_openRentalTab", tabName); } catch { /* ignore */ }
+    setTab("more");
+    setSection("rentals");
+  };
+
+  const openLeadFromPhone = (leadId, returnTo = null) => {
+    queueOpenLead(leadId);
+    setSectionReturn(returnTo === "events" ? "events" : null);
+    setTab(returnTo === "events" ? "events" : "more");
+    setSection("leads");
   };
 
   const openNewEventFromPhone = () => {
@@ -2179,7 +2282,24 @@ export function PhoneApp({
           gap: 10px !important;
         }
       `}</style>
-      <div style={{ flex: 1, overflow: "auto", WebkitOverflowScrolling: "touch", width: "100%" }}>
+      <div className="cuepoint-phone-scroll" style={{ flex: 1, overflow: "auto", WebkitOverflowScrolling: "touch", width: "100%" }}>
+        <div
+          className="cuepoint-phone-business-chips"
+          style={{
+            position: "sticky",
+            top: 0,
+            zIndex: 20,
+            padding: "10px 16px 8px",
+            background: C.bg,
+            borderBottom: `1px solid ${C.border}`,
+          }}
+        >
+          <BusinessSwitcherChips
+            businesses={businesses}
+            activeBusinessId={activeBusinessId}
+            onChange={setActiveBusinessId}
+          />
+        </div>
         {showHome && (
           <PhoneHome
             C={C}
@@ -2195,21 +2315,29 @@ export function PhoneApp({
             setSection={(s) => { setTab(tabFromSection(s)); setSection(s); }}
             onOpenCue={onOpenCue}
             onOpenEventDetail={openEventFromPhone}
+            onOpenEventPack={openEventPackFromPhone}
             onOpenNewEvent={openNewEventFromPhone}
             onOpenNewLead={onOpenNewLead}
           />
         )}
-        {tab === "events" && (
+        <div
+          hidden={!(tab === "events" && section !== "leads" && !eventDrill)}
+          aria-hidden={!(tab === "events" && section !== "leads" && !eventDrill)}
+          style={{ display: tab === "events" && section !== "leads" && !eventDrill ? undefined : "none" }}
+        >
           <PhoneEvents
             C={C}
             events={events}
             invoices={invoices}
             leads={leads}
+            listTab={eventsListTab}
+            onListTab={setEventsListTab}
             setSection={(s) => { setTab(tabFromSection(s)); setSection(s); }}
             onOpenEventDetail={openEventFromPhone}
+            onOpenLead={(id) => openLeadFromPhone(id, "events")}
             onOpenNewEvent={openNewEventFromPhone}
           />
-        )}
+        </div>
         {showNotifyHub && (
           <PhoneNotifications
             C={C}
@@ -2220,11 +2348,14 @@ export function PhoneApp({
             meetings={meetings}
             questionnaireInstances={questionnaireInstances}
             requests={requests}
+            rentals={rentals}
+            partnerRequests={partnerRequests}
             notifLog={notifLog}
             onNotifLogChange={onNotifLogChange}
             readMap={readMap}
             onReadMapChange={setReadMap}
             onOpenEventDetail={openEventFromPhone}
+            onOpenRentalDetail={openRentalFromPhone}
             setSection={(s) => { setTab(tabFromSection(s)); setSection(s); }}
           />
         )}
@@ -2252,7 +2383,7 @@ export function PhoneApp({
                   onClick={() => { setTab("more"); setSection("dashboard"); }}
                   style={{
                     background: "none", border: "none", color: BRAND_ACCENT, fontWeight: 800,
-                    fontSize: 14, marginBottom: 10, cursor: "pointer", fontFamily: BRAND_FONT, padding: 0,
+                    fontSize: 14, marginBottom: 10, cursor: "pointer", fontFamily: BRAND_FONT, padding: "10px 0", minHeight: 44,
                   }}
                 >
                   ← More
@@ -2292,16 +2423,18 @@ export function PhoneApp({
           />
           </PhoneHubBoundary>
         )}
-        {showSectionChrome && (
-          <div
+        <div
             className="cuepoint-phone-section"
+            hidden={!showSectionChrome}
+            aria-hidden={!showSectionChrome}
             style={{
+              display: showSectionChrome ? undefined : "none",
               ...(tab === "events" && eventDrill
                 ? { padding: 0, width: "100%" }
                 : { padding: "8px 0 100px", width: "100%" }),
             }}
           >
-            {inMoreDetail && (
+            {(inMoreDetail || viewingLeadFromEvents) && (
               <button
                 type="button"
                 onClick={() => {
@@ -2309,22 +2442,29 @@ export function PhoneApp({
                     setClientsDrill(false);
                     return;
                   }
+                  if (section === "leads" && sectionReturn === "events") {
+                    setSectionReturn(null);
+                    setTab("events");
+                    setSection("events");
+                    return;
+                  }
+                  setSectionReturn(null);
                   setTab("more");
                   setSection("dashboard");
                 }}
                 style={{
                   background: "none", border: "none", color: BRAND_ACCENT, fontWeight: 800,
-                  fontSize: 14, marginBottom: 10, cursor: "pointer", fontFamily: BRAND_FONT, padding: "0 16px",
+                  fontSize: 14, marginBottom: 10, cursor: "pointer", fontFamily: BRAND_FONT,
+                  padding: "10px 16px", minHeight: 44,
                 }}
               >
-                {section === "clients" && clientsDrill ? "← Clients" : "← More"}
+                {section === "clients" && clientsDrill ? "← Clients" : section === "leads" && sectionReturn === "events" ? "← Events" : "← More"}
               </button>
             )}
             <div style={{ width: "100%", padding: tab === "events" && eventDrill ? 0 : "0 12px" }}>
               {children}
             </div>
           </div>
-        )}
       </div>
 
       {/* Bottom tabs — Home · Events · CUE · Alerts · More */}

@@ -5,6 +5,8 @@
 const { createClient } = require("@supabase/supabase-js");
 const { applyCors } = require("./_lib/cors");
 const { resolveUserIdByHandle, profileMatchesHandle, backfillHandleIndex } = require("./_lib/djHandles");
+const { isRateLimited, clientIp } = require("./_lib/rateLimit");
+const { publicBookingPackage, publicBookingAddOn, publicPricingSettings } = require("./_lib/publicProfile");
 
 const ALLOWED_ORIGINS = new Set([
   "https://cuepointplanning.com",
@@ -55,6 +57,11 @@ module.exports = async (req, res) => {
   applyCors(req, res, { methods: "GET, OPTIONS", headers: "Content-Type" });
   if (req.method === "OPTIONS") return res.status(200).end();
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
+
+  const ip = clientIp(req);
+  if (await isRateLimited(`booking-page:${ip}`, { limit: 60, windowMs: 60 * 1000 })) {
+    return res.status(429).json({ error: "Too many requests. Please wait a moment." });
+  }
 
   const handle = String(req.query?.handle || "").trim();
   if (!handle) return res.status(400).json({ error: "Missing handle" });
@@ -112,12 +119,10 @@ module.exports = async (req, res) => {
 
     return res.status(200).json({
       djProfile: publicProfile(matchedProfile),
-      pricingPackages: Array.isArray(blob.pricingPackages) ? blob.pricingPackages : [],
-      pricingAddOns: Array.isArray(blob.pricingAddOns) ? blob.pricingAddOns : [],
+      pricingPackages: (Array.isArray(blob.pricingPackages) ? blob.pricingPackages : []).map(publicBookingPackage).filter(Boolean),
+      pricingAddOns: (Array.isArray(blob.pricingAddOns) ? blob.pricingAddOns : []).map(publicBookingAddOn).filter(Boolean),
       inquiryFormConfig: blob.inquiryFormConfig || null,
-      pricingSettings: blob.pricingSettings && typeof blob.pricingSettings === "object"
-        ? blob.pricingSettings
-        : {},
+      pricingSettings: publicPricingSettings(blob.pricingSettings),
     });
   } catch (err) {
     console.error("booking-page error:", err.message);

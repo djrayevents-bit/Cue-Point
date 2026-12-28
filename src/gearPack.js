@@ -38,8 +38,8 @@ export function idsInclude(ids, id) {
 }
 
 const EQUIPMENT_CATEGORY_ORDER = [
-  "Speakers", "Subwoofers", "Mixers", "Controllers", "Lighting",
-  "Microphones", "Cables & Stands", "Laptops", "DJ Accessories", "Other", "Uncategorized",
+  "Speakers", "Subwoofers", "Mixers", "Controllers", "Lighting", "Staging",
+  "Microphones", "Cables & Stands", "Cables", "Laptops", "DJ Accessories", "Other", "Uncategorized",
 ];
 
 /** Group inventory or a pack list into category sections, in a stable order. */
@@ -77,9 +77,8 @@ export function withItemLoaded(ev, equipmentId, leg, loaded) {
 }
 
 export function packReceiveFromHash(hash) {
-  const match = String(hash || "").match(/^#\/equipment-tag\/([a-z0-9]{10})\/work/);
-  if (!match) return null;
-  const listen = readPackListen();
-  if (!listen) return null;
-  return { tagId: match[1], ...listen };
+  // Event scan sessions now check items off from the public tag page.
+  // Do not hijack the owner work URL while a pack screen is open.
+  void hash;
+  return null;
 }

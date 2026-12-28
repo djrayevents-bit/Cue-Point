@@ -212,13 +212,13 @@ function decideTap({ tag, operatorUserId, asVisitor, origin }) {
       },
     };
   }
-  const useInApp = Boolean(operatorUserId) && operatorUserId === tag.userId && !asVisitor;
-  const destination = useInApp ? tag.inApp : tag.publicDestination;
-  const hash = useInApp
-    ? `#/equipment-tag/${encodeURIComponent(tag.id)}/work`
-    : `#/equipment-tag/${encodeURIComponent(tag.id)}`;
+  // Every tap lands on the public contact page. The page itself decides whether
+  // a signed-in owner should see scan progress or a Manage this item link.
+  const hash = `#/equipment-tag/${encodeURIComponent(tag.id)}`;
   const internalUrl = appUrl(origin, hash);
-  const location = resolveDestination(destination, internalUrl, origin);
+  const location = asVisitor && tag.publicDestination?.kind === "external"
+    ? resolveDestination(tag.publicDestination, internalUrl, origin)
+    : internalUrl;
   if (!/^https?:\/\//i.test(location)) {
     throw new Error("Redirect location must be an absolute http(s) URL.");
   }
@@ -430,6 +430,7 @@ async function userFromAccessToken(token) {
   if (!client || !token) return null;
   const { data, error } = await client.auth.getUser(token);
   if (error || !data || !data.user) return null;
+  if (require("./partnerAccess").isPartnerUser(data.user)) return null;
   return { id: data.user.id };
 }
 
@@ -610,8 +611,40 @@ function ownerView(tag) {
   };
 }
 
-function publicView(tag) {
-  return { id: tag.id, name: tag.name };
+function publicView(tag, label = {}) {
+  const out = { id: tag.id };
+  if (label.showLabel) {
+    const name = String(label.publicLabel || tag.name || "").trim();
+    if (name) out.name = name;
+  }
+  return out;
+}
+
+async function publicLabelForTag(tag) {
+  if (!tag?.id) return { showLabel: false, publicLabel: "" };
+  if (storageMode() !== "supabase") return { showLabel: false, publicLabel: "" };
+  try {
+    const supabase = serviceSupabase();
+    const [{ data: tagRow }, { data: contactRow }] = await Promise.all([
+      supabase
+        .from("equipment_tag_public")
+        .select("public_label, show_label")
+        .eq("tag_id", tag.id)
+        .maybeSingle(),
+      supabase
+        .from("equipment_public_contact")
+        .select("show_item_label")
+        .eq("user_id", tag.userId)
+        .maybeSingle(),
+    ]);
+    const showLabel = Boolean(tagRow?.show_label) || Boolean(contactRow?.show_item_label);
+    return {
+      showLabel,
+      publicLabel: String(tagRow?.public_label || "").trim(),
+    };
+  } catch {
+    return { showLabel: false, publicLabel: "" };
+  }
 }
 
 function send(res, status, body, headers) {
@@ -725,7 +758,12 @@ async function handleTags(req, res) {
           return;
         }
         const user = await currentUser(req);
-        sendJson(res, 200, { tag: user && user.id === tag.userId ? ownerView(tag) : publicView(tag) });
+        if (user && user.id === tag.userId) {
+          sendJson(res, 200, { tag: ownerView(tag) });
+          return;
+        }
+        const label = await publicLabelForTag(tag);
+        sendJson(res, 200, { tag: publicView(tag, label) });
         return;
       }
       const user = await currentUser(req);
@@ -850,6 +888,7 @@ module.exports = {
   handleOperator,
   handleTags,
   handleTap,
+  publicView,
   normalizeHttpUrl,
   originFrom,
   readOperator,

@@ -4,6 +4,7 @@
  */
 
 const { createClient } = require("@supabase/supabase-js");
+const { sealZoomAuth, openZoomAuth } = require("./secretCrypto");
 
 const TOKEN_KEY = "zoomAuth";
 
@@ -17,9 +18,7 @@ function zoomConfigured() {
 
 function redirectUri(req) {
   if (process.env.ZOOM_REDIRECT_URI) return process.env.ZOOM_REDIRECT_URI;
-  const proto = req?.headers?.["x-forwarded-proto"] || "https";
-  const host = req?.headers?.["x-forwarded-host"] || req?.headers?.host || "cuepointplanning.com";
-  return `${proto}://${host}/api/meetings`;
+  return require("./safeOrigin").safeRedirectUri(req, "/api/meetings");
 }
 
 function basicAuthHeader() {
@@ -35,16 +34,23 @@ async function getStoredAuth(userId) {
     .eq("user_id", userId)
     .eq("key", TOKEN_KEY)
     .maybeSingle();
-  return data?.value || null;
+  if (!data?.value) return null;
+  try {
+    return openZoomAuth(data.value);
+  } catch (err) {
+    console.error("zoom decrypt failed:", err.message);
+    return null;
+  }
 }
 
 async function saveStoredAuth(userId, value) {
   const supabase = supabaseAdmin();
+  const sealed = sealZoomAuth(value);
   await supabase.from("user_data").upsert(
     {
       user_id: userId,
       key: TOKEN_KEY,
-      value,
+      value: sealed,
       updated_at: new Date().toISOString(),
     },
     { onConflict: "user_id,key" }

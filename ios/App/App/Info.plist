@@ -36,7 +36,9 @@
 		</dict>
 	</array>
 	<key>NFCReaderUsageDescription</key>
-	<string>CuePoint reads gear NFC tags while you pack so items can be checked off without opening Safari.</string>
+	<string>CuePoint reads and writes gear NFC tags when Apple NFC Tag Reading is available on this install.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>CuePoint uses the camera to scan a gear QR code and open that item.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -1,37 +1,14 @@
 const { createClient } = require("@supabase/supabase-js");
 const ALLOWED_ORIGINS = require("./_lib/allowedOrigins");
-
-/**
- * Soft-start admin inbox for product/support notifyAdmin sends (server-only).
- * Client email to leads/clients/events is gated by contact lookup below.
- */
-function adminNotifyEmail() {
-  const fromEnv = String(process.env.ADMIN_NOTIFY_EMAIL || "").trim().toLowerCase();
-  if (fromEnv.includes("@")) return fromEnv;
-  return "ivstudiogroup@gmail.com";
-}
-
-const rateLimitMap = new Map();
-const WINDOW_MS = 60 * 1000;
-const MAX_REQUESTS = 10;
+const { adminNotifyEmail } = require("./_lib/adminEmail");
+const { resolveEmailHtml } = require("./_lib/emailHtml");
+const { isPartnerUser, rejectUnlessOwner } = require("./_lib/partnerAccess");
+const { isRateLimited } = require("./_lib/rateLimit");
 
 const CONTACT_KEYS = ["leads", "clients", "events", "djProfile"];
 
 function normEmail(s) {
   return String(s || "").trim().toLowerCase();
-}
-
-function isRateLimited(userId) {
-  const now = Date.now();
-  const entry = rateLimitMap.get(userId) || { count: 0, start: now };
-  if (now - entry.start > WINDOW_MS) {
-    rateLimitMap.set(userId, { count: 1, start: now });
-    return false;
-  }
-  if (entry.count >= MAX_REQUESTS) return true;
-  entry.count++;
-  rateLimitMap.set(userId, entry);
-  return false;
 }
 
 function addEmail(set, raw) {
@@ -71,11 +48,25 @@ function collectContactEmails(rows) {
   return emails;
 }
 
+async function partnerNotifyEmails(supabase) {
+  try {
+    const { data, error } = await supabase.rpc("cuepoint_partner_emails");
+    if (error || !Array.isArray(data)) return [];
+    return data.map(normEmail).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 async function isAllowedRecipient(supabase, user, toRaw, { allowAdmin = false } = {}) {
   const to = normEmail(toRaw);
   if (!to || !to.includes("@")) return false;
   if (allowAdmin && to === adminNotifyEmail()) return true;
   if (normEmail(user.email) === to) return true;
+  if (!isPartnerUser(user)) {
+    const partners = await partnerNotifyEmails(supabase);
+    if (partners.includes(to)) return true;
+  }
 
   try {
     const { data: rows, error } = await supabase
@@ -118,22 +109,6 @@ function sanitizeFromName(name) {
   return cleaned || "CuePoint";
 }
 
-function escHtml(s) {
-  return String(s ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-function resolveHtml({ html, text }) {
-  if (html != null && String(html).trim()) return String(html);
-  if (text != null && String(text).trim()) {
-    return `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.65;color:#1A1A2E;white-space:pre-wrap">${escHtml(text).replace(/\n/g, "<br/>")}</div>`;
-  }
-  return null;
-}
-
 module.exports = async (req, res) => {
   const origin = req.headers.origin;
   if (ALLOWED_ORIGINS.has(origin)) {
@@ -157,15 +132,19 @@ module.exports = async (req, res) => {
   const { data: { user }, error: authError } = await supabase.auth.getUser(token);
   if (authError || !user) return res.status(401).json({ error: "Invalid session" });
 
-  if (isRateLimited(user.id)) {
+  if (await isRateLimited(`send-email:${user.id}`, { limit: 10, windowMs: 60 * 1000 })) {
     return res.status(429).json({ error: "Too many requests. Please wait a moment." });
   }
 
   const body = req.body || {};
   const notifyAdmin = body.notifyAdmin === true;
+  if (isPartnerUser(user) && !notifyAdmin) {
+    return res.status(403).json({ error: "This account cannot send that email." });
+  }
+  if (!isPartnerUser(user) && rejectUnlessOwner(res, user)) return;
   const to = notifyAdmin ? adminNotifyEmail() : body.to;
   const subject = body.subject;
-  const htmlBody = resolveHtml({ html: body.html, text: body.text });
+  const htmlBody = resolveEmailHtml({ html: body.html, text: body.text });
 
   if (!to || !subject || !htmlBody) {
     return res.status(400).json({ error: "Missing fields (to, subject, and html or text required)" });
@@ -215,6 +194,6 @@ module.exports = async (req, res) => {
     return res.status(200).json({ success: true });
   } catch (err) {
     console.error("send-email error:", err.message);
-    return res.status(500).json({ error: err.message || "Send failed" });
+    return res.status(500).json({ error: "Send failed" });
   }
 };

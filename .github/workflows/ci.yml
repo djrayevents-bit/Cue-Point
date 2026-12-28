@@ -17,14 +17,16 @@ jobs:
       run:
         working-directory: api
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "20"
           cache: npm
           cache-dependency-path: api/package-lock.json
       - name: Install API deps
         run: npm ci
+      - name: API npm audit
+        run: npm audit --omit=dev
       - name: Run helper tests
         run: |
           node _lib/djHandles.test.js
@@ -34,6 +36,13 @@ jobs:
           node _lib/turnstile.test.js
           node _lib/secretCrypto.test.js
           node _lib/emailHtml.test.js
+          node _lib/authOtpHandler.test.js
+          node _lib/partnerAccess.test.js
+          node _lib/equipmentTags.test.js
+          node _lib/safeOrigin.test.js
+          node _lib/signature.test.js
+          node _lib/publicProfile.test.js
+          node _lib/portalMessages.test.js
       - name: Hobby function cap (≤12)
         run: |
           count=$(find . -type f -name '*.js' ! -path './_lib/*' ! -path './node_modules/*' ! -name '*.test.js' | wc -l)
@@ -44,14 +53,41 @@ jobs:
     name: Frontend build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
           cache-dependency-path: package-lock.json
       - name: Install
         run: npm ci
+      - name: Frontend npm audit
+        run: npm audit --omit=dev
+      - name: Gear and tag helper tests
+        run: |
+          node src/gearInventory.test.js
+          node src/gearTagPage.test.js
+          node src/nfcScan.test.js
+          node src/equipmentScanSession.test.js
+          node src/equipmentPublicContact.test.js
+          node src/businesses.test.js
+          node src/eventMoney.test.js
+          node src/portalMessages.test.js
+          node src/partnerAccess.test.js
+          node src/publicCopy.test.js
+          node src/packageGear.test.js
+          node src/leadConvert.test.js
+          node src/listSearch.test.js
+          node src/eventNav.test.js
+          node src/phoneNotifications.test.js
+          node src/phoneLayout.test.js
+          node src/realtimeChannel.test.js
+          node src/storagePersist.test.js
+          node src/draftCommit.test.js
+          node src/sectionNav.test.js
+          node src/createWizard.test.js
+          node src/clientPortals.test.js
+          node src/lib/turnstile.test.js
       - name: Build
         run: npm run build
         env:
