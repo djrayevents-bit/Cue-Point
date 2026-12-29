@@ -38,6 +38,12 @@ assert(groups[1].name === PHONE_MORE_GROUP_SETUP, "second group is Setup & Setti
 assert(groups[0].items.some((item) => item.section === "leads"), "daily group includes Leads");
 assert(groups[0].items.some((item) => item.section === "availability"), "daily group includes Calendar");
 assert(groups[1].items.some((item) => item.section === "settings"), "setup group includes Settings");
+assert(groups[1].items.some((item) => item.section === "preferences"), "setup group includes Lists & Defaults");
+assert(labels.includes("Lists & Defaults"), "Lists & Defaults is reachable from More");
+assert(
+  PHONE_MORE_ITEMS.find((item) => item.section === "settings")?.blurb === "Account, profile and branding",
+  "Settings blurb does not mention billing",
+);
 
 const sections = PHONE_MORE_ITEMS.map((item) => item.section);
 assert(new Set(sections).size === sections.length, "each More row opens a unique section");
