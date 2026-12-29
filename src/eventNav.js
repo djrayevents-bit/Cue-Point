@@ -48,6 +48,9 @@ export function consumeOpenRental() {
 export function queueOpenLead(leadId) {
   if (leadId == null || leadId === "") return;
   try { sessionStorage.setItem(OPEN_LEAD_KEY, String(leadId)); } catch { /* ignore */ }
+  try {
+    if (typeof window !== "undefined") window.dispatchEvent(new Event("cuepoint-open-lead"));
+  } catch { /* ignore */ }
 }
 
 export function consumeOpenLead() {

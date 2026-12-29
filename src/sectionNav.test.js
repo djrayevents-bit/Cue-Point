@@ -3,6 +3,7 @@ import {
   bumpSectionReset,
   captureScrollPosition,
   rememberVisitedSection,
+  resolveInitialSection,
   resolveNavAction,
   zeroScrollPosition,
 } from "./sectionNav.js";
@@ -44,5 +45,12 @@ applyScrollPosition(
 );
 assert(applied.main.scrollTop === 80 && applied.phone.scrollTop === 12 && applied.window === 3, "restores saved scroll");
 assert(zeroScrollPosition().main === 0, "reset scroll is the top");
+
+assert(resolveInitialSection("#cue") === "cue", "Cue inbox hash survives reload");
+assert(resolveInitialSection("cue") === "cue", "Cue hash works without the leading mark");
+assert(resolveInitialSection("#dashboard") === "dashboard", "dashboard hash stays dashboard");
+assert(resolveInitialSection("#not-a-page") === "dashboard", "unknown hash falls back to Home");
+assert(resolveInitialSection("#ai") === "dashboard", "legacy Cue assistant hash opens dashboard");
+assert(resolveInitialSection("#preferences") === "preferences", "Lists and Defaults hash is valid");
 
 console.log("sectionNav.test.js passed");

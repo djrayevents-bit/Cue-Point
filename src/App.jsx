@@ -17,6 +17,7 @@ import TimeInput from './components/TimeInput';
 import ClientEventPortalUI from './components/ClientEventPortalUI';
 import ClientRentalQuestionnaire from './components/ClientRentalQuestionnaire';
 import ClientRentalPortalUI from './components/ClientRentalPortalUI';
+import RentalHandoffPanel from './components/RentalHandoff';
 import CuePointLogo from './components/CuePointLogo';
 import { LIGHT_THEME, BRAND_GRADIENT, BRAND_ACCENT, BRAND_ACCENT_SOFT, BRAND_INK, BRAND_FONT, BRAND_RADIUS, BRAND_SHADOW, TYPE, CATEGORY_TINTS } from './brand';
 import {
@@ -37,7 +38,7 @@ import {
 } from './phoneLayout';
 import {
   clearEventNextSteps, consumeOpenEquipment, consumeOpenLead, consumeOpenRental, markEventNextSteps, peekEventNextSteps,
-  queueOpenEquipment, queueOpenEventPanel, queueOpenGearPack, queueOpenRental,
+  queueOpenEquipment, queueOpenEventPanel, queueOpenGearPack, queueOpenLead, queueOpenRental,
 } from './eventNav';
 import { listAllowlistedPartners, listPartnerRequests, notifyPartnerDesk, sendOwnerEventForApproval } from './partnerEventsApi';
 import { OwnerPortalMessages, PortalMessageInbox } from './components/OwnerPortalMessages';
@@ -114,8 +115,10 @@ import {
 } from './clientPortals';
 import {
   applyScrollPosition, bumpSectionReset, captureScrollPosition,
-  rememberVisitedSection, resolveNavAction, zeroScrollPosition,
+  rememberVisitedSection, resolveInitialSection, resolveNavAction, zeroScrollPosition,
 } from './sectionNav';
+import { defaultQuickTextRecipient } from './quickTextRecipient';
+import { calendarReminderOpenTarget } from './calendarTaskNav';
 import { BusinessSwitcher, BusinessSelect } from './components/BusinessSwitcher';
 import { BusinessProfiles } from './components/BusinessProfiles';
 import {
@@ -2335,7 +2338,7 @@ const getEventPortalShareUrl = (profile, eventId, portalTokens, setPortalTokens,
 
 const RENTAL_Q_TOKEN_INDEX_PREFIX = "rentalQToken:";
 
-const RENTAL_PORTAL_PAGE_SLUGS = new Set(["questionnaire", "gear", "documents", "payment", "messages", "home"]);
+const RENTAL_PORTAL_PAGE_SLUGS = new Set(["questionnaire", "gear", "documents", "payment", "messages", "home", "handoff"]);
 
 const buildRentalPortalLink = (handle, rentalId, token, page) => {
   const h = encodeURIComponent(String(handle || "dj"));
@@ -3093,7 +3096,7 @@ const AvailabilityBusinessSelect = ({ value, onChange, businesses = [] }) => {
   );
 };
 
-const DashboardCalendar = ({ events = [], meetings = [], leads = [], rentals = [], wardrobe = [], blockedDates = [], taskReminders = [], taskAlertColors, setSection, typeColor, onEventClick, businesses = [], activeBusinessId = ALL_BUSINESSES_ID }) => {
+const DashboardCalendar = ({ events = [], meetings = [], leads = [], rentals = [], wardrobe = [], blockedDates = [], taskReminders = [], taskAlertColors, setSection, typeColor, onEventClick, onOpenEventDetail, onEditCustomTodo, dashboardTodos = [], businesses = [], activeBusinessId = ALL_BUSINESSES_ID }) => {
   const calendarColors = resolveTaskAlertColors(taskAlertColors);
   const today = new Date();
   const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
@@ -3314,12 +3317,24 @@ const DashboardCalendar = ({ events = [], meetings = [], leads = [], rentals = [
                 }}>{cell.day}</div>
                 <div style={{ display: "flex", flexDirection: "column", gap: 2, overflow: "hidden", flex: 1, minHeight: 0 }}>
                   {dayTaskReminders.slice(0, dayEvents.length > 0 ? 1 : 2).map((r, ri) => (
-                    <div key={"task"+ri} onClick={(e) => { e.stopPropagation(); if (r.kind === "charging") setSection("equipment"); else if (r.kind === "wardrobe") setSection("wardrobe"); else if (r.kind === "todo") setSection("leads"); else if (r.kind === "notifications") setSection(r.label?.includes("invoice") ? "financials" : "templates"); }}
+                    <div key={"task"+ri} onClick={(e) => {
+                      e.stopPropagation();
+                      const target = calendarReminderOpenTarget(r);
+                      if (!target) return;
+                      if (target.type === "event") onOpenEventDetail?.(target.eventId);
+                      else if (target.type === "todo") {
+                        const todo = (dashboardTodos || []).find((t) => String(t.id) === String(target.todoId));
+                        if (todo) onEditCustomTodo?.(todo);
+                      } else if (target.type === "lead") {
+                        queueOpenLead(target.leadId);
+                        setSection("leads");
+                      } else if (target.type === "section") setSection(target.section);
+                    }}
                       style={{
                         fontSize: 9.5, fontWeight: 700, padding: "2px 5px", borderRadius: 4,
                         background: taskReminderColor(r.kind) + "28", color: taskReminderColor(r.kind),
                         overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-                        lineHeight: 1.3, cursor: r.kind === "custom" ? "default" : "pointer",
+                        lineHeight: 1.3, cursor: "pointer",
                       }}>
                       {taskReminderLabel(r)}
                     </div>
@@ -3714,6 +3729,7 @@ const buildTaskCalendarReminders = (equipment, wardrobe, events, leads, contract
       label: t.title || "Task",
       sub: t.notes || "",
       todoId: t.id,
+      eventId: t.eventId || null,
     });
   });
   (leads || []).filter(l => l.stage !== "Booked" && l.stage !== "Lost").forEach(l => {
@@ -3726,6 +3742,8 @@ const buildTaskCalendarReminders = (equipment, wardrobe, events, leads, contract
       date: d,
       label: l.name || l.client || "Lead follow-up",
       sub: l.stage || "Inquiry",
+      leadId: l.id,
+      eventId: l.eventId || null,
     });
   });
   (contracts || []).filter(c => c.status === "Awaiting Signature").forEach(c => {
@@ -4555,6 +4573,9 @@ const Dashboard = ({ setSection, onOpenCue, onOpenEventDetail, onOpenNewEvent, o
               onEventClick={openEvent}
               businesses={businesses}
               activeBusinessId={activeBusinessId}
+              onOpenEventDetail={onOpenEventDetail}
+              onEditCustomTodo={openEditTask}
+              dashboardTodos={dashboardTodos}
             />
             <div style={{ marginLeft: 8, minWidth: 0, display: "flex", flexDirection: "column", alignSelf: "stretch" }}>
               <DashboardTasksPanel
@@ -11667,7 +11688,7 @@ const ClientInquiryForm = ({ packages, allAddOns, eventType, formConfig, onClose
 
 // -- Main Pricing Component --
 const Pricing = () => {
-  const { pricingPackages: pkgRaw, setPricingPackages, addOns: addOnsRaw, setAddOns: setAddOnsCtx, customEventTypes, setCustomEventTypes, pricingSettings, setPricingSettings } = useApp();
+  const { pricingPackages: pkgRaw, setPricingPackages, addOns: addOnsRaw, setAddOns: setAddOnsCtx, customEventTypes, setCustomEventTypes, pricingSettings, setPricingSettings, inquiryFormConfig, setInquiryFormConfig } = useApp();
   const { profile } = useProfile();
   const iStyle = { width: "100%", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: BRAND_RADIUS.field, padding: "10px 14px", color: C.text, fontSize: 15, fontFamily: BRAND_FONT, outline: "none", boxSizing: "border-box" };
   const lStyle = { fontSize: 11, color: C.muted, fontWeight: 700, marginBottom: 6, display: "block", textTransform: "uppercase", letterSpacing: "0.06em", fontFamily: BRAND_FONT };
@@ -11704,7 +11725,7 @@ const Pricing = () => {
   const [browseType, setBrowseType] = useState(null); // null = hub of event types
   const [pkgSearch, setPkgSearch] = useState("");
   const [pkgHovId, setPkgHovId] = useState(null);
-  const [tab, setTab] = useState("Packages"); // "Packages" | "Add-Ons"
+  const [tab, setTab] = useState("Packages"); // "Packages" | "Add-Ons" | "Booking Page"
   const [addonLayout, setAddonLayout] = useState("cards"); // cards | table
   const [addingType, setAddingType] = useState(false);
   const [newTypeInput, setNewTypeInput] = useState("");
@@ -11796,7 +11817,9 @@ const Pricing = () => {
         <div>
           <h2 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", marginBottom: 4, color: C.text, fontFamily: BRAND_FONT }}>Pricing & Packages</h2>
           <p style={{ color: C.muted, fontSize: 13, fontFamily: BRAND_FONT }}>
-            {tab === "Packages" && !browseType
+            {tab === "Booking Page"
+              ? "Edit the public booking page, inquiry questions, and share links."
+              : tab === "Packages" && !browseType
               ? "Packages organized by event type."
               : tab === "Add-Ons"
                 ? "Extras you can attach to packages — set a max quantity so they can’t overbook."
@@ -11814,7 +11837,7 @@ const Pricing = () => {
       </div>
 
       {/* Tab bar */}
-      <Tab tabs={["Packages", "Add-Ons"]} active={tab} setActive={(t) => { setTab(t); if (t !== "Packages") setBrowseType(null); }} />
+      <Tab tabs={["Packages", "Add-Ons", "Booking Page"]} active={tab} setActive={(t) => { setTab(t); if (t !== "Packages") setBrowseType(null); }} />
 
       {/* PACKAGES TAB — Templates-style hub → browse */}
       {tab === "Packages" && (
@@ -12080,6 +12103,16 @@ const Pricing = () => {
             );
           })()}
         </div>
+      )}
+
+      {tab === "Booking Page" && (
+        <FormSetupTab
+          formConfig={inquiryFormConfig}
+          setFormConfig={setInquiryFormConfig}
+          allEventTypes={eventTypeIds}
+          pricingSettings={pricingSettings}
+          setPricingSettings={setPricingSettings}
+        />
       )}
 
       {/* ADD-ONS TAB */}
@@ -12620,8 +12653,13 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
   }, [initialOpenNewLead, onNewLeadOpened]);
 
   useEffect(() => {
-    const queued = consumeOpenLead();
-    if (queued) setSelectedLead(queued);
+    const openQueued = () => {
+      const queued = consumeOpenLead();
+      if (queued) setSelectedLead(queued);
+    };
+    openQueued();
+    window.addEventListener("cuepoint-open-lead", openQueued);
+    return () => window.removeEventListener("cuepoint-open-lead", openQueued);
   }, []);
 
   useEffect(() => {
@@ -13653,6 +13691,7 @@ const Preferences = () => {
   const alertColors = resolveTaskAlertColors(taskAlertColors);
   const setAlertColor = (key, val) => setTaskAlertColors(prev => ({ ...resolveTaskAlertColors(prev), [key]: val }));
   const [activeCategory, setActiveCategory] = useState("eventTypes");
+  const isPhone = useIsPhoneViewport(768);
   const today = new Date();
   const headerDate = `${today.toLocaleDateString("en-US", { weekday: "short" }).toUpperCase()} · ${today.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }).toUpperCase()}`;
 
@@ -14074,7 +14113,7 @@ const Preferences = () => {
         <h2 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", color: C.text, margin: 0 }}>Lists & Defaults</h2>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(220px, 280px) 1fr", gap: 20, alignItems: "start" }}>
+      <div style={{ display: "grid", gridTemplateColumns: isPhone ? "1fr" : "minmax(220px, 280px) 1fr", gap: 20, alignItems: "start" }}>
         <div>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {categories.map(cat => {
@@ -20954,10 +20993,10 @@ const ClientPortal = ({ initialTab, setSection, embedded = false }) => {
                 ["", "Music Requests", "Key moments, playlists & genres", "allowMusicRequests"],
                 ["", "View Timeline", "Read-only run-of-show", "allowTimeline"],
                 ["", "Online Payments", "Card / deposit pay in portal", null],
-                ["", "Messaging", "Chat with your DJ in-portal", null],
+                ["", "Messaging", "Chat with your DJ in-portal", "messaging"],
               ].map(([icon, title, desc, key]) => {
                 const comingSoon = key == null;
-                const on = comingSoon ? false : !!settings[key];
+                const on = key === "messaging" ? true : comingSoon ? false : !!settings[key];
                 return (
                   <div key={title} style={{ background: on ? C.surfaceAlt : C.bg, borderRadius: 10, padding: 14, opacity: on || comingSoon ? 1 : 0.45, border: `1px solid ${on ? C.border : C.border + "50"}` }}>
                     <div style={{ fontSize: 20, marginBottom: 8 }}>{icon}</div>
@@ -21187,16 +21226,16 @@ const ClientPortal = ({ initialTab, setSection, embedded = false }) => {
               </div>
               );
             })}
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 0", opacity: 0.75 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 0" }}>
               <div>
                 <div style={{ fontSize: 13, fontWeight: 700, display: "flex", alignItems: "center", gap: 8 }}>
                   Messaging
-                  <span style={{ fontSize: 10, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.06em", background: C.purple + "20", color: C.purple, padding: "2px 8px", borderRadius: 20 }}>Coming soon</span>
+                  <span style={{ fontSize: 10, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.06em", background: C.green + "20", color: C.green, padding: "2px 8px", borderRadius: 20 }}>Live</span>
                 </div>
-                <div style={{ fontSize: 11, color: C.muted }}>In-portal chat with clients is not available yet</div>
+                <div style={{ fontSize: 11, color: C.muted }}>Clients can message you from the portal</div>
               </div>
-              <div style={{ width: 44, height: 24, borderRadius: 12, background: C.border, position: "relative", flexShrink: 0, opacity: 0.6 }}>
-                <div style={{ width: 18, height: 18, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: 3 }} />
+              <div style={{ width: 44, height: 24, borderRadius: 12, background: C.green, position: "relative", flexShrink: 0 }}>
+                <div style={{ width: 18, height: 18, borderRadius: "50%", background: "#fff", position: "absolute", top: 3, left: 23 }} />
               </div>
             </div>
           </Card>
@@ -23496,7 +23535,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
   const {
     invoices, contracts, invoiceTemplates, equipment, setRentals, events, rentals,
     customQuestionnaires, questionnaireInstances, setQuestionnaireInstances,
-    rentalQuestionnaireTokens, setRentalQuestionnaireTokens,
+    rentalQuestionnaireTokens, setRentalQuestionnaireTokens, setInvoices, setEmailSendLog,
   } = useApp();
   const { profile } = useProfile();
   const isPhone = useIsPhoneViewport(768);
@@ -23648,7 +23687,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
     ? rental.status
     : isActive ? "Active" : rental.status || "Draft";
   const statusColor = RENTAL_STATUS_COLOR[displayStatus] || C.muted;
-  const TABS = ["Overview", "People", "Gear", "Business", "Messages", "Notes"];
+  const TABS = ["Overview", "People", "Gear", "Handoff", "Business", "Messages", "Notes"];
   const contacts = (rental.contacts || []).length
     ? rental.contacts
     : (rental.client || rental.email || rental.phone
@@ -24053,6 +24092,21 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
               />
             </EDCard>
           </div>
+        )}
+
+        {tab === "Handoff" && (
+          <RentalHandoffPanel
+            rental={rental}
+            C={C}
+            isPhone={isPhone}
+            setRentals={setRentals}
+            setInvoices={setInvoices}
+            makeInvoiceId={makeInvoiceId}
+            sendClientEmail={sendClientEmail}
+            setEmailSendLog={setEmailSendLog}
+            businessName={profile?.businessName || profile?.djName || "CuePoint"}
+            onToast={() => {}}
+          />
         )}
 
         {tab === "Business" && (() => {
@@ -26767,7 +26821,7 @@ const QuickTexts = () => {
   };
 
   const openSend = (t) => {
-    const preferred = recipientOptions[0]?.email || "";
+    const preferred = defaultQuickTextRecipient(ev, recipientOptions);
     setSendDraft({ id: t.id, label: t.label, body: fill(t.body) });
     setSendTo(preferred);
     setSendSubject(t.label || "Message from your DJ");
@@ -26853,6 +26907,7 @@ const QuickTexts = () => {
             ) : (
               <select value={sendTo} onChange={e => setSendTo(e.target.value)}
                 style={{ width: "100%", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 8, padding: "10px 12px", color: C.text, fontSize: 13, fontFamily: "inherit", outline: "none", boxSizing: "border-box" }}>
+                <option value="">Select a recipient</option>
                 {recipientOptions.map(r => (
                   <option key={r.email} value={r.email}>{r.label} — {r.email}</option>
                 ))}
@@ -28389,7 +28444,7 @@ const HELP_TOURS = {
     steps: [
       { title: "Adding an Event", body: "Click '+ New Event' to open the 3-step wizard: Basics & Client, Gear & Pricing, then Review & Save. Solo jobs can skip optional staff." },
       { title: "Event Details", body: "Each row shows the event name, client, date, time, venue, guest count, package, and balance owed." },
-      { title: "Day-Of Mode", body: "When you're at a gig, use Day-Of Mode in the sidebar for a live run-of-show view optimized for use on a tablet." },
+      { title: "Day-Of Mode", body: "When you're at a gig, open Cue for Day-of help with a live run-of-show view. Day-of Mode is not in the sidebar." },
     ]
   },
   clients: {
@@ -28428,7 +28483,7 @@ const HELP_TOURS = {
     title: "Automations Tour",
     steps: [
       { title: "How Automations Work", body: "Set a trigger (e.g. Event is created) and an action (e.g. Send email). CuePoint scans while the app is open and fires matching rules." },
-      { title: "Built-In Templates", body: "Starter rules come ready: lead reply, booking confirmation, 7-day reminder, overdue invoice, thank-you, and questionnaire nudge." },
+      { title: "Your Rules", body: "CuePoint does not install starter automations. Create a rule with a trigger and an email action for each follow-up you want." },
       { title: "Going Live", body: "Email actions send through CuePoint Email. Pause any rule, or pause all in Settings. SMS is not live yet." },
     ]
   },
@@ -31552,6 +31607,19 @@ const StandaloneRentalPortal = ({ rentalId, token, djHandle, initialPage = null 
       parsePhotoAnswer={parsePhotoAnswer}
       onSignContract={onSignContract}
       messages={data?.messages || []}
+      handoffs={data?.handoffs || null}
+      onSignHandoff={async ({ kind, signerName, signatureData }) => {
+        const res = await fetch("/api/rental-questionnaire-data", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ rentalId, token, action: "signHandoff", kind, signerName, signatureData }),
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok || !payload.ok) {
+          throw new Error(payload.error || "Could not save signature");
+        }
+        cacheWrite({ ...data, handoffs: payload.handoffs || data?.handoffs });
+      }}
       onSendMessage={async (text) => {
         const res = await fetch("/api/rental-questionnaire-data", {
           method: "POST",
@@ -35332,11 +35400,8 @@ const AppInner = () => {
   });
   const [section, setSectionRaw] = useState(() => {
     const hash = window.location.hash.replace("#", "");
-    if (hash === "ai") return "dashboard";
-    const valid = ["dashboard","clients","events","venues","contracts","financials","djplanning","templates","music","questionnaires","pricing","analytics","leads","automations","quicktexts","guestrequests","availability","meetings","clientportal","rentalportal","clientportals","equipment","rentals","partner","wardrobe","staff","settings","dayof","debrief","changelog","preferences","reports"];
-    if (!valid.includes(hash)) return "dashboard";
     if (hash === "rentalportal") rememberPortalTab(PORTAL_TAB_RENTALS);
-    return resolveSection(hash);
+    return resolveInitialSection(hash, resolveSection);
   });
   // Keep visited sections mounted so tab switches preserve search, filters, and scroll.
   // Tapping the already-active tab remounts that section back to its list/home.
@@ -36014,7 +36079,7 @@ const AppInner = () => {
                         <CuePointLogo size={24} />
                         <div>
                           <div style={{ fontWeight: 700, color: C.text }}>Add CuePoint to your home screen</div>
-                          <div style={{ fontSize: 11, color: C.muted }}>Access your DJ business instantly, even offline</div>
+                          <div style={{ fontSize: 11, color: C.muted }}>Open CuePoint from your home screen. An internet connection is required.</div>
                         </div>
                       </div>
                       <div style={{ display: "flex", gap: 8 }}>

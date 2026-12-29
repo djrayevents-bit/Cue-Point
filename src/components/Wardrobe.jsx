@@ -615,6 +615,7 @@ export default function WardrobePage({
   const [dropOffItem, setDropOffItem] = useState(null);
   const [pickupItem, setPickupItem] = useState(null);
   const [toast, setToast] = useState("");
+  const [confirmDeleteItem, setConfirmDeleteItem] = useState(null);
   const [includeDirty, setIncludeDirty] = useState(false);
   const cats = wardrobeCategories || ["Suit Jacket", "Dress Shirt", "Pants", "Vest", "Tie", "Bow Tie", "Shoes", "Belt", "Accessories", "Full Outfit", "Other"];
   const showToast = (msg) => { setToast(msg); };
@@ -708,6 +709,23 @@ export default function WardrobePage({
   return (
     <div>
       {toast && <Toast message={toast} onClose={() => setToast("")} />}
+      {confirmDeleteItem && (
+        <Modal title="Delete item?" subtitle="This cannot be undone." onClose={() => setConfirmDeleteItem(null)}>
+          <div style={{ fontSize: 13, color: C.muted, marginBottom: 16 }}>
+            Remove <strong>{confirmDeleteItem.name}</strong> from your wardrobe?
+          </div>
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+            <Btn variant="ghost" onClick={() => setConfirmDeleteItem(null)}>Cancel</Btn>
+            <Btn variant="danger" onClick={async () => {
+              const item = confirmDeleteItem;
+              setConfirmDeleteItem(null);
+              await deleteWardrobePhoto(item);
+              setWardrobe((prev) => prev.filter((s) => s.id !== item.id));
+              showToast("Item removed.");
+            }}>Delete</Btn>
+          </div>
+        </Modal>
+      )}
       {(showModal || editItem) && (
         <WardrobeModal
           suit={editItem}
@@ -890,7 +908,7 @@ export default function WardrobePage({
                         </>
                       )}
                       <div style={{ flex: 1 }} />
-                      <Btn size="sm" variant="danger" onClick={async () => { await deleteWardrobePhoto(item); setWardrobe((prev) => prev.filter((s) => s.id !== item.id)); showToast("Item removed."); }}>Delete</Btn>
+                      <Btn size="sm" variant="danger" onClick={() => setConfirmDeleteItem(item)}>Delete</Btn>
                     </div>
                   </Card>
                 );
