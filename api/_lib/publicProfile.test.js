@@ -76,6 +76,13 @@ assert.strictEqual(contract.filledBody, "Terms");
 assert.strictEqual(contract.internalNotes, undefined);
 assert.strictEqual(contract.event, "Smith Wedding");
 assert.strictEqual(contract.eventDate, "2026-06-01");
+assert.strictEqual(publicPortalContract({ id: "draft", status: "Draft", filledBody: "Secret draft" }), null, "unsent draft contracts stay off the portal");
+assert.strictEqual(publicPortalContract({
+  id: "signed",
+  status: "Signed",
+  filledBody: "Changed later",
+  signedSnapshot: { filledBody: "Original signed terms", signedBy: "Ada" },
+}).filledBody, "Original signed terms", "portal contract uses the signed snapshot");
 
 const invoice = publicPortalInvoice({
   id: "i1",

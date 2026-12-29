@@ -7,6 +7,7 @@ import { FormConsent, PrivacyTermsNotice, PublicLegalFooter, useDocumentTitle, u
 import { formatInvoiceNumber, invoicePaidAmount } from "../invoiceCore";
 import { buildInvoicePdfBlob } from "../invoicePdf";
 import { exportInvoicePdf } from "../invoiceShare";
+import { PortalPdfButtons } from "./EventPdfMenu";
 
 const FONT = BRAND_FONT;
 const CARD_R = BRAND_RADIUS.card;
@@ -1083,6 +1084,7 @@ function DocumentsPage({
   brand, money, invoices, setSection, packageInfo = {},
   contracts = [], allowContract = false, allowQuestionnaire = false,
   questionnaire = null, isMobile = false,
+  event = null, profile = {}, timelines = {}, requests = [], timeFormat,
 }) {
   const addOns = packageInfo?.addOns || [];
   const includes = packageInfo?.includes || [];
@@ -1132,6 +1134,23 @@ function DocumentsPage({
         title={isMobile ? "Documents" : "Documents & package"}
         subtitle={isMobile ? "Everything for your booking, in one place." : "What’s included for your event."}
       />
+
+      <div style={{ marginBottom: 18 }}>
+        <Kicker>Download PDFs</Kicker>
+        <PortalCard style={{ padding: "16px 18px" }}>
+          <div style={{ fontSize: 12, color: "#4B4B55", marginBottom: 10 }}>Client copies of your event details. Draft contracts stay hidden until they are sent.</div>
+          <PortalPdfButtons
+            event={event}
+            profile={profile}
+            timelines={timelines}
+            contracts={contracts}
+            requests={requests}
+            questionnaire={questionnaire}
+            timeFormat={timeFormat}
+            brand={brand}
+          />
+        </PortalCard>
+      </div>
 
       {/* Contract */}
       {(allowContract || activeContract) && (
@@ -1258,7 +1277,7 @@ function DocumentsPage({
 /* ------------------------------------------------------------------ */
 const DEFAULT_DOT_COLORS = ["#C4B5FD", "#A78BFA", "#8B5CF6", "#7C3AED", "#6D28D9", "#DB2777"];
 
-function TimelinePage({ brand, items, onAddComment }) {
+function TimelinePage({ brand, items, onAddComment, event, profile, timelines, timeFormat }) {
   const [openPlaylists, setOpenPlaylists] = useState({});
   const [commentDrafts, setCommentDrafts] = useState({});
   const [commentOpen, setCommentOpen] = useState({});
@@ -1285,6 +1304,9 @@ function TimelinePage({ brand, items, onAddComment }) {
         title="Run of show"
         subtitle="How the night flows — view only. Flag anything that looks off."
       />
+      <div style={{ marginBottom: 14 }}>
+        <PortalPdfButtons event={event} profile={profile} timelines={timelines} timeFormat={timeFormat} brand={brand} kinds={["timeline"]} />
+      </div>
       <PortalCard>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
           <div style={{ fontSize: 12, color: "#4B4B55" }}>View only · edited by your DJ</div>
@@ -1436,6 +1458,7 @@ function MusicPage({
   PortalSpotifySearch, eventId, token, genres = [], playlistUrl = "",
   musicMustPlay = "", musicDoNotPlay = "",
   allowMustDoNotPlay = true,
+  event = null, profile = {}, timelines = {},
 }) {
   const SongSearch = PortalSpotifySearch;
   const firstName = (() => {
@@ -1731,6 +1754,16 @@ function MusicPage({
         }
       />
 
+      <div style={{ marginBottom: 14 }}>
+        <PortalPdfButtons
+          event={event}
+          profile={profile}
+          timelines={timelines}
+          requests={requests}
+          brand={brand}
+          kinds={["music"]}
+        />
+      </div>
       {moments.length === 0 && (
         <PortalCard style={{ marginBottom: 14 }}>
           <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 4 }}>Music moments</div>
@@ -2548,6 +2581,11 @@ export default function ClientEventPortalUI(props) {
               allowQuestionnaire={allowQuestionnaire}
               questionnaire={questionnaire}
               isMobile={isMobile}
+              event={ev}
+              profile={profile}
+              timelines={{ [eventId]: timelineItems || [] }}
+              requests={requests}
+              timeFormat={props.timeFormat}
             />
           )}
           {activeSection === "timeline" && allowTimeline && (
@@ -2555,6 +2593,10 @@ export default function ClientEventPortalUI(props) {
               key={`timeline-${sectionVisit}`}
               brand={brand} items={timelineItems}
               onAddComment={onAddTimelineComment}
+              event={ev}
+              profile={profile}
+              timelines={{ [eventId]: timelineItems || [] }}
+              timeFormat={props.timeFormat}
             />
           )}
           {activeSection === "messages" && (
@@ -2580,10 +2622,22 @@ export default function ClientEventPortalUI(props) {
               mustPlay={mustPlay} setMustPlay={setMustPlay} doNotPlay={doNotPlay} setDoNotPlay={setDoNotPlay}
               isMustPlayType={isMustPlayType} isDoNotPlayType={isDoNotPlayType}
               PortalSpotifySearch={PortalSpotifySearch}
+              event={{
+                ...(ev || {}),
+                music: {
+                  ...(ev?.music || {}),
+                  mustPlay: musicMustPlay,
+                  doNotPlay: musicDoNotPlay,
+                  genres: musicGenres,
+                  playlistUrl,
+                },
+              }}
+              profile={profile}
+              timelines={{ [eventId]: timelineItems || [] }}
             />
           )}
           {activeSection === "contract" && allowContract && PortalContractSection && (
-            <PortalContractSection key={`contract-${sectionVisit}`} evContracts={props.contracts} iStyle={iStyle} brandColor={brand} onSignContract={signPortalContract} setSection={go} />
+            <PortalContractSection key={`contract-${sectionVisit}`} evContracts={props.contracts} iStyle={iStyle} brandColor={brand} onSignContract={signPortalContract} setSection={go} event={ev} profile={profile} />
           )}
           <PrivacyTermsNotice action="using this portal" />
           <PublicLegalFooter businessName={djName} email={profile?.email} phone={profile?.phone} extra="Client portal" />

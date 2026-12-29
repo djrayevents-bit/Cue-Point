@@ -180,28 +180,60 @@ function publicPortalEvent(event) {
   return out;
 }
 
+function contractWasSentToClient(contract) {
+  if (!contract || typeof contract !== "object") return false;
+  if (contract.status === "Signed" || contract.signedBy || contract.signed) return true;
+  if (contract.sent) return true;
+  return String(contract.status || "Draft") !== "Draft";
+}
+
+function publicSignedSnapshot(snapshot) {
+  if (!snapshot || typeof snapshot !== "object") return null;
+  return {
+    filledBody: snapshot.filledBody || "",
+    name: snapshot.name || "",
+    client: snapshot.client || "",
+    email: snapshot.email || "",
+    event: snapshot.event || "",
+    eventDate: snapshot.eventDate || "",
+    value: snapshot.value ?? null,
+    headerConfig: snapshot.headerConfig || null,
+    signedBy: snapshot.signedBy || null,
+    signedAt: snapshot.signedAt || null,
+    signatureData: snapshot.signatureData || null,
+    djSigned: !!snapshot.djSigned,
+    djSignedBy: snapshot.djSignedBy || null,
+    djSignedDate: snapshot.djSignedDate || null,
+  };
+}
+
 function publicPortalContract(contract) {
   if (!contract || typeof contract !== "object") return null;
+  if (!contractWasSentToClient(contract)) return null;
+  const snapshot = publicSignedSnapshot(contract.signedSnapshot);
   return {
     id: contract.id,
     name: contract.name || contract.title || "Contract",
     title: contract.title || contract.name || "",
     status: contract.status || "Draft",
     client: contract.client || "",
+    email: contract.email || contract.clientEmail || "",
     value: contract.value ?? contract.total ?? null,
-    filledBody: contract.filledBody || contract.content || "",
+    filledBody: snapshot?.filledBody || contract.filledBody || contract.content || "",
     signed: contract.signed || null,
     signedBy: contract.signedBy || null,
     signedAt: contract.signedAt || contract.signedDate || null,
     signedDate: contract.signedDate || contract.signed || null,
-    signatureData: contract.signatureData || null,
+    signatureData: snapshot?.signatureData || contract.signatureData || null,
     djSigned: !!contract.djSigned,
     djSignedBy: contract.djSignedBy || null,
+    djSignedDate: contract.djSignedDate || null,
     headerConfig: contract.headerConfig || null,
     eventId: contract.eventId || contract.linkedEventId || null,
     event: contract.event || contract.eventName || "",
     eventDate: contract.eventDate || "",
     sent: contract.sent || null,
+    signedSnapshot: snapshot,
   };
 }
 
@@ -380,6 +412,7 @@ module.exports = {
   publicProfile,
   publicPortalEvent,
   publicPortalContract,
+  contractWasSentToClient,
   publicPortalInvoice,
   publicPortalTimeline,
   publicPortalTimelineItem,
