@@ -57,6 +57,31 @@ import {
   phoneDigitsMatch,
   resolveClientForLead,
 } from './contactPrivacy';
+import {
+  addClientBusiness,
+  anonymizeClientForPrivacyRequest,
+  applyClientContactEdits,
+  buildClientTimeline,
+  clientBusinessIds,
+  clientBusinessLabel,
+  clientContactChanged,
+  clientMatchesBusiness,
+  filterClientsByBusiness,
+  newClientFromPerson,
+  openRecordsForClientEdit,
+  stampClientBusinesses,
+  suggestClientsForPerson,
+  unlinkedMeetings,
+} from './clientDirectory';
+import {
+  ApplyClientEditsModal,
+  ClientBusinessChecks,
+  ClientDuplicatesModal,
+  ClientImportModal,
+  ClientLinkConfirmModal,
+  ClientPrivacyModal,
+  ClientTimelineList,
+} from './components/ClientDirectoryModals';
 import { PartnerSharePreview } from './components/PartnerPortal';
 import { DEFAULT_PARTNER_SHARE } from './partnerAccess';
 import { applyTimelineToStore, applyMcScriptsToStore, applyTimelineNoteToStore } from './cueActions';
@@ -939,7 +964,7 @@ const useScopedApp = () => {
     allProposals: app.proposals,
     allEquipment: app.equipment,
     events: filterRecordsByBusiness(app.events, activeId),
-    clients: filterRecordsByBusiness(app.clients, activeId),
+    clients: filterClientsByBusiness(app.clients, activeId),
     leads: filterRecordsByBusiness(app.leads, activeId),
     invoices: filterRecordsByBusiness(app.invoices, activeId),
     contracts: filterRecordsByBusiness(app.contracts, activeId),
@@ -1394,7 +1419,20 @@ const AppProvider = ({ children }) => {
     return "";
   }, []);
   const setEventsOwned = React.useMemo(() => wrapStamp(setEvents, createIdRef), [wrapStamp, setEvents]);
-  const setClientsOwned = React.useMemo(() => wrapStamp(setClients, createIdRef), [wrapStamp, setClients]);
+  const setClientsOwned = React.useCallback((updater) => {
+    setClients((prev) => {
+      const incoming = typeof updater === "function" ? updater(prev) : updater;
+      const next = mergeScopedBusinessWrite(
+        prev,
+        incoming,
+        activeBusinessIdRef.current,
+        createIdRef.current,
+        (row) => clientMatchesBusiness(row, activeBusinessIdRef.current),
+      );
+      if (!Array.isArray(next)) return next;
+      return next.map((row) => stampClientBusinesses(row, row?.businessId || createIdRef.current));
+    });
+  }, [setClients]);
   const setLeadsOwned = React.useMemo(() => wrapStamp(setLeads, createIdRef), [wrapStamp, setLeads]);
   const setProposalsOwned = React.useMemo(() => wrapStamp(setProposals, createIdRef), [wrapStamp, setProposals]);
   const setRentalsOwned = React.useMemo(() => wrapStamp(setRentals, rentalCreateIdRef), [wrapStamp, setRentals]);
@@ -4994,7 +5032,8 @@ const ProfileAddressFields = ({ title, street, city, state, zip, onStreetChange,
 const NewClientModal = ({ onClose, onSave }) => {
   const { clientRoles, businesses, activeBusinessId } = useApp();
   const roles = clientRoles || DEFAULT_CLIENT_ROLES;
-  const [form, setForm] = useState({ firstName: "", lastName: "", business: "", email: "", phone: "", role: "Host", homeAddress: "", businessAddress: "", addressSource: "home", notes: "", businessId: createBusinessIdForSelection(activeBusinessId) });
+  const defaultBiz = createBusinessIdForSelection(activeBusinessId);
+  const [form, setForm] = useState({ firstName: "", lastName: "", business: "", email: "", phone: "", role: "Host", homeAddress: "", businessAddress: "", addressSource: "home", notes: "", businessId: defaultBiz, businessIds: [defaultBiz] });
   const [errors, setErrors] = useState({});
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
   const iStyle = { width: "100%", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: BRAND_RADIUS.field, padding: "10px 14px", color: C.text, fontSize: 14, fontFamily: BRAND_FONT, outline: "none", boxSizing: "border-box" };
@@ -5009,13 +5048,14 @@ const NewClientModal = ({ onClose, onSave }) => {
     if (Object.keys(errs).length) { setErrors(errs); return; }
     const fullName = `${form.firstName.trim()} ${form.lastName.trim()}`;
     const address = form.addressSource === "business" ? (form.businessAddress || form.homeAddress || "") : (form.homeAddress || form.businessAddress || "");
-    onSave({ ...form, name: fullName, address });
+    const businessIds = (form.businessIds && form.businessIds.length) ? form.businessIds : [form.businessId || defaultBiz];
+    onSave(stampClientBusinesses({ ...form, name: fullName, address, businessIds, businessId: businessIds[0] }));
     onClose();
   };
 
   return (
     <Modal title="New Client" subtitle="Add a client to your roster" onClose={onClose}>
-      <BusinessSelect businesses={businesses} value={form.businessId} onChange={v => set("businessId", v)} />
+      <ClientBusinessChecks businesses={businesses} value={form.businessIds || [form.businessId]} onChange={(ids) => setForm(f => ({ ...f, businessIds: ids, businessId: ids[0] }))} />
       {/* First / Last */}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 0 }}>
         <div style={{ marginBottom: 16 }}>
@@ -5090,7 +5130,7 @@ const NewClientModal = ({ onClose, onSave }) => {
 };
 
 const EditClientModal = ({ client, onClose, onSave }) => {
-  const { clientRoles } = useApp();
+  const { clientRoles, businesses } = useApp();
   const roles = clientRoles || DEFAULT_CLIENT_ROLES;
   // Support both old (name) and new (firstName/lastName) format
   const initFirst = client.firstName || (client.name ? client.name.split(" ")[0] : "");
@@ -5103,6 +5143,7 @@ const EditClientModal = ({ client, onClose, onSave }) => {
     businessAddress: client.businessAddress || "",
     addressSource: client.addressSource || "home",
     role: client.role || "Host",
+    businessIds: clientBusinessIds(client),
   });
   const [errors, setErrors] = useState({});
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
@@ -5115,12 +5156,14 @@ const EditClientModal = ({ client, onClose, onSave }) => {
     if (!fullName) errs.name = "Name is required";
     if (Object.keys(errs).length) { setErrors(errs); return; }
     const address = form.addressSource === "business" ? (form.businessAddress || form.homeAddress || "") : (form.homeAddress || form.businessAddress || "");
-    onSave({ ...form, name: fullName, role: form.role || "Host", address });
+    const businessIds = (form.businessIds && form.businessIds.length) ? form.businessIds : clientBusinessIds(form);
+    onSave(stampClientBusinesses({ ...form, name: fullName, role: form.role || "Host", address, businessIds, businessId: businessIds[0] }));
     onClose();
   };
 
   return (
     <Modal title="Edit Client" onClose={onClose}>
+      <ClientBusinessChecks businesses={businesses} value={form.businessIds || clientBusinessIds(form)} onChange={(ids) => setForm(f => ({ ...f, businessIds: ids, businessId: ids[0] }))} />
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 0 }}>
         <div style={{ marginBottom: 16 }}>
           <label style={lStyle}>First Name</label>
@@ -5135,7 +5178,7 @@ const EditClientModal = ({ client, onClose, onSave }) => {
         <label style={lStyle}>Business / Organization <span style={{ color: C.muted, fontWeight: 400 }}>(optional)</span></label>
         <input value={form.business || ""} onChange={e => set("business", e.target.value)} placeholder="e.g. Acme Corp..." style={iStyle} />
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 16 }}>
         <Input label="Email" value={form.email || ""} onChange={v => set("email", v)} placeholder="client@email.com" type="email" />
         <Input label="Phone" value={form.phone || ""} onChange={v => set("phone", v)} placeholder="(555) 000-0000" type="tel" />
       </div>
@@ -6419,7 +6462,7 @@ const getClientFinancials = (client, events, invoices) => {
 };
 
 const ClientDetailModal = ({ client, onClose, setSection }) => {
-  const { events, invoices, contracts } = useApp();
+  const { events, invoices, contracts, rentals, meetings, emailSendLog, businesses } = useApp();
   const [tab, setTab] = useState("Overview");
   const [copiedField, setCopiedField] = useState(null);
   const cname = (client?.name || "").toLowerCase();
@@ -6481,7 +6524,13 @@ const ClientDetailModal = ({ client, onClose, setSection }) => {
         )}
       </div>
 
-      <Tab tabs={["Overview","Events","Invoices","Contracts"]} active={tab} setActive={setTab} />
+      <Tab tabs={["Overview","Timeline","Events","Invoices","Contracts"]} active={tab} setActive={setTab} />
+
+      {tab === "Timeline" && (
+        <div style={{ marginTop: 16 }}>
+          <ClientTimelineList items={buildClientTimeline(client, { events, invoices, contracts, rentals, meetings, emailSendLog, leads: [] }, businesses)} />
+        </div>
+      )}
 
       {/* OVERVIEW */}
       {tab === "Overview" && (
@@ -24560,7 +24609,8 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
 };
 
 const EquipmentRentals = ({ embedded = false, setSection }) => {
-  const { equipment, clients, venues, setVenues, invoices, setInvoices, contracts, setContracts, contractTemplates, invoiceTemplates, rentals, setRentals, allEquipment, allRentals, businesses } = useScopedApp();
+  const { equipment, clients, allClients, setClients, venues, setVenues, invoices, setInvoices, contracts, setContracts, contractTemplates, invoiceTemplates, rentals, setRentals, allEquipment, allRentals, businesses } = useScopedApp();
+  const [pendingClientLink, setPendingClientLink] = useState(null);
   const { profile } = useProfile();
   const isPhone = useIsPhoneViewport(768);
   const [showNew, setShowNew] = useState(false);
@@ -24784,37 +24834,77 @@ const EquipmentRentals = ({ embedded = false, setSection }) => {
   return (
     <div>
       {toast && <Toast message={toast} onClose={() => setToast(null)} />}
+      {pendingClientLink && (
+        <ClientLinkConfirmModal
+          person={pendingClientLink.suggestion.person}
+          suggestions={pendingClientLink.suggestion.suggestions}
+          businesses={businesses}
+          defaultBusinessIds={[pendingClientLink.rental?.businessId || "biz_rentals"]}
+          onClose={() => pendingClientLink.finish(null)}
+          onSkip={() => pendingClientLink.finish(null)}
+          onLink={(client) => pendingClientLink.finish(client)}
+          onCreate={() => {
+            const created = newClientFromPerson(pendingClientLink.suggestion.person, pendingClientLink.rental?.businessId || "biz_rentals");
+            setClients((prev) => [created, ...(prev || [])]);
+            pendingClientLink.finish(created);
+          }}
+        />
+      )}
       {showNew && (
         <RentalModal
             equipment={allEquipment || equipment || []}
-          clients={clients || []}
+          clients={allClients || clients || []}
           venues={venues || []}
           invoiceTemplates={invoiceList}
           contractTemplates={contractList}
           onClose={() => setShowNew(false)}
           onSave={(rental) => {
-            setRentals((prev) => [rental, ...(prev || [])]);
-            upsertRentalVenue(rental);
-            setShowNew(false);
-            setDetailRentalId(rental.id);
-            setToast("Rental saved. Fill in details, then send invoice and contract when ready.");
+            const finish = (linked) => {
+              const next = linked ? { ...rental, clientId: linked.id, client: linked.name || rental.client, email: linked.email || rental.email, phone: linked.phone || rental.phone } : rental;
+              setRentals((prev) => [next, ...(prev || [])]);
+              upsertRentalVenue(next);
+              if (linked) setClients((prev) => (prev || []).map((c) => String(c.id) === String(linked.id) ? addClientBusiness(c, next.businessId) : c));
+              setShowNew(false);
+              setDetailRentalId(next.id);
+              setPendingClientLink(null);
+              setToast("Rental saved. Fill in details, then send invoice and contract when ready.");
+            };
+            if (rental.clientId) {
+              const existing = (allClients || clients || []).find((c) => String(c.id) === String(rental.clientId));
+              finish(existing || null);
+              return;
+            }
+            const suggestion = suggestClientsForPerson({ name: rental.client, email: rental.email, phone: rental.phone }, allClients || clients);
+            setPendingClientLink({ rental, suggestion, finish, isNew: true });
           }}
         />
       )}
       {editRental && (
         <RentalModal
             equipment={allEquipment || equipment || []}
-          clients={clients || []}
+          clients={allClients || clients || []}
           venues={venues || []}
           invoiceTemplates={invoiceList}
           contractTemplates={contractList}
           initialData={editRental}
           onClose={() => setEditRental(null)}
           onSave={(next) => {
-            setRentals((prev) => (prev || []).map((row) => String(row.id) === String(next.id) ? { ...row, ...next } : row));
-            upsertRentalVenue(next);
-            setEditRental(null);
-            setToast("Rental updated.");
+            const finish = (linked) => {
+              const saved = linked ? { ...next, clientId: linked.id, client: linked.name || next.client, email: linked.email || next.email, phone: linked.phone || next.phone } : next;
+              setRentals((prev) => (prev || []).map((row) => String(row.id) === String(saved.id) ? { ...row, ...saved } : row));
+              upsertRentalVenue(saved);
+              if (linked) setClients((prev) => (prev || []).map((c) => String(c.id) === String(linked.id) ? addClientBusiness(c, saved.businessId) : c));
+              setEditRental(null);
+              setPendingClientLink(null);
+              setToast("Rental updated.");
+            };
+            if (next.clientId) {
+              const existing = (allClients || clients || []).find((c) => String(c.id) === String(next.clientId));
+              finish(existing || null);
+              return;
+            }
+            const suggestion = suggestClientsForPerson({ name: next.client, email: next.email, phone: next.phone }, allClients || clients);
+            setPendingClientLink({ rental: next, suggestion, finish, isNew: false });
           }}
         />
       )}
@@ -27025,7 +27115,7 @@ const QuickTexts = () => {
   };
 
   const openSend = (t) => {
-    const preferred = defaultQuickTextRecipient(ev, recipientOptions);
+    const preferred = defaultQuickTextRecipient(ev, recipientOptions, clients);
     setSendDraft({ id: t.id, label: t.label, body: fill(t.body) });
     setSendTo(preferred);
     setSendSubject(t.label || "Message from your DJ");
@@ -35028,8 +35118,13 @@ const Clients = () => {
   const [deleteClient, setDeleteClient] = useState(null);
   const [showArchived, setShowArchived] = useState(false);
   const [toast, setToast] = useState(null);
-  const { clients, setClients, events, invoices, rentals, contracts, leads } = useScopedApp();
-  const { setEvents, setRentals, setInvoices, setContracts, setLeads, emailSendLog, setEmailSendLog, businessMigrationBackup, setBusinessMigrationBackup } = useApp();
+  const [showImport, setShowImport] = useState(false);
+  const [showDupes, setShowDupes] = useState(false);
+  const [privacyClient, setPrivacyClient] = useState(null);
+  const [pendingEdit, setPendingEdit] = useState(null);
+  const { clients, allClients, setClients, events, invoices, rentals, contracts, leads, meetings, businesses, activeBusinessId, allEvents, allRentals, allInvoices, allContracts, allMeetings } = useScopedApp();
+  const { setEvents, setRentals, setInvoices, setContracts, setLeads, setMeetings, emailSendLog, setEmailSendLog, businessMigrationBackup, setBusinessMigrationBackup } = useApp();
+  const directoryStore = { events: allEvents || events, rentals: allRentals || rentals, invoices: allInvoices || invoices, contracts: allContracts || contracts, leads, meetings: allMeetings || meetings, emailSendLog, clients: allClients || clients };
 
   useEffect(() => {
     const onNew = () => setShowNew(true);
@@ -35038,13 +35133,26 @@ const Clients = () => {
       const found = (clients || []).find((c) => String(c.id) === String(id));
       if (found) setEditClient(found);
     };
+    const onImport = () => setShowImport(true);
+    const onDupes = () => setShowDupes(true);
+    const onPrivacy = (e) => {
+      const id = e?.detail;
+      const found = (allClients || clients || []).find((c) => String(c.id) === String(id));
+      if (found) setPrivacyClient(found);
+    };
     window.addEventListener("cuepoint-phone-client-new", onNew);
     window.addEventListener("cuepoint-phone-client-edit", onEdit);
+    window.addEventListener("cuepoint-phone-client-import", onImport);
+    window.addEventListener("cuepoint-phone-client-dupes", onDupes);
+    window.addEventListener("cuepoint-phone-client-privacy", onPrivacy);
     return () => {
       window.removeEventListener("cuepoint-phone-client-new", onNew);
       window.removeEventListener("cuepoint-phone-client-edit", onEdit);
+      window.removeEventListener("cuepoint-phone-client-import", onImport);
+      window.removeEventListener("cuepoint-phone-client-dupes", onDupes);
+      window.removeEventListener("cuepoint-phone-client-privacy", onPrivacy);
     };
-  }, [clients]);
+  }, [clients, allClients]);
 
   // Derive real event count + total spent from live data rather than stored snapshot
   const clientStats = (c) => {
@@ -35077,13 +35185,87 @@ const Clients = () => {
       {showNew && <NewClientModal onClose={() => setShowNew(false)} onSave={c => { setClients(prev => [{ ...c, id: Date.now() }, ...prev]); setToast("Client added!"); }} />}
       {editClient && (
         <EditClientModal client={editClient} onClose={() => setEditClient(null)} onSave={updated => {
+          const next = { ...editClient, ...updated, id: editClient.id || updated.id || Date.now() };
           setClients(prev => prev.map(c => {
             const isMatch = editClient.id != null && String(c.id) === String(editClient.id);
-            return isMatch ? { ...c, ...updated, id: c.id || editClient.id || Date.now() } : c;
+            return isMatch ? next : c;
           }));
           setEditClient(null);
-          setToast("Client updated!");
+          if (clientContactChanged(editClient, next)) {
+            setPendingEdit({ before: editClient, after: next, preview: openRecordsForClientEdit(editClient, directoryStore) });
+          } else {
+            setToast("Client updated!");
+          }
         }} />
+      )}
+      {pendingEdit && (
+        <ApplyClientEditsModal
+          preview={pendingEdit.preview}
+          onClose={() => { setPendingEdit(null); setToast("Client updated!"); }}
+          onSkip={() => { setPendingEdit(null); setToast("Client updated!"); }}
+          onApply={() => {
+            const applied = applyClientContactEdits(pendingEdit.after, pendingEdit.before, directoryStore);
+            setEvents(applied.events);
+            setRentals(applied.rentals);
+            setContracts(applied.contracts);
+            setInvoices(applied.invoices);
+            setMeetings(applied.meetings);
+            setPendingEdit(null);
+            setToast("Client and open records updated.");
+          }}
+        />
+      )}
+      {showImport && (
+        <ClientImportModal
+          clients={allClients || clients}
+          businesses={businesses}
+          defaultBusinessIds={[activeBusinessId && activeBusinessId !== "all" ? activeBusinessId : "biz_dj_ray"]}
+          onClose={() => setShowImport(false)}
+          onImport={(result) => {
+            setClients(result.clients);
+            setShowImport(false);
+            setToast(`Imported ${result.created.length} client${result.created.length === 1 ? "" : "s"}.`);
+          }}
+        />
+      )}
+      {showDupes && (
+        <ClientDuplicatesModal
+          clients={allClients || clients}
+          store={directoryStore}
+          onClose={() => setShowDupes(false)}
+          onMerge={(result) => {
+            setClients(result.clients);
+            setEvents(result.events);
+            setRentals(result.rentals);
+            setInvoices(result.invoices);
+            setContracts(result.contracts);
+            setMeetings(result.meetings);
+            setLeads(result.leads);
+            setShowDupes(false);
+            setToast("Clients merged. Linked records now use the kept client.");
+          }}
+        />
+      )}
+      {privacyClient && (
+        <ClientPrivacyModal
+          client={privacyClient}
+          store={directoryStore}
+          onClose={() => setPrivacyClient(null)}
+          onAnonymize={() => {
+            const result = anonymizeClientForPrivacyRequest(privacyClient, directoryStore);
+            setEvents(result.events);
+            setRentals(result.rentals);
+            setInvoices(result.invoices);
+            setContracts(result.contracts);
+            setLeads(result.leads);
+            setMeetings(result.meetings);
+            setEmailSendLog(result.emailSendLog);
+            if (result.businessMigrationBackup) setBusinessMigrationBackup(result.businessMigrationBackup);
+            setClients((prev) => (prev || []).map((c) => String(c.id) === String(privacyClient.id) ? result.client : c));
+            setPrivacyClient(null);
+            setToast("Client anonymized. Paid and signed records kept required names.");
+          }}
+        />
       )}
       {deleteClient && (
         <ClientArchiveDeleteModal
@@ -35113,8 +35295,10 @@ const Clients = () => {
       {viewClient && <ClientDetailModal client={viewClient} onClose={() => setViewClient(null)} />}
       {toast && <Toast message={toast} onClose={() => setToast(null)} />}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}> <div> <h2 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", marginBottom: 4 }}>Clients</h2> <p style={{ color: C.muted, fontSize: 13 }}>{clients.length} total clients</p> </div> <Btn size="sm" onClick={() => setShowNew(true)}>+ Add Client</Btn> </div>
-      <div style={{ marginBottom: 10 }}>
+      <div style={{ marginBottom: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
         <Btn size="sm" variant={showArchived ? "primary" : "ghost"} onClick={() => setShowArchived((v) => !v)}>{showArchived ? "Showing archived" : "Show archived"}</Btn>
+        <Btn size="sm" variant="ghost" onClick={() => setShowImport(true)}>Import</Btn>
+        <Btn size="sm" variant="ghost" onClick={() => setShowDupes(true)}>Find duplicates</Btn>
       </div>
       <div style={{ display: "flex", gap: 10, marginBottom: 16, alignItems: "stretch" }}>
         <select
@@ -35164,21 +35348,58 @@ const Clients = () => {
             ) : (filtered || []).map((c) => (
               <tr key={c.id || c.name} onClick={() => setViewClient(c)} style={{ borderTop: `1px solid ${C.border}`, cursor: "pointer" }}
                 onMouseEnter={e => e.currentTarget.style.background = C.surfaceHover}
-                onMouseLeave={e => e.currentTarget.style.background = "transparent"}> <td style={{ padding: "13px 16px" }}> <div style={{ display: "flex", alignItems: "center", gap: 10 }}> <div> <span style={{ fontWeight: 700, display: "block" }}>{c.name}</span> {c.business && <span style={{ fontSize: 11, color: C.muted }}>{c.business}</span>} </div> </div> </td>
+                onMouseLeave={e => e.currentTarget.style.background = "transparent"}> <td style={{ padding: "13px 16px" }}> <div style={{ display: "flex", alignItems: "center", gap: 10 }}> <div> <span style={{ fontWeight: 700, display: "block" }}>{c.name}</span> {c.business && <span style={{ fontSize: 11, color: C.muted }}>{c.business}</span>} {clientBusinessLabel(c, businesses) && <span style={{ fontSize: 11, color: C.muted, display: "block" }}>{clientBusinessLabel(c, businesses)}</span>} </div> </div> </td>
               <td style={{ padding: "13px 16px" }}>
                 {c.role && <span style={{ fontSize: 11, fontWeight: 700, padding: "3px 10px", borderRadius: 10, background: C.accent + "15", color: C.accent }}>{c.role}</span>}
                 {!c.role && <span style={{ color: C.border, fontSize: 12 }}>—</span>}
               </td>
-              <td style={{ padding: "13px 16px", color: C.mutedLight, fontSize: 12 }}>{c.email || <span style={{ color: C.border }}>—</span>}</td> <td style={{ padding: "13px 16px", fontWeight: 700, color: C.accent }}>{clientStats(c).eventCount}</td> <td style={{ padding: "13px 16px" }}> <div style={{ display: "flex", gap: 5 }}> <Btn size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); setEditClient(c); }}>Edit</Btn> <Btn size="sm" variant="danger" onClick={(e) => { e.stopPropagation(); setDeleteClient(c); }}>Delete</Btn> </div> </td> </tr>
+              <td style={{ padding: "13px 16px", color: C.mutedLight, fontSize: 12 }}>{c.email || <span style={{ color: C.border }}>—</span>}</td> <td style={{ padding: "13px 16px", fontWeight: 700, color: C.accent }}>{clientStats(c).eventCount}</td> <td style={{ padding: "13px 16px" }}> <div style={{ display: "flex", gap: 5 }}> <Btn size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); setEditClient(c); }}>Edit</Btn> <Btn size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); setPrivacyClient(c); }}>Privacy</Btn> <Btn size="sm" variant="danger" onClick={(e) => { e.stopPropagation(); setDeleteClient(c); }}>Delete</Btn> </div> </td> </tr>
             ))}
           </tbody></table></Card></div>
   );
 };
 
 const MeetingsSection = ({ onOpenEventDetail }) => {
-  const { meetings, setMeetings, meetingSettings, setMeetingSettings, timeFormat, events, blockedDates, setBlockedDates, businesses, activeBusinessId } = useApp();
+  const { meetings, setMeetings, meetingSettings, setMeetingSettings, timeFormat, events, blockedDates, setBlockedDates, businesses, activeBusinessId, clients, setClients } = useApp();
   const { profile, setProfile } = useProfile();
+  const pending = unlinkedMeetings(meetings);
+  const [linkMeeting, setLinkMeeting] = useState(null);
+  const suggestion = linkMeeting ? suggestClientsForPerson({ name: linkMeeting.clientName, email: linkMeeting.clientEmail, phone: linkMeeting.clientPhone }, clients) : null;
+  const attach = (client) => {
+    if (!linkMeeting) return;
+    setMeetings((prev) => (prev || []).map((m) => String(m.id) === String(linkMeeting.id) ? { ...m, clientId: client.id, clientName: client.name || m.clientName, clientEmail: client.email || m.clientEmail, clientPhone: client.phone || m.clientPhone } : m));
+    setClients((prev) => (prev || []).map((c) => String(c.id) === String(client.id) ? addClientBusiness(c, linkMeeting.businessId || "biz_dj_ray") : c));
+    setLinkMeeting(null);
+  };
   return (
+    <>
+    {pending.length > 0 && (
+      <div style={{ marginBottom: 16, background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 12, padding: 14 }}>
+        <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Link booked meetings to a client</div>
+        {pending.slice(0, 5).map((m) => (
+          <div key={m.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", marginBottom: 6, fontSize: 13 }}>
+            <span>{m.clientName || "Meeting"} · {m.date || ""}</span>
+            <Btn size="sm" variant="ghost" onClick={() => setLinkMeeting(m)}>Link</Btn>
+          </div>
+        ))}
+      </div>
+    )}
+    {linkMeeting && suggestion && (
+      <ClientLinkConfirmModal
+        person={suggestion.person}
+        suggestions={suggestion.suggestions}
+        businesses={businesses}
+        defaultBusinessIds={[linkMeeting.businessId || "biz_dj_ray"]}
+        onClose={() => setLinkMeeting(null)}
+        onSkip={() => setLinkMeeting(null)}
+        onLink={attach}
+        onCreate={() => {
+          const created = newClientFromPerson(suggestion.person, linkMeeting.businessId || "biz_dj_ray");
+          setClients((prev) => [created, ...(prev || [])]);
+          attach(created);
+        }}
+      />
+    )}
     <MeetingSchedulePanel
       meetings={meetings}
       setMeetings={setMeetings}
@@ -35194,12 +35415,52 @@ const MeetingsSection = ({ onOpenEventDetail }) => {
       businesses={businesses}
       activeBusinessId={activeBusinessId}
     />
+    </>
   );
 };
 
 const OwnerPartnerDeskSection = ({ onOpenEventDetail }) => {
-  const { events, setEvents, setActiveBusinessId } = useApp();
-  return <OwnerPartnerDesk events={events} setEvents={setEvents} setActiveBusinessId={setActiveBusinessId} onOpenEventDetail={onOpenEventDetail} />;
+  const { events, setEvents, setActiveBusinessId, clients, setClients, businesses } = useApp();
+  const [pendingPartner, setPendingPartner] = useState(null);
+  const suggestion = pendingPartner ? suggestClientsForPerson({
+    name: pendingPartner.event?.client || pendingPartner.row?.client_name,
+    email: pendingPartner.event?.clientEmail || pendingPartner.row?.client_email,
+    phone: pendingPartner.event?.clientPhone || pendingPartner.row?.client_phone,
+  }, clients) : null;
+  const attachPartnerClient = (client) => {
+    if (!pendingPartner?.event) return;
+    const eventId = pendingPartner.event.id;
+    setEvents((prev) => (prev || []).map((ev) => String(ev.id) === String(eventId) ? { ...ev, clientId: client.id, client: client.name || ev.client, clientEmail: client.email || ev.clientEmail, clientPhone: client.phone || ev.clientPhone } : ev));
+    setClients((prev) => (prev || []).map((c) => String(c.id) === String(client.id) ? addClientBusiness(c, pendingPartner.event.businessId) : c));
+    setPendingPartner(null);
+  };
+  return (
+    <>
+      {pendingPartner && suggestion && (
+        <ClientLinkConfirmModal
+          person={suggestion.person}
+          suggestions={suggestion.suggestions}
+          businesses={businesses}
+          defaultBusinessIds={[pendingPartner.event?.businessId || "biz_dj_ray"]}
+          onClose={() => setPendingPartner(null)}
+          onSkip={() => setPendingPartner(null)}
+          onLink={attachPartnerClient}
+          onCreate={() => {
+            const created = newClientFromPerson(suggestion.person, pendingPartner.event?.businessId || "biz_dj_ray");
+            setClients((prev) => [created, ...(prev || [])]);
+            attachPartnerClient(created);
+          }}
+        />
+      )}
+      <OwnerPartnerDesk
+        events={events}
+        setEvents={setEvents}
+        setActiveBusinessId={setActiveBusinessId}
+        onOpenEventDetail={onOpenEventDetail}
+        onAcceptedEvent={(event, row) => setPendingPartner({ event, row })}
+      />
+    </>
+  );
 };
 
 const SECTION_COMPONENTS = {
@@ -35593,12 +35854,13 @@ const AppInner = () => {
   // Check if landing page sent us to signup via hash
   const isPhone = useIsPhoneViewport(768);
   const {
-    events, setEvents, leads, invoices, clients, setClients, contracts, equipment, setEquipment, wardrobe, setWardrobe,
+    events, setEvents, leads, invoices, setInvoices, clients, setClients, contracts, setContracts, equipment, setEquipment, wardrobe, setWardrobe,
     rentals, setRentals,
     dashboardTodos, setDashboardTodos, taskCompletions, setTaskCompletions, taskAlertColors,
     meetings, setMeetings, meetingSettings, setMeetingSettings, blockedDates, timeFormat,
     questionnaireInstances, requests, notifications, setNotifications,
     businesses, activeBusinessId, setActiveBusinessId,
+    allEvents, allRentals, allMeetings, allInvoices, allContracts, emailSendLog,
   } = useScopedApp();
   const onNotifLogChange = React.useCallback((next) => {
     setNotifications(Array.isArray(next) ? next : []);
@@ -35626,6 +35888,7 @@ const AppInner = () => {
   const [cloudSaveError, setCloudSaveError] = useState(null);
   const [ownerNotice, setOwnerNotice] = useState(null);
   const [phoneClientModal, setPhoneClientModal] = useState(null);
+  const [phonePendingEdit, setPhonePendingEdit] = useState(null);
   const bootOpenCueRef = React.useRef(
     typeof window !== "undefined" && window.location.hash.replace("#", "") === "ai"
   );
@@ -36336,9 +36599,34 @@ const AppInner = () => {
                   )}
                   {phoneClientModal?.mode === "edit" && phoneClientModal.client && (
                     <EditClientModal client={phoneClientModal.client} onClose={() => setPhoneClientModal(null)} onSave={(updated) => {
-                      setClients((prev) => (prev || []).map((c) => String(c.id) === String(phoneClientModal.client.id) ? { ...c, ...updated, id: c.id } : c));
+                      const before = phoneClientModal.client;
+                      const next = { ...before, ...updated, id: before.id };
+                      setClients((prev) => (prev || []).map((c) => String(c.id) === String(before.id) ? next : c));
                       setPhoneClientModal(null);
+                      if (clientContactChanged(before, next)) {
+                        setPhonePendingEdit({
+                          before,
+                          after: next,
+                          preview: openRecordsForClientEdit(before, { events: allEvents || events, rentals: allRentals || rentals, invoices: allInvoices || invoices, contracts: allContracts || contracts, meetings: allMeetings || meetings }),
+                        });
+                      }
                     }} />
+                  )}
+                  {phonePendingEdit && (
+                    <ApplyClientEditsModal
+                      preview={phonePendingEdit.preview}
+                      onClose={() => setPhonePendingEdit(null)}
+                      onSkip={() => setPhonePendingEdit(null)}
+                      onApply={() => {
+                        const applied = applyClientContactEdits(phonePendingEdit.after, phonePendingEdit.before, { events: allEvents || events, rentals: allRentals || rentals, invoices: allInvoices || invoices, contracts: allContracts || contracts, meetings: allMeetings || meetings });
+                        setEvents(applied.events);
+                        setRentals(applied.rentals);
+                        setInvoices(applied.invoices);
+                        setContracts(applied.contracts);
+                        setMeetings(applied.meetings);
+                        setPhonePendingEdit(null);
+                      }}
+                    />
                   )}
                   {/* Stripe Result Banner */}
                   {stripeResult === "success" && (
@@ -36406,6 +36694,12 @@ const AppInner = () => {
                       questionnaireInstances={questionnaireInstances}
                       requests={requests}
                       rentals={rentals}
+                      timelineEvents={allEvents || events}
+                      timelineRentals={allRentals || rentals}
+                      timelineMeetings={allMeetings || meetings}
+                      timelineInvoices={allInvoices || invoices}
+                      timelineContracts={allContracts || contracts}
+                      emailSendLog={emailSendLog}
                       notifLog={notifications}
                       onNotifLogChange={onNotifLogChange}
                       taskAlerts={phoneTaskAlerts}

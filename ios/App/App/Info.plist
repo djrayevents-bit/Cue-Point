@@ -39,6 +39,8 @@
 	<string>CuePoint reads and writes gear NFC tags when Apple NFC Tag Reading is available on this install.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>CuePoint uses the camera to scan a gear QR code and open that item.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>CuePoint can open the contact picker so you can add a client from this iPhone. CuePoint does not upload your address book.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

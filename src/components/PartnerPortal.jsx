@@ -399,7 +399,7 @@ export function PartnerApp({ user, onSignOut }) {
   );
 }
 
-export function OwnerPartnerDesk({ events, setEvents, setActiveBusinessId, onOpenEventDetail }) {
+export function OwnerPartnerDesk({ events, setEvents, setActiveBusinessId, onOpenEventDetail, onAcceptedEvent }) {
   const [rows, setRows] = useState([]);
   const [partners, setPartners] = useState([]);
   const [email, setEmail] = useState("");
@@ -496,6 +496,7 @@ export function OwnerPartnerDesk({ events, setEvents, setActiveBusinessId, onOpe
       }
       setInfo("Added to Events. You can keep planning from there.");
       await load();
+      if (typeof onAcceptedEvent === "function") onAcceptedEvent(accepted.event, row);
       if (accepted.event?.id && typeof onOpenEventDetail === "function") {
         onOpenEventDetail(accepted.event.id);
       }
