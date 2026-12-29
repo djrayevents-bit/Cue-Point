@@ -15,6 +15,7 @@ export default defineConfig(({ mode }) => {
     if (process.env[key] == null || process.env[key] === "") process.env[key] = value;
   }
   const tags = require("./api/_lib/equipmentTags.js");
+  const cuePreview = require("./api/_lib/cuePreviewFixture.js");
   const capacitorBuild =
     process.env.CAPACITOR_BUILD === "1"
     || process.env.CAP_BASE === "relative"
@@ -43,6 +44,9 @@ export default defineConfig(({ mode }) => {
               if (pathname.startsWith("/t/")) return await tags.handleTap(req, res);
               if (pathname === "/api/equipment-tags") return await tags.handleTags(req, res);
               if (pathname === "/api/equipment-operator") return await tags.handleOperator(req, res);
+              if (pathname === "/api/cue/chat" && cuePreview.isPreviewEnabled()) {
+                return await cuePreview.handlePreview(req, res);
+              }
             } catch (error) {
               console.error("[equipment-tags]", error);
               if (!res.headersSent) {

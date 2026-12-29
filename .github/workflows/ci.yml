@@ -43,6 +43,8 @@ jobs:
           node _lib/signature.test.js
           node _lib/publicProfile.test.js
           node _lib/portalMessages.test.js
+          node _lib/cueSuggestions.test.js
+          node _lib/cueEmail.test.js
       - name: Hobby function cap (≤12)
         run: |
           count=$(find . -type f -name '*.js' ! -path './_lib/*' ! -path './node_modules/*' ! -name '*.test.js' | wc -l)
@@ -88,6 +90,7 @@ jobs:
           node src/createWizard.test.js
           node src/clientPortals.test.js
           node src/lib/turnstile.test.js
+          node src/cueInboxApi.test.js
       - name: Build
         run: npm run build
         env:
