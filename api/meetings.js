@@ -23,6 +23,13 @@ const {
   buildAuthUrl: buildZoomAuthUrl,
   createZoomMeeting,
 } = require("./_lib/zoom");
+const {
+  DJ_RAY_BUSINESS_ID,
+  bookedEventDatesForBusiness,
+  isDateBlockedForBusiness,
+  overridesForBusiness,
+  settingsForBusiness,
+} = require("./_lib/businesses");
 const { runMeetingReminders } = require("./_lib/meetingReminders");
 const { isCronAuthorized, isAllowedMeetLink } = require("./_lib/meetingSecurity");
 const ALLOWED_ORIGINS = require("./_lib/allowedOrigins");
@@ -430,6 +437,7 @@ async function findDjByHandle(handle) {
     .select("user_id, key, value")
     .in("key", ["djProfile", "meetingSettings", "meetings", "blockedDates", "events"]);
 
+
   if (error) throw error;
 
   const byUser = {};
@@ -759,7 +767,7 @@ module.exports = async function handler(req, res) {
           );
           if (meeting) {
             const profile = await loadProfile(row.user_id);
-            const settings = await loadMeetingSettings(row.user_id);
+            const settings = settingsForBusiness(await loadMeetingSettings(row.user_id), DJ_RAY_BUSINESS_ID);
             return res.status(200).json({
               meeting: {
                 id: meeting.id,
@@ -790,13 +798,14 @@ module.exports = async function handler(req, res) {
       const dj = await findDjByHandle(handle);
       if (!dj) return res.status(404).json({ error: "Scheduler not found" });
 
-      const settings = dj.meetingSettings || {};
+      const settings = settingsForBusiness(dj.meetingSettings || {}, DJ_RAY_BUSINESS_ID);
       if (settings.enabled === false) {
         return res.status(404).json({ error: "Scheduling is disabled" });
       }
 
       const meetings = (Array.isArray(dj.meetings) ? dj.meetings : [])
         .filter((m) => m.status !== "cancelled")
+        .filter((m) => !m.businessId || m.businessId === DJ_RAY_BUSINESS_ID)
         .map((m) => ({
           date: m.date,
           startTime: m.startTime,
@@ -823,15 +832,16 @@ module.exports = async function handler(req, res) {
           bufferMins: Number(settings.bufferMins) || 0,
           daysAhead: Number(settings.daysAhead) || 30,
           weeklyHours: settings.weeklyHours || null,
-          dateOverrides: Array.isArray(settings.dateOverrides) ? settings.dateOverrides : [],
+          dateOverrides: overridesForBusiness(settings.dateOverrides, DJ_RAY_BUSINESS_ID),
           timezone: settings.timezone || "America/New_York",
           meetingTypes: normalizeMeetingTypes(settings),
         },
         meetings,
-        blockedDates: Array.isArray(dj.blockedDates) ? dj.blockedDates : [],
-        bookedEventDates: (Array.isArray(dj.events) ? dj.events : [])
-          .filter((e) => e?.date && ["Confirmed", "Pending"].includes(e.status))
-          .map((e) => e.date),
+        blockedDates: (Array.isArray(dj.blockedDates) ? dj.blockedDates : []).filter((entry) => {
+          const owner = typeof entry === "string" ? DJ_RAY_BUSINESS_ID : (entry?.businessId || DJ_RAY_BUSINESS_ID);
+          return owner === DJ_RAY_BUSINESS_ID || owner === "both" || owner === "all";
+        }),
+        bookedEventDates: bookedEventDatesForBusiness(dj.events, DJ_RAY_BUSINESS_ID),
       });
     }
 
@@ -862,7 +872,7 @@ module.exports = async function handler(req, res) {
       const dj = await findDjByHandle(handle);
       if (!dj) return res.status(404).json({ error: "Scheduler not found" });
 
-      const settings = dj.meetingSettings || {};
+      const settings = settingsForBusiness(dj.meetingSettings || {}, DJ_RAY_BUSINESS_ID);
       if (settings.enabled === false) {
         return res.status(403).json({ error: "Scheduling is disabled" });
       }
@@ -891,13 +901,11 @@ module.exports = async function handler(req, res) {
       }
 
       const blocked = Array.isArray(dj.blockedDates) ? dj.blockedDates : [];
-      if (blocked.some((b) => (typeof b === "string" ? b : b.date) === date)) {
+      if (isDateBlockedForBusiness(blocked, date, DJ_RAY_BUSINESS_ID)) {
         return res.status(409).json({ error: "That day is blocked. Pick another day." });
       }
 
-      const bookedEventDates = (Array.isArray(dj.events) ? dj.events : [])
-        .filter((e) => e?.date && ["Confirmed", "Pending"].includes(e.status))
-        .map((e) => e.date);
+      const bookedEventDates = bookedEventDatesForBusiness(dj.events, DJ_RAY_BUSINESS_ID);
       if (bookedEventDates.includes(date)) {
         return res.status(409).json({ error: "That day is booked for an event. Pick another day." });
       }
@@ -935,6 +943,7 @@ module.exports = async function handler(req, res) {
 
       const meeting = {
         id,
+        businessId: DJ_RAY_BUSINESS_ID,
         title: meetingTitle,
         meetingTypeId: meetingType.id,
         meetingTypeSlug: meetingType.slug,
@@ -1050,7 +1059,7 @@ module.exports = async function handler(req, res) {
 
         const prev = list[idx];
         const profile = await loadProfile(row.user_id);
-        const settings = await loadMeetingSettings(row.user_id);
+        const settings = settingsForBusiness(await loadMeetingSettings(row.user_id), DJ_RAY_BUSINESS_ID);
         const updated = [...list];
         let next = { ...updated[idx] };
 
@@ -1178,7 +1187,7 @@ module.exports = async function handler(req, res) {
             .eq("key", "blockedDates")
             .maybeSingle();
           const blockedDates = Array.isArray(blockedRow?.value) ? blockedRow.value : [];
-          if (blockedDates.some((b) => (typeof b === "string" ? b : b.date) === date)) {
+          if (isDateBlockedForBusiness(blockedDates, date, DJ_RAY_BUSINESS_ID)) {
             return res.status(409).json({ error: "That day is blocked." });
           }
 

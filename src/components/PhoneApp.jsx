@@ -6,6 +6,8 @@ import { Component, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import CuePointLogo from "./CuePointLogo";
 import PhoneScheduling from "./PhoneScheduling";
+import { ALL_BUSINESSES_ID, RENTALS_BUSINESS_ID, isAllBusinesses } from "../businesses";
+import { businessColorForRecord, businessLabelForAvailability, calendarBlockState } from "../availability";
 
 class PhoneHubBoundary extends Component {
   constructor(props) {
@@ -115,7 +117,7 @@ const toISODate = (d) => {
 };
 
 /** Compact month calendar — always rendered, even with zero events. */
-function PhoneMonthCalendar({ C, events, meetings = [], selectedISO, onSelectDay, onOpenEventDetail, onOpenNewEvent, setSection }) {
+function PhoneMonthCalendar({ C, events, meetings = [], rentals = [], blockedDates = [], businesses = [], activeBusinessId = ALL_BUSINESSES_ID, selectedISO, onSelectDay, onOpenEventDetail, onOpenNewEvent, setSection }) {
   const today = new Date();
   const todayISO = toISODate(today);
   const [viewDate, setViewDate] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
@@ -143,10 +145,30 @@ function PhoneMonthCalendar({ C, events, meetings = [], selectedISO, onSelectDay
         client: m.clientName || "",
         venue: m.meetLink ? "Google Meet" : "Meeting",
         startTime: m.startTime,
+        businessId: m.businessId,
       });
     });
+    (rentals || []).forEach((rental) => {
+      const start = String(rental?.startDate || "").slice(0, 10);
+      if (!start) return;
+      const end = String(rental.endDate || start).slice(0, 10);
+      const cursor = new Date(`${start}T00:00:00`);
+      const last = new Date(`${end}T00:00:00`);
+      if (Number.isNaN(cursor.getTime()) || Number.isNaN(last.getTime())) return;
+      while (cursor <= last) {
+        add(toISODate(cursor), {
+          id: `rental-${rental.id}-${toISODate(cursor)}`,
+          kind: "rental",
+          name: rental.eventName || rental.name || rental.client || "Rental",
+          client: rental.client || "",
+          venue: [rental.startDate, rental.endDate].filter(Boolean).join(" → "),
+          businessId: rental.businessId || RENTALS_BUSINESS_ID,
+        });
+        cursor.setDate(cursor.getDate() + 1);
+      }
+    });
     return map;
-  }, [events, meetings]);
+  }, [events, meetings, rentals]);
 
   const cells = useMemo(() => {
     const firstDow = new Date(year, month, 1).getDay();
@@ -252,7 +274,9 @@ function PhoneMonthCalendar({ C, events, meetings = [], selectedISO, onSelectDay
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 2 }}>
           {cells.map((cell) => {
-            const hasEvents = (eventDates.get(cell.iso) || []).length > 0;
+            const dayItems = eventDates.get(cell.iso) || [];
+            const hasEvents = dayItems.length > 0;
+            const blockState = calendarBlockState(blockedDates, cell.iso, activeBusinessId, businesses);
             const isToday = cell.iso === todayISO;
             const isSelected = cell.iso === selectedISO;
             return (
@@ -270,11 +294,23 @@ function PhoneMonthCalendar({ C, events, meetings = [], selectedISO, onSelectDay
                 }}
               >
                 <span style={{ fontSize: 14, fontWeight: isToday || isSelected ? 900 : 700, lineHeight: 1 }}>{cell.day}</span>
-                <span style={{
-                  width: 5, height: 5, borderRadius: "50%",
-                  background: hasEvents ? (isSelected ? "#fff" : BRAND_ACCENT) : "transparent",
-                }}
-                />
+                <span style={{ display: "flex", gap: 2, minHeight: 5 }}>
+                  {hasEvents ? dayItems.slice(0, 3).map((item, idx) => (
+                    <span
+                      key={`${item.id || idx}`}
+                      style={{
+                        width: 5, height: 5, borderRadius: "50%",
+                        background: isSelected ? "#fff" : businessColorForRecord(item, businesses, item.kind === "rental" ? RENTALS_BUSINESS_ID : undefined),
+                      }}
+                    />
+                  )) : (
+                    <span style={{
+                      width: 5, height: 5, borderRadius: "50%",
+                      background: (blockState.blocked || blockState.partial) ? (isSelected ? "#fff" : "#F97316") : "transparent",
+                    }}
+                    />
+                  )}
+                </span>
               </button>
             );
           })}
@@ -310,7 +346,7 @@ function PhoneMonthCalendar({ C, events, meetings = [], selectedISO, onSelectDay
               <button
                 key={ev.id || `${ev.date}-${ev.name}`}
                 type="button"
-                onClick={() => (ev.kind === "meeting" ? setSection("meetings") : onOpenEventDetail?.(ev.id))}
+                onClick={() => (ev.kind === "meeting" ? setSection("meetings") : ev.kind === "rental" ? setSection("rentals") : onOpenEventDetail?.(ev.id))}
                 style={{
                   textAlign: "left", background: "#fff", border: `1px solid ${C.border}`, borderRadius: 16,
                   padding: "14px 16px", cursor: "pointer", fontFamily: BRAND_FONT,
@@ -324,7 +360,10 @@ function PhoneMonthCalendar({ C, events, meetings = [], selectedISO, onSelectDay
                   <span style={{ display: "block", fontSize: 12, color: C.muted, marginTop: 3 }}>
                     {ev.kind === "meeting"
                       ? [ev.startTime, ev.client, ev.venue].filter(Boolean).join(" · ")
-                      : ([ev.venue, ev.client].filter(Boolean).join(" · ") || (ev.type || ev.eventType || "Event"))}
+                      : ev.kind === "rental"
+                        ? [ev.venue, ev.client].filter(Boolean).join(" · ")
+                        : ([ev.venue, ev.client].filter(Boolean).join(" · ") || (ev.type || ev.eventType || "Event"))}
+                    {isAllBusinesses(activeBusinessId) ? ` · ${businessLabelForAvailability(ev.businessId || (ev.kind === "rental" ? RENTALS_BUSINESS_ID : undefined), businesses)}` : ""}
                   </span>
                 </span>
                 <span style={{ color: BRAND_ACCENT, fontWeight: 800, fontSize: 13, flexShrink: 0 }}>→</span>
@@ -614,7 +653,7 @@ function PhoneAddTaskSheet({ C, events, onClose, onSave }) {
 }
 
 function PhoneHome({
-  C, profile, events, meetings = [], leads, invoices, setSection, onOpenCue, onOpenEventDetail, onOpenEventPack, onOpenNewEvent, onOpenNewLead,
+  C, profile, events, meetings = [], rentals = [], blockedDates = [], businesses = [], activeBusinessId, leads, invoices, setSection, onOpenCue, onOpenEventDetail, onOpenEventPack, onOpenNewEvent, onOpenNewLead,
   taskAlerts = [], onToggleTaskAlert, taskAlertColors, onSaveTask,
 }) {
   const today = new Date();
@@ -747,6 +786,10 @@ function PhoneHome({
         C={C}
         events={events}
         meetings={meetings}
+        rentals={rentals}
+        blockedDates={blockedDates}
+        businesses={businesses}
+        activeBusinessId={activeBusinessId}
         selectedISO={selectedISO}
         onSelectDay={setSelectedISO}
         onOpenEventDetail={onOpenEventDetail}
@@ -2309,6 +2352,10 @@ export function PhoneApp({
             profile={profile}
             events={events}
             meetings={meetings}
+            rentals={rentals}
+            blockedDates={blockedDates}
+            businesses={businesses}
+            activeBusinessId={activeBusinessId}
             leads={leads}
             invoices={invoices}
             taskAlerts={taskAlerts}
@@ -2414,6 +2461,8 @@ export function PhoneApp({
             setMeetingSettings={setMeetingSettings}
             events={events}
             blockedDates={blockedDates}
+            businesses={businesses}
+            activeBusinessId={activeBusinessId}
             timeFormat={timeFormat}
             onBackToMore={() => { setTab("more"); setSection("dashboard"); }}
             onOpenEventDetail={openEventFromPhone}

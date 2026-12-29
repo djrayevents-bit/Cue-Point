@@ -225,6 +225,8 @@ export default function PhoneScheduling({
   setMeetingSettings,
   events = [],
   blockedDates = [],
+  businesses = [],
+  activeBusinessId = "biz_dj_ray",
   timeFormat = DEFAULT_TIME_FORMAT,
   onBackToMore,
   onOpenEventDetail,
@@ -237,7 +239,7 @@ export default function PhoneScheduling({
   const [googleStatus, setGoogleStatus] = useState({ configured: false, connected: false, email: "" });
   const [zoomStatus, setZoomStatus] = useState({ configured: false, connected: false, email: "", personalLink: "" });
   const [googleBusy, setGoogleBusy] = useState(false);
-  const [overrideDraft, setOverrideDraft] = useState({ date: "", type: "unavailable", start: "10:00", end: "16:00", note: "" });
+  const [overrideDraft, setOverrideDraft] = useState({ date: "", type: "unavailable", start: "10:00", end: "16:00", note: "", businessId: "biz_dj_ray" });
   const [showAddOverride, setShowAddOverride] = useState(false);
   const [hoursTypeId, setHoursTypeId] = useState(null);
   const [typeEditorId, setTypeEditorId] = useState(null);
@@ -492,17 +494,19 @@ export default function PhoneScheduling({
           type: "custom",
           hours: [{ start: overrideDraft.start, end: overrideDraft.end }],
           note: overrideDraft.note || "Custom hours",
+          businessId: overrideDraft.businessId || "biz_dj_ray",
         }
       : {
           date: overrideDraft.date,
           type: "unavailable",
           note: overrideDraft.note || "Blocked",
+          businessId: overrideDraft.businessId || "biz_dj_ray",
         };
-    const next = [...(settings.dateOverrides || []).filter((o) => o.date !== entry.date), entry]
+    const next = [...(settings.dateOverrides || []).filter((o) => !(o.date === entry.date && (o.businessId || "biz_dj_ray") === entry.businessId)), entry]
       .sort((a, b) => a.date.localeCompare(b.date));
     setSetting("dateOverrides", next);
     setShowAddOverride(false);
-    setOverrideDraft({ date: "", type: "unavailable", start: "10:00", end: "16:00", note: "" });
+    setOverrideDraft({ date: "", type: "unavailable", start: "10:00", end: "16:00", note: "", businessId: activeBusinessId && activeBusinessId !== "all" ? activeBusinessId : "biz_dj_ray" });
     flash("Override saved");
   };
 
@@ -1236,6 +1240,19 @@ export default function PhoneScheduling({
             >
               <option value="unavailable">Block entire day</option>
               <option value="custom">Custom hours</option>
+            </select>
+            <div style={{ fontSize: 11, fontWeight: 800, color: C.muted, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>Applies to</div>
+            <select
+              value={overrideDraft.businessId || "biz_dj_ray"}
+              onChange={(e) => setOverrideDraft((f) => ({ ...f, businessId: e.target.value }))}
+              aria-label="Applies to"
+              style={{
+                width: "100%", boxSizing: "border-box", marginBottom: 10, padding: "12px",
+                borderRadius: 12, border: `1px solid ${C.border}`, fontFamily: BRAND_FONT, fontSize: 14,
+              }}
+            >
+              {(businesses || []).map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
+              <option value="both">Both businesses</option>
             </select>
             {overrideDraft.type === "custom" && (
               <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>

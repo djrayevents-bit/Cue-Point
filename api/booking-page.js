@@ -7,6 +7,11 @@ const { applyCors } = require("./_lib/cors");
 const { resolveUserIdByHandle, profileMatchesHandle, backfillHandleIndex } = require("./_lib/djHandles");
 const { isRateLimited, clientIp } = require("./_lib/rateLimit");
 const { publicBookingPackage, publicBookingAddOn, publicPricingSettings } = require("./_lib/publicProfile");
+const {
+  DJ_RAY_BUSINESS_ID,
+  overridesForBusiness,
+  publicUnavailableDates,
+} = require("./_lib/businesses");
 
 const ALLOWED_ORIGINS = new Set([
   "https://cuepointplanning.com",
@@ -103,7 +108,7 @@ module.exports = async (req, res) => {
     await backfillHandleIndex(supabase, matchedUserId, matchedProfile);
 
     // 2) Load ONLY that DJ's public booking keys.
-    const keys = ["pricingPackages", "pricingAddOns", "inquiryFormConfig", "pricingSettings"];
+    const keys = ["pricingPackages", "pricingAddOns", "inquiryFormConfig", "pricingSettings", "blockedDates", "meetingSettings", "events"];
     const { data: rows, error } = await supabase
       .from("user_data")
       .select("key, value")
@@ -123,6 +128,20 @@ module.exports = async (req, res) => {
       pricingAddOns: (Array.isArray(blob.pricingAddOns) ? blob.pricingAddOns : []).map(publicBookingAddOn).filter(Boolean),
       inquiryFormConfig: blob.inquiryFormConfig || null,
       pricingSettings: publicPricingSettings(blob.pricingSettings),
+      availability: {
+        businessId: DJ_RAY_BUSINESS_ID,
+        unavailableDates: publicUnavailableDates({
+          blockedDates: blob.blockedDates,
+          dateOverrides: blob.meetingSettings?.dateOverrides,
+          events: blob.events,
+          businessId: DJ_RAY_BUSINESS_ID,
+        }),
+        dateOverrides: overridesForBusiness(blob.meetingSettings?.dateOverrides, DJ_RAY_BUSINESS_ID).map((row) => ({
+          date: row.date,
+          type: row.type,
+          hours: row.type === "custom" ? row.hours : [],
+        })),
+      },
     });
   } catch (err) {
     console.error("booking-page error:", err.message);
