@@ -250,6 +250,7 @@ export const normalizeWardrobeItem = (payload, categories = []) => {
     status: pickFromList(payload.status, WARDROBE_STATUSES, "Clean & Ready"),
     notes: String(payload.notes || "").trim(),
     assignedEventId: payload.assignedEventId != null ? String(payload.assignedEventId) : "",
+    location: String(payload.location || "Closet").trim() || "Closet",
   };
 };
 
