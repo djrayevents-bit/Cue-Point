@@ -49,6 +49,7 @@ import { applyTimelineToStore, applyMcScriptsToStore, applyTimelineNoteToStore }
 import { runAutomationScan, mergeAutomationText, seedBaselineAutomationRuns } from './automationEngine';
 import { AutomationsPage, ensureAutomationsSeeded, shouldClearPrebuiltAutomations, markPrebuiltAutomationsCleared } from './AutomationsPage';
 import { PhoneApp, useIsPhoneViewport } from './components/PhoneApp';
+import WardrobePage from './components/Wardrobe';
 import { EquipmentNfcModal, EquipmentTagWorkPage, GearNfcUrlPanel } from './components/EquipmentTags';
 import { EquipmentPublicContactEditor, EquipmentTagPublicPage } from './components/EquipmentPublicContact';
 import { GearQrScanSheet } from './components/GearQrScan';
@@ -357,7 +358,7 @@ const applyLocalStorageToState = (keyMap) => {
 // All keys persisted via useLocalStorage — used to rehydrate React state after Supabase bootstrap
 const ALL_SYNC_STORAGE_KEYS = [
   "djProfile", "events", "clients", "contracts", "contractTemplates", "contractOutlineVersion", "invoiceOutlineVersion", "invoices", "leads",
-  "equipment", "wardrobe", "loadoutTemplates", "loadoutSessions", "energyLogs", "staff",
+  "equipment", "wardrobe", "wardrobeOutfits", "loadoutTemplates", "loadoutSessions", "energyLogs", "staff",
   "requests", "proposals", "blockedDates", "venues", "djTimelines", "customQuestionnaires",
   "questionnaireAnswers", "questionnaireInstances", "expenses", "mileage", "payroll", "debriefs",
   "announcementScripts", "automations", "notifPrefs", "serviceInfoData", "pricingPackages",
@@ -429,7 +430,7 @@ const flushLocalUserEdits = () => {
 
 /** Array blobs that should merge by id instead of last-writer-wins replace. */
 const MERGE_ARRAY_KEYS = new Set([
-  "events", "clients", "contracts", "invoices", "leads", "equipment", "wardrobe",
+  "events", "clients", "contracts", "invoices", "leads", "equipment", "wardrobe", "wardrobeOutfits",
   "staff", "requests", "proposals", "blockedDates", "venues", "questionnaireInstances",
   "customQuestionnaires", "expenses", "mileage", "payroll", "automations", "meetings",
   "businesses", "rentals",
@@ -1191,6 +1192,7 @@ const AppProvider = ({ children }) => {
   const [leads, setLeads] = useLocalStorage("leads", []);
   const [equipment, setEquipment] = useLocalStorage("equipment", []);
   const [wardrobe, setWardrobe] = useLocalStorage("wardrobe", []);
+  const [wardrobeOutfits, setWardrobeOutfits] = useLocalStorage("wardrobeOutfits", []);
   const [loadoutTemplates, setLoadoutTemplates] = useLocalStorage("loadoutTemplates", []);
   const [loadoutSessions, setLoadoutSessions] = useLocalStorage("loadoutSessions", {});
   const [energyLogs, setEnergyLogs] = useLocalStorage("energyLogs", {});
@@ -1378,6 +1380,7 @@ const AppProvider = ({ children }) => {
       leads, setLeads: setLeadsOwned,
       equipment, setEquipment: setEquipmentOwned,
       wardrobe, setWardrobe,
+      wardrobeOutfits, setWardrobeOutfits,
       loadoutTemplates, setLoadoutTemplates,
       loadoutSessions, setLoadoutSessions,
       energyLogs, setEnergyLogs,
@@ -1435,7 +1438,7 @@ const AppProvider = ({ children }) => {
       contractTemplates, setContractTemplates, timelineTemplates, setTimelineTemplates,
       musicTemplates, setMusicTemplates, eventPacks, setEventPacks, invoiceTemplates, setInvoiceTemplates,
       rentals, setRentalsOwned, invoices, setInvoicesOwned, leads, setLeadsOwned,
-      equipment, setEquipmentOwned, wardrobe, setWardrobe, loadoutTemplates, setLoadoutTemplates,
+      equipment, setEquipmentOwned, wardrobe, setWardrobe, wardrobeOutfits, setWardrobeOutfits, loadoutTemplates, setLoadoutTemplates,
       loadoutSessions, setLoadoutSessions, energyLogs, setEnergyLogs, staff, setStaff,
       requests, setRequests, proposals, setProposalsOwned, businessList, setBusinesses,
       activeBusinessId, setActiveBusinessIdSafe, blockedDates, setBlockedDates, venues, setVenues,
@@ -34491,373 +34494,19 @@ const Reports = ({ setSection }) => {
     </div>
   );
 };
-const SUIT_STATUSES = [
-  { label: "Clean & Ready",        color: "#16A34A", bg: "#16A34A15", icon: "" },
-  { label: "Drop Off At Cleaners", color: "#6C4DF6", bg: "#6C4DF615", icon: "" },
-  { label: "At the Cleaners",      color: "#7C5BF5", bg: "#7C5BF515", icon: "" },
-  { label: "Needs Washing",        color: "#EA580C", bg: "#EA580C15", icon: "" },
-  { label: "Dirty",                color: "#DC2626", bg: "#DC262615", icon: "" },
-];
-
-const getStatusMeta = (status) => SUIT_STATUSES.find(s => s.label === status) || SUIT_STATUSES[0];
-
-// Modal for setting drop-off date
-const DropOffModal = ({ item, onClose, onSave }) => {
-  const [date, setDate] = useState(item.dropOffDate || "");
-  return (
-    <Modal title="Schedule Drop Off" subtitle={`Set the drop-off date for ${item.name}`} onClose={onClose}>
-      <div style={{ marginBottom: 20 }}>
-        <label style={{ fontSize: 13, fontWeight: 600, color: C.muted, display: "block", marginBottom: 6 }}>Drop-Off Date</label>
-        <input type="date" value={date} onChange={e => setDate(e.target.value)}
-          style={{ width: "100%", padding: "10px 12px", borderRadius: 10, border: `1px solid ${C.border}`, background: C.surface, fontSize: 13, color: C.text, boxSizing: "border-box" }} />
-        <div style={{ fontSize: 12, color: C.muted, marginTop: 8 }}>This will appear on your dashboard calendar as a reminder.</div>
-      </div>
-      <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-        <Btn variant="ghost" onClick={onClose}>Cancel</Btn>
-        <Btn onClick={() => { onSave(date); onClose(); }} disabled={!date}>Save Drop-Off Date</Btn>
-      </div>
-    </Modal>
-  );
-};
-
-// Modal for setting pickup date
-const PickupModal = ({ item, onClose, onSave }) => {
-  const { timeFormat } = useApp();
-  const [date, setDate] = useState(item.pickupDate || "");
-  const [time, setTime] = useState(item.pickupTime || "");
-  return (
-    <Modal title="Set Pickup Date" subtitle={`When will ${item.name} be ready?`} onClose={onClose}>
-      <div style={{ marginBottom: 16 }}>
-        <label style={{ fontSize: 13, fontWeight: 600, color: C.muted, display: "block", marginBottom: 6 }}>Pickup Date</label>
-        <input type="date" value={date} onChange={e => setDate(e.target.value)}
-          style={{ width: "100%", padding: "10px 12px", borderRadius: 10, border: `1px solid ${C.border}`, background: C.surface, fontSize: 13, color: C.text, boxSizing: "border-box" }} />
-      </div>
-      <div style={{ marginBottom: 20 }}>
-        <label style={{ fontSize: 13, fontWeight: 600, color: C.muted, display: "block", marginBottom: 6 }}>Pickup Time (optional)</label>
-        <TimeInput value={time} onChange={setTime} timeFormat={timeFormat} inputStyle={{ width: "100%", padding: "10px 12px", borderRadius: 10, border: `1px solid ${C.border}`, background: C.surface, fontSize: 13, color: C.text, boxSizing: "border-box" }} />
-        <div style={{ fontSize: 12, color: C.muted, marginTop: 8 }}>A reminder will appear on your dashboard calendar.</div>
-      </div>
-      <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-        <Btn variant="ghost" onClick={onClose}>Cancel</Btn>
-        <Btn onClick={() => { onSave(date, time); onClose(); }} disabled={!date}>Set Pickup Reminder</Btn>
-      </div>
-    </Modal>
-  );
-};
-
-const WardrobeModal = ({ suit, onClose, onSave, events, categories }) => {
-  const [form, setForm] = useState(suit || {
-    name: "", category: "", color: "", notes: "", status: "Clean & Ready", assignedEventId: "",
-  });
-  const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
-  const upcoming = (events || []).filter(e => e.date >= new Date().toISOString().slice(0,10)).sort((a,b) => a.date > b.date ? 1 : -1);
-  const cats = categories || DEFAULT_WARDROBE_CATEGORIES;
-  const iStyle = { width: "100%", padding: "10px 12px", borderRadius: 10, border: `1px solid ${C.border}`, background: C.surface, fontSize: 13, color: C.text, boxSizing: "border-box", fontFamily: "inherit" };
-  return (
-    <Modal title={suit ? "Edit Item" : "Add Wardrobe Item"} subtitle={suit ? "Update item details" : "Add a clothing item to your wardrobe"} onClose={onClose}>
-      <Input label="Item Name" value={form.name} onChange={v => set("name", v)} placeholder="e.g. Black Tuxedo Jacket, White Dress Shirt" />
-      <div style={{ marginBottom: 16 }}>
-        <label style={{ fontSize: 13, fontWeight: 600, color: C.muted, display: "block", marginBottom: 6 }}>Category</label>
-        <select value={form.category || ""} onChange={e => set("category", e.target.value)} style={iStyle}>
-          <option value="">— Select Category —</option>
-          {cats.map(c => <option key={c} value={c}>{c}</option>)}
-        </select>
-      </div>
-      <Input label="Color / Description" value={form.color} onChange={v => set("color", v)} placeholder="e.g. Midnight Black, Charcoal, Navy Blue" />
-      <div style={{ marginBottom: 16 }}>
-        <label style={{ fontSize: 13, fontWeight: 600, color: C.muted, display: "block", marginBottom: 8 }}>Status</label>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-          {SUIT_STATUSES.map(s => (
-            <div key={s.label} onClick={() => set("status", s.label)}
-              style={{ padding: "10px 14px", borderRadius: 10, border: `2px solid ${form.status === s.label ? s.color : C.border}`,
-                background: form.status === s.label ? s.bg : C.surface, cursor: "pointer",
-                display: "flex", alignItems: "center", gap: 8, transition: "all 0.15s" }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: form.status === s.label ? s.color : C.text }}>{s.label}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-      <div style={{ marginBottom: 16 }}>
-        <label style={{ fontSize: 13, fontWeight: 600, color: C.muted, display: "block", marginBottom: 6 }}>Assign to Event</label>
-        <select value={form.assignedEventId || ""} onChange={e => set("assignedEventId", e.target.value)} style={iStyle}>
-          <option value="">— Unassigned —</option>
-          {upcoming.map(ev => (
-            <option key={ev.id} value={ev.id}>{ev.date} — {ev.name || ev.clientName || "Event"}</option>
-          ))}
-        </select>
-      </div>
-      <div style={{ marginBottom: 20 }}>
-        <label style={{ fontSize: 13, fontWeight: 600, color: C.muted, display: "block", marginBottom: 6 }}>Notes</label>
-        <textarea value={form.notes} onChange={e => set("notes", e.target.value)}
-          placeholder="e.g. Missing button on left cuff, needs alterations..." rows={3}
-          style={{ ...iStyle, resize: "vertical" }} />
-      </div>
-      <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-        <Btn variant="ghost" onClick={onClose}>Cancel</Btn>
-        <Btn onClick={() => { if (!form.name.trim()) return; onSave(form); }}>Save Item</Btn>
-      </div>
-    </Modal>
-  );
-};
-
 const Wardrobe = () => {
-  const { wardrobe, setWardrobe, events, setEvents, wardrobeCategories } = useApp();
-  const [showModal, setShowModal] = useState(false);
-  const [editItem, setEditItem] = useState(null);
-  const [activeStatus, setActiveStatus] = useState("All");
-  const [activeCategory, setActiveCategory] = useState("All");
-  const [dropOffItem, setDropOffItem] = useState(null);
-  const [pickupItem, setPickupItem] = useState(null);
-  const [toast, setToast] = useState("");
-
-  const cats = wardrobeCategories || DEFAULT_WARDROBE_CATEGORIES;
-  const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(""), 2500); };
-
-  const statusTabs = ["All", "Clean & Ready", "Drop Off At Cleaners", "At the Cleaners", "Needs Washing", "Dirty"];
-
-  const updateItem = (id, patch) => setWardrobe(prev => prev.map(s => s.id === id ? { ...s, ...patch } : s));
-
-  // Filter by status then category
-  const byStatus = activeStatus === "All" ? wardrobe : wardrobe.filter(s => s.status === activeStatus);
-  const displayed = activeCategory === "All" ? byStatus : byStatus.filter(s => s.category === activeCategory);
-
-  const getEventName = (id) => {
-    const ev = (events || []).find(e => String(e.id) === String(id));
-    if (!ev) return null;
-    return `${ev.date} — ${ev.name || ev.client || "Event"}`;
-  };
-
-  const handleSave = (form) => {
-    if (editItem) {
-      const prevAssigned = editItem.assignedEventId || "";
-      const nextAssigned = form.assignedEventId || "";
-      updateItem(editItem.id, form);
-      if (!eqIdMatch(prevAssigned, nextAssigned)) {
-        if (prevAssigned) syncWardrobeToEvent(editItem.id, prevAssigned, false, setWardrobe, setEvents);
-        if (nextAssigned) syncWardrobeToEvent(editItem.id, nextAssigned, true, setWardrobe, setEvents);
-      }
-      showToast("Item updated!");
-    } else {
-      const newId = Date.now();
-      const newItem = { ...form, id: newId };
-      setWardrobe(prev => [...prev, newItem]);
-      if (form.assignedEventId) syncWardrobeToEvent(newId, form.assignedEventId, true, setWardrobe, setEvents);
-      showToast("Item added!");
-    }
-    setEditItem(null);
-    setShowModal(false);
-  };
-
-  const readyCount   = wardrobe.filter(s => s.status === "Clean & Ready").length;
-  const dropOffCount = wardrobe.filter(s => s.status === "Drop Off At Cleaners").length;
-  const cleanerCount = wardrobe.filter(s => s.status === "At the Cleaners").length;
-  const dirtyCount   = wardrobe.filter(s => ["Needs Washing","Dirty"].includes(s.status)).length;
-
+  const { wardrobe, setWardrobe, events, setEvents, wardrobeCategories, wardrobeOutfits, setWardrobeOutfits } = useApp();
   return (
-    <div>
-      {toast && <Toast msg={toast} onClose={() => setToast("")} />}
-      {(showModal || editItem) && (
-        <WardrobeModal
-          suit={editItem}
-          events={events}
-          categories={cats}
-          onClose={() => { setShowModal(false); setEditItem(null); }}
-          onSave={handleSave}
-        />
-      )}
-      {dropOffItem && (
-        <DropOffModal
-          item={dropOffItem}
-          onClose={() => setDropOffItem(null)}
-          onSave={(date) => {
-            updateItem(dropOffItem.id, { status: "Drop Off At Cleaners", dropOffDate: date });
-            showToast(`Drop-off scheduled for ${date}`);
-          }}
-        />
-      )}
-      {pickupItem && (
-        <PickupModal
-          item={pickupItem}
-          onClose={() => setPickupItem(null)}
-          onSave={(date, time) => {
-            updateItem(pickupItem.id, { pickupDate: date, pickupTime: time });
-            showToast(`Pickup reminder set for ${date}${time ? " at " + time : ""}`);
-          }}
-        />
-      )}
-
-      {/* Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 24 }}>
-        <div>
-          <h2 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", marginBottom: 4 }}>Wardrobe</h2>
-          <p style={{ color: C.muted, fontSize: 13 }}>Track every clothing item — always know what's clean, at the cleaners, or needs attention</p>
-        </div>
-        <Btn size="sm" onClick={() => { setEditItem(null); setShowModal(true); }}>+ Add Item</Btn>
-      </div>
-
-      {/* Stats */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 16, marginBottom: 20 }}>
-        <Stat label="Clean & Ready" value={readyCount.toString()} color={C.green} />
-        <Stat label="Drop Off Needed" value={dropOffCount.toString()} color="#6C4DF6" />
-        <Stat label="At the Cleaners" value={cleanerCount.toString()} color={C.purple} />
-        <Stat label="Needs Attention" value={dirtyCount.toString()} color={C.orange} />
-      </div>
-
-      {/* Status tabs */}
-      <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
-        {statusTabs.map(t => {
-          const meta = t !== "All" ? getStatusMeta(t) : null;
-          const active = activeStatus === t;
-          const count = t === "All" ? wardrobe.length : wardrobe.filter(s => s.status === t).length;
-          return (
-            <div key={t} onClick={() => setActiveStatus(t)}
-              style={{ padding: "6px 14px", borderRadius: 20, cursor: "pointer", fontSize: 12, fontWeight: 600,
-                background: active ? (meta ? meta.color : C.accent) : C.surface,
-                color: active ? "#fff" : C.muted,
-                border: `1px solid ${active ? "transparent" : C.border}`,
-                display: "flex", alignItems: "center", gap: 6, transition: "all 0.15s" }}>
-              {t}
-              <span style={{ background: active ? "rgba(255,255,255,0.25)" : C.surfaceAlt, borderRadius: 8, padding: "1px 6px", fontSize: 10 }}>{count}</span>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Category filter bar */}
-      {wardrobe.length > 0 && (
-        <div style={{ display: "flex", gap: 6, marginBottom: 20, flexWrap: "wrap", padding: "10px 14px", background: C.surfaceAlt, borderRadius: 10, border: `1px solid ${C.border}` }}>
-          <span style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.05em", alignSelf: "center", marginRight: 4 }}>Category:</span>
-          {["All", ...cats].map(cat => (
-            <div key={cat} onClick={() => setActiveCategory(cat)}
-              style={{ padding: "4px 12px", borderRadius: 20, cursor: "pointer", fontSize: 12, fontWeight: 600,
-                background: activeCategory === cat ? C.accent : C.surface,
-                color: activeCategory === cat ? "#fff" : C.muted,
-                border: `1px solid ${activeCategory === cat ? "transparent" : C.border}`,
-                transition: "all 0.15s" }}>
-              {cat}
-              {cat !== "All" && (
-                <span style={{ marginLeft: 5, fontSize: 10, opacity: 0.7 }}>
-                  {wardrobe.filter(s => s.category === cat).length}
-                </span>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Empty state */}
-      {wardrobe.length === 0 ? (
-        <Card style={{ textAlign: "center", padding: 56 }}>
-          <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 8 }}>No wardrobe items yet</div>
-          <div style={{ color: C.muted, fontSize: 13, marginBottom: 20 }}>Add your suits, shirts, and accessories — track what's clean, dirty, or at the cleaners so you're never caught off guard before a gig</div>
-          <Btn onClick={() => setShowModal(true)}>+ Add Your First Item</Btn>
-        </Card>
-      ) : displayed.length === 0 ? (
-        <Card style={{ textAlign: "center", padding: 40 }}>
-          <div style={{ color: C.muted, fontSize: 14 }}>No items match this filter</div>
-        </Card>
-      ) : (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 16 }}>
-          {displayed.map(item => {
-            const meta = getStatusMeta(item.status);
-            const eventName = item.assignedEventId ? getEventName(item.assignedEventId) : null;
-            return (
-              <Card key={item.id} style={{ padding: 20, position: "relative" }}>
-                {/* Status bar */}
-                <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 4, borderRadius: "12px 12px 0 0", background: meta.color }} />
-
-                {/* Header row */}
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10, marginTop: 4 }}>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 2 }}>{item.name}</div>
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      {item.category && <span style={{ fontSize: 11, color: C.accent, background: C.accentDim, borderRadius: 6, padding: "2px 8px", fontWeight: 600 }}>{item.category}</span>}
-                      {item.color && <span style={{ fontSize: 11, color: C.muted }}>{item.color}</span>}
-                    </div>
-                  </div>
-                  <span style={{ fontSize: 11, fontWeight: 700, color: meta.color, background: meta.bg,
-                    padding: "4px 10px", borderRadius: 20, whiteSpace: "nowrap",
-                    border: `1px solid ${meta.color}33`, flexShrink: 0, marginLeft: 10 }}>
-                    {meta.label}
-                  </span>
-                </div>
-
-                {/* Assigned event */}
-                {eventName && (
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10,
-                    background: C.accentDim, borderRadius: 8, padding: "7px 10px" }}>
-                    <span style={{ fontSize: 13 }}></span>
-                    <span style={{ fontSize: 12, color: C.accent, fontWeight: 600 }}>{eventName}</span>
-                  </div>
-                )}
-
-                {/* Drop-off date */}
-                {item.dropOffDate && item.status === "Drop Off At Cleaners" && (
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10,
-                    background: "#6C4DF610", borderRadius: 8, padding: "7px 10px", border: "1px solid #6C4DF630" }}>
-                    <span style={{ fontSize: 13 }}></span>
-                    <span style={{ fontSize: 12, color: "#6C4DF6", fontWeight: 600 }}>Drop off: {item.dropOffDate}</span>
-                  </div>
-                )}
-
-                {/* Pickup date */}
-                {item.pickupDate && item.status === "At the Cleaners" && (
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 10,
-                    background: C.purple + "10", borderRadius: 8, padding: "7px 10px", border: `1px solid ${C.purple}30` }}>
-                    <span style={{ fontSize: 13 }}></span>
-                    <span style={{ fontSize: 12, color: C.purple, fontWeight: 600 }}>
-                      Pickup: {item.pickupDate}{item.pickupTime ? " at " + item.pickupTime : ""}
-                    </span>
-                  </div>
-                )}
-
-                {/* Notes */}
-                {item.notes && (
-                  <div style={{ fontSize: 12, color: C.muted, background: C.surfaceAlt,
-                    borderRadius: 8, padding: "8px 10px", marginBottom: 10, lineHeight: 1.5 }}>
-                    {item.notes}
-                  </div>
-                )}
-
-                {/* Quick action buttons */}
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", borderTop: `1px solid ${C.border}`, paddingTop: 12 }}>
-                  <Btn size="sm" variant="ghost" onClick={() => { setEditItem(item); setShowModal(true); }}>Edit</Btn>
-
-                  {/* Clean & Ready → quick status buttons */}
-                  {item.status === "Clean & Ready" && (<>
-                    <Btn size="sm" variant="ghost" onClick={() => setDropOffItem(item)}>To Cleaners</Btn>
-                    <Btn size="sm" variant="ghost" onClick={() => { updateItem(item.id, { status: "Needs Washing" }); showToast("Marked as needs washing"); }}>Needs Wash</Btn>
-                    <Btn size="sm" variant="ghost" onClick={() => { updateItem(item.id, { status: "Dirty" }); showToast("Marked dirty"); }}>Dirty</Btn>
-                  </>)}
-
-                  {/* Needs Washing / Dirty → send to cleaners or mark dirty */}
-                  {["Needs Washing","Dirty"].includes(item.status) && (<>
-                    <Btn size="sm" variant="ghost" onClick={() => setDropOffItem(item)}>Send to Cleaners</Btn>
-                    {item.status === "Needs Washing" && <Btn size="sm" variant="ghost" onClick={() => { updateItem(item.id, { status: "Dirty" }); showToast("Marked dirty"); }}>Dirty</Btn>}
-                    {item.status === "Dirty" && <Btn size="sm" variant="ghost" onClick={() => { updateItem(item.id, { status: "Needs Washing" }); showToast("Marked needs washing"); }}>Needs Wash</Btn>}
-                  </>)}
-
-                  {/* Drop Off At Cleaners → mark completed drop-off */}
-                  {item.status === "Drop Off At Cleaners" && (<>
-                    <Btn size="sm" onClick={() => { setPickupItem(item); updateItem(item.id, { status: "At the Cleaners" }); showToast("Dropped off! Set pickup date."); }}>Dropped Off</Btn>
-                    {!item.dropOffDate && <Btn size="sm" variant="ghost" onClick={() => setDropOffItem(item)}>Set Date</Btn>}
-                  </>)}
-
-                  {/* At the Cleaners → set pickup or mark ready */}
-                  {item.status === "At the Cleaners" && (<>
-                    {!item.pickupDate && <Btn size="sm" variant="ghost" onClick={() => setPickupItem(item)}>Set Pickup</Btn>}
-                    <Btn size="sm" onClick={() => { updateItem(item.id, { status: "Clean & Ready", dropOffDate: null, pickupDate: null, pickupTime: null }); showToast(`${item.name} is clean & ready!`); }}>Picked Up</Btn>
-                  </>)}
-
-                  <div style={{ flex: 1 }} />
-                  <Btn size="sm" variant="danger" onClick={() => { setWardrobe(prev => prev.filter(s => s.id !== item.id)); showToast("Item removed."); }}>Delete</Btn>
-                </div>
-              </Card>
-            );
-          })}
-        </div>
-      )}
-    </div>
+    <WardrobePage
+      wardrobe={wardrobe}
+      setWardrobe={setWardrobe}
+      events={events}
+      setEvents={setEvents}
+      wardrobeCategories={wardrobeCategories}
+      wardrobeOutfits={wardrobeOutfits}
+      setWardrobeOutfits={setWardrobeOutfits}
+      syncWardrobeToEvent={syncWardrobeToEvent}
+    />
   );
 };
 
