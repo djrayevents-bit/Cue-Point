@@ -5,9 +5,13 @@ import { colorsFromItem, nameFromHex, normalizeHex } from "../wardrobeColors";
 import { suggestWardrobeSwaps } from "../wardrobeHarmony";
 import { OUTFIT_SLOTS, WARDROBE_LOCATIONS, isCleanStatus, itemsForSlot, slotForItem } from "../wardrobeSlots";
 import { validateWardrobeUpload } from "../wardrobePhotoProcess";
-import { deleteWardrobePhoto, resolveWardrobePhotoUrl, uploadWardrobeCutout } from "../wardrobeStorage";
+import { cacheWardrobePhoto, deleteWardrobePhoto, resolveWardrobePhotoUrl, uploadWardrobeCutout } from "../wardrobeStorage";
 import { requestWardrobeStyleRating } from "../wardrobeStyleApi";
+import { blobFromBase64, previewWardrobeProduct, saveWardrobeProductImage } from "../wardrobeImportApi";
+import { parseColorInput } from "../wardrobeColors";
 import { upsertWardrobeOutfitRow, upsertWardrobePhotoRow } from "../wardrobeCloud";
+
+const PRODUCT_CARD_BG = "#F3F4F6";
 
 const C = LIGHT_THEME;
 
@@ -110,7 +114,7 @@ const PhotoThumb = ({ item, size = 64 }) => {
   return (
     <div style={{
       width: size, height: size, borderRadius: 12, overflow: "hidden", flexShrink: 0,
-      background: `linear-gradient(180deg, ${C.surfaceAlt}, ${bg}33)`,
+      background: PRODUCT_CARD_BG,
       border: `1px solid ${C.border}`, display: "flex", alignItems: "center", justifyContent: "center",
     }}>
       {url ? <img src={url} alt="" style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : (
@@ -152,12 +156,39 @@ const WardrobeModal = ({ suit, onClose, onSave, events, categories }) => {
   const [photoError, setPhotoError] = useState("");
   const [previewUrl, setPreviewUrl] = useState("");
   const [pendingBlob, setPendingBlob] = useState(null);
+  const [productUrl, setProductUrl] = useState("");
+  const [product, setProduct] = useState(null);
+  const [pickedImage, setPickedImage] = useState("");
+  const [pickedColor, setPickedColor] = useState("");
   const cameraRef = useRef(null);
   const uploadRef = useRef(null);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const upcoming = (events || []).filter((e) => e.date >= new Date().toISOString().slice(0, 10)).sort((a, b) => (a.date > b.date ? 1 : -1));
   const cats = categories || [];
   const existingUrl = useItemPhoto(suit);
+
+  const fetchProduct = async () => {
+    setPhotoBusy(true);
+    setPhotoError("");
+    try {
+      const result = await previewWardrobeProduct(productUrl.trim());
+      setProduct(result);
+      setPickedImage(result.images?.[0] || "");
+      setPickedColor(result.color || result.colors?.[0] || "");
+      if (result.images?.[0]) setPreviewUrl(result.images[0]);
+      setPendingBlob(null);
+      setForm((f) => ({
+        ...f,
+        name: f.name || result.name || "",
+        brand: result.brand || f.brand || "",
+        sourceUrl: result.sourceUrl || productUrl.trim(),
+        color: result.color || f.color,
+      }));
+    } catch (err) {
+      setPhotoError(err.message || "Could not read that product link.");
+    }
+    setPhotoBusy(false);
+  };
 
   const onPickFile = async (file) => {
     const invalid = validateWardrobeUpload(file);
@@ -170,6 +201,8 @@ const WardrobeModal = ({ suit, onClose, onSave, events, categories }) => {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       setPreviewUrl(result.previewUrl);
       setPendingBlob(result.blob);
+      setPickedImage("");
+      setProduct(null);
       setForm((f) => ({
         ...f,
         colors: result.colors.map(({ hex, name }) => ({ hex, name })),
@@ -183,22 +216,52 @@ const WardrobeModal = ({ suit, onClose, onSave, events, categories }) => {
   };
 
   return (
-    <Modal title={suit ? "Edit Item" : "Add Wardrobe Item"} subtitle={suit ? "Update item details" : "Snap a photo, then save the cutout"} onClose={onClose}>
+    <Modal title={suit ? "Edit Item" : "Add Wardrobe Item"} subtitle={suit ? "Update item details" : "Paste a product link or add your own photo"} onClose={onClose}>
+      {!suit && (
+        <div style={{ marginBottom: 16 }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: C.muted, marginBottom: 8 }}>Product link</div>
+          <input value={productUrl} onChange={(e) => setProductUrl(e.target.value)} placeholder="https://shop.example.com/charcoal-blazer" style={{ ...fieldStyle, marginBottom: 8 }} />
+          <Btn size="sm" onClick={fetchProduct} disabled={photoBusy || !productUrl.trim()}>{photoBusy ? "Reading page…" : "Fetch product"}</Btn>
+          {product && (
+            <div style={{ marginTop: 12 }}>
+              <div style={{ fontSize: 12, color: C.muted, marginBottom: 8 }}>{product.brand ? `${product.brand} · ` : ""}{product.name}</div>
+              <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 6 }}>
+                {(product.images || []).map((src) => (
+                  <button key={src} type="button" onClick={() => { setPickedImage(src); setPreviewUrl(src); }}
+                    style={{ border: `2px solid ${pickedImage === src ? C.accent : C.border}`, borderRadius: 12, padding: 0, background: PRODUCT_CARD_BG, width: 72, height: 88, overflow: "hidden", flexShrink: 0 }}>
+                    <img src={src} alt="" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                  </button>
+                ))}
+              </div>
+              {(product.colors || []).length > 0 && (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+                  {product.colors.map((c) => (
+                    <button key={c} type="button" onClick={() => { setPickedColor(c); set("color", c); }}
+                      style={{ padding: "6px 10px", borderRadius: 16, border: `1px solid ${pickedColor === c ? C.accent : C.border}`, background: pickedColor === c ? C.accentDim : C.surface, fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
+                      {c}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
       <div style={{ marginBottom: 16 }}>
-        <div style={{ fontSize: 13, fontWeight: 600, color: C.muted, marginBottom: 8 }}>Photo</div>
+        <div style={{ fontSize: 13, fontWeight: 600, color: C.muted, marginBottom: 8 }}>Your photo</div>
         <div style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 10 }}>
-          <div style={{ width: 92, height: 92, borderRadius: 14, border: `1px solid ${C.border}`, background: C.surfaceAlt, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" }}>
-            {(previewUrl || existingUrl) ? <img src={previewUrl || existingUrl} alt="Item cutout" style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : <span style={{ fontSize: 11, color: C.muted }}>No photo</span>}
+          <div style={{ width: 92, height: 112, borderRadius: 14, border: `1px solid ${C.border}`, background: PRODUCT_CARD_BG, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            {(previewUrl || existingUrl) ? <img src={previewUrl || existingUrl} alt="Item photo" style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : <span style={{ fontSize: 11, color: C.muted }}>No photo</span>}
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 8, flex: 1 }}>
-            <Btn size="sm" onClick={() => cameraRef.current?.click()} disabled={photoBusy}>{photoBusy ? "Removing background…" : "Take photo"}</Btn>
+            <Btn size="sm" onClick={() => cameraRef.current?.click()} disabled={photoBusy}>{photoBusy ? "Working…" : "Take photo"}</Btn>
             <Btn size="sm" variant="ghost" onClick={() => uploadRef.current?.click()} disabled={photoBusy}>Upload photo</Btn>
           </div>
         </div>
         <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) onPickFile(file); }} />
         <input ref={uploadRef} type="file" accept="image/jpeg,image/png,image/webp,image/*" hidden onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) onPickFile(file); }} />
         {photoError && <div style={{ fontSize: 12, color: C.orange, marginBottom: 8 }}>{photoError}</div>}
-        <div style={{ fontSize: 12, color: C.muted }}>Use a plain wall or floor. The background is removed on your phone.</div>
+        <div style={{ fontSize: 12, color: C.muted }}>Your photos get the background removed and sit on a light-gray product card.</div>
       </div>
 
       <div style={{ marginBottom: 16 }}>
@@ -265,7 +328,7 @@ const WardrobeModal = ({ suit, onClose, onSave, events, categories }) => {
       </div>
       <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
         <Btn variant="ghost" onClick={onClose}>Cancel</Btn>
-        <Btn onClick={() => { if (!form.name.trim()) return; onSave(form, pendingBlob); }} disabled={photoBusy}>Save Item</Btn>
+        <Btn onClick={() => { if (!form.name.trim()) return; onSave(form, pendingBlob, pickedImage ? { imageUrl: pickedImage, colorName: pickedColor } : null); }} disabled={photoBusy}>Save Item</Btn>
       </div>
     </Modal>
   );
@@ -299,28 +362,31 @@ const PickupModal = ({ item, onClose, onSave }) => {
   );
 };
 
-const Silhouette = () => (
-  <svg viewBox="0 0 200 420" width="100%" height="100%" aria-hidden="true">
-    <ellipse cx="100" cy="42" rx="28" ry="32" fill="#D9D6E3" />
-    <path d="M62 86c8-16 68-16 76 0l18 78c2 10-8 16-16 10l-10-22v70l22 150h-28l-16-118-16 118H64l22-150v-70l-10 22c-8 6-18 0-16-10z" fill="#E4E1EC" />
-  </svg>
-);
-
-const LayeredPiece = ({ item, slot }) => {
+const FlatLayCard = ({ item, slot, large, onSwipe }) => {
   const url = useItemPhoto(item);
-  const colors = colorsFromItem(item);
-  const pos = {
-    outer: { top: "18%", height: "34%", width: "62%" },
-    top: { top: "20%", height: "28%", width: "50%" },
-    bottom: { top: "46%", height: "32%", width: "42%" },
-    shoes: { top: "78%", height: "16%", width: "50%" },
-    accessory: { top: "26%", height: "16%", width: "18%" },
-  }[slot] || { top: "30%", height: "20%", width: "40%" };
+  const touchX = useRef(null);
   return (
-    <div style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", ...pos, display: "flex", alignItems: "center", justifyContent: "center" }}>
-      {url ? <img src={url} alt={item.name} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} /> : (
-        <div style={{ width: "80%", height: "70%", borderRadius: 12, background: colors[0]?.hex || "#CBD5E1", opacity: 0.9 }} />
-      )}
+    <div
+      onTouchStart={(e) => { touchX.current = e.changedTouches[0].clientX; }}
+      onTouchEnd={(e) => {
+        if (touchX.current == null) return;
+        const dx = e.changedTouches[0].clientX - touchX.current;
+        touchX.current = null;
+        if (Math.abs(dx) < 36) return;
+        onSwipe(dx < 0 ? 1 : -1);
+      }}
+      style={{
+        background: PRODUCT_CARD_BG, border: `1px solid ${C.border}`, borderRadius: 16,
+        minHeight: large ? 168 : 118, padding: 8, display: "flex", flexDirection: "column",
+      }}
+    >
+      <div style={{ fontSize: 10, fontWeight: 800, color: C.muted, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 4 }}>{slot}</div>
+      <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", minHeight: large ? 130 : 80 }}>
+        {url ? <img src={url} alt={item?.name || slot} style={{ maxWidth: "100%", maxHeight: large ? 140 : 88, objectFit: "contain" }} /> : (
+          <span style={{ fontSize: 12, color: C.muted }}>{item?.name || "Empty"}</span>
+        )}
+      </div>
+      <div style={{ fontSize: 11, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{item?.name || "None clean"}</div>
     </div>
   );
 };
@@ -332,7 +398,6 @@ const OutfitMixer = ({ wardrobe, events, outfits, setOutfits, includeDirty, setI
   const [ratingBusy, setRatingBusy] = useState(false);
   const [saveName, setSaveName] = useState("");
   const [eventId, setEventId] = useState("");
-  const touchX = useRef(null);
 
   const slotItems = useMemo(() => {
     const map = {};
@@ -446,24 +511,23 @@ const OutfitMixer = ({ wardrobe, events, outfits, setOutfits, includeDirty, setI
         </div>
       </div>
 
-      <Card style={{ padding: 12, marginBottom: 14 }}>
-        <div
-          onTouchStart={(e) => { touchX.current = e.changedTouches[0].clientX; }}
-          onTouchEnd={(e) => {
-            if (touchX.current == null) return;
-            const dx = e.changedTouches[0].clientX - touchX.current;
-            touchX.current = null;
-            if (Math.abs(dx) < 40) return;
-            const order = ["top", "outer", "bottom", "shoes", "accessory"];
-            const slot = order.find((id) => (slotItems[id] || []).length) || "top";
-            cycle(slot, dx < 0 ? 1 : -1);
-          }}
-          style={{ position: "relative", height: isPhone ? 360 : 440, background: "linear-gradient(180deg,#F7F6FB,#EEEAF6)", borderRadius: 18, overflow: "hidden" }}
-        >
-          <div style={{ position: "absolute", inset: "6% 18% 4%" }}><Silhouette /></div>
-          {pieces.map((piece) => <LayeredPiece key={piece.slot} item={piece.item} slot={piece.slot} />)}
+      <Card style={{ padding: 12, marginBottom: 14, background: "#fff" }}>
+        <div style={{ fontSize: 12, fontWeight: 800, color: C.muted, marginBottom: 10, textTransform: "uppercase", letterSpacing: "0.06em" }}>Complete the look</div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
+          {["outer", "top"].map((slotId) => {
+            const slot = OUTFIT_SLOTS.find((s) => s.id === slotId);
+            const item = (wardrobe || []).find((w) => String(w.id) === String(picks[slotId]));
+            return <FlatLayCard key={slotId} item={item} slot={slot?.label || slotId} large onSwipe={(dir) => cycle(slotId, dir)} />;
+          })}
         </div>
-        <div style={{ fontSize: 12, color: C.muted, textAlign: "center", marginTop: 8 }}>Swipe the board or tap arrows to try another piece.</div>
+        <div style={{ display: "grid", gridTemplateColumns: "1.2fr 0.9fr 0.9fr", gap: 8 }}>
+          {["bottom", "shoes", "accessory"].map((slotId) => {
+            const slot = OUTFIT_SLOTS.find((s) => s.id === slotId);
+            const item = (wardrobe || []).find((w) => String(w.id) === String(picks[slotId]));
+            return <FlatLayCard key={slotId} item={item} slot={slot?.label || slotId} onSwipe={(dir) => cycle(slotId, dir)} />;
+          })}
+        </div>
+        <div style={{ fontSize: 12, color: C.muted, textAlign: "center", marginTop: 8 }}>Swipe a card to try another piece.</div>
       </Card>
 
       {OUTFIT_SLOTS.map((slot) => {
@@ -576,7 +640,30 @@ export default function WardrobePage({
     return uploaded.path ? { photoPath: uploaded.path } : { photoCached: true };
   };
 
-  const handleSave = async (form, pendingBlob) => {
+  const persistImportedPhoto = async (itemId, imageUrl, retailerColor) => {
+    const saved = await saveWardrobeProductImage(itemId, imageUrl);
+    let colors = [];
+    if (saved.imageBase64) {
+      const blob = blobFromBase64(saved.imageBase64, saved.mime);
+      await cacheWardrobePhoto(itemId, blob);
+      try {
+        const { extractColorsFromBlob } = await import("../wardrobePhotoProcess.js");
+        colors = await extractColorsFromBlob(blob);
+      } catch { /* keep retailer color */ }
+    }
+    if (retailerColor) {
+      const parsed = parseColorInput(retailerColor);
+      colors = [{ hex: colors[0]?.hex || parsed?.hex || "#808080", name: retailerColor }, ...colors.filter((c) => c.name !== retailerColor)].slice(0, 3);
+    }
+    if (saved.uploaded && saved.path) {
+      await upsertWardrobePhotoRow({
+        itemId, path: saved.path, mimeType: saved.mime, byteSize: saved.bytes, colors,
+      });
+    }
+    return { photoPath: saved.path || "", photoCached: true, colors, color: retailerColor || colors[0]?.name || "" };
+  };
+
+  const handleSave = async (form, pendingBlob, pendingImport) => {
     const payload = {
       ...form,
       slot: form.slot || slotForItem(form),
@@ -585,8 +672,10 @@ export default function WardrobePage({
     if (editItem) {
       const prevAssigned = editItem.assignedEventId || "";
       const nextAssigned = payload.assignedEventId || "";
-      const photoPatch = await persistPhoto(editItem.id, pendingBlob, payload.colors);
-      updateItem(editItem.id, { ...payload, ...photoPatch });
+      const photoPatch = pendingImport?.imageUrl
+        ? await persistImportedPhoto(editItem.id, pendingImport.imageUrl, pendingImport.colorName)
+        : await persistPhoto(editItem.id, pendingBlob, payload.colors);
+      updateItem(editItem.id, { ...payload, ...photoPatch, colors: photoPatch.colors || payload.colors });
       if (String(prevAssigned) !== String(nextAssigned)) {
         if (prevAssigned) syncWardrobeToEvent(editItem.id, prevAssigned, false, setWardrobe, setEvents);
         if (nextAssigned) syncWardrobeToEvent(editItem.id, nextAssigned, true, setWardrobe, setEvents);
@@ -594,8 +683,10 @@ export default function WardrobePage({
       showToast("Item updated!");
     } else {
       const newId = Date.now();
-      const photoPatch = await persistPhoto(newId, pendingBlob, payload.colors);
-      setWardrobe((prev) => [...prev, { ...payload, id: newId, ...photoPatch }]);
+      const photoPatch = pendingImport?.imageUrl
+        ? await persistImportedPhoto(newId, pendingImport.imageUrl, pendingImport.colorName)
+        : await persistPhoto(newId, pendingBlob, payload.colors);
+      setWardrobe((prev) => [...prev, { ...payload, id: newId, ...photoPatch, colors: photoPatch.colors || payload.colors }]);
       if (payload.assignedEventId) syncWardrobeToEvent(newId, payload.assignedEventId, true, setWardrobe, setEvents);
       showToast("Item added!");
     }

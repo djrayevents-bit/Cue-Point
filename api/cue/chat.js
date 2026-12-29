@@ -2,6 +2,7 @@ const { createClient } = require("@supabase/supabase-js");
 const { handleCueImportTimeline, isImportTimelineRequest } = require("../_lib/cueImportTimeline");
 const { isCueInboxRequest, handleCueInbox } = require("../_lib/cueInbox");
 const { isWardrobeStyleRequest, handleWardrobeStyle } = require("../_lib/wardrobeStyle");
+const { isWardrobeImportRequest, handleWardrobeImport } = require("../_lib/wardrobeImport");
 const { isRateLimited } = require("../_lib/rateLimit");
 const { applyCors } = require("../_lib/cors");
 
@@ -273,6 +274,10 @@ module.exports = async (req, res) => {
       supabase,
       apiKey: process.env.ANTHROPIC_API_KEY || "",
     });
+  }
+
+  if (isWardrobeImportRequest(req)) {
+    return handleWardrobeImport(req, res, { user, supabase });
   }
 
   if (await isRateLimited(`cue-chat:${user.id}`, { limit: MAX_REQUESTS, windowMs: WINDOW_MS })) {

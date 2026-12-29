@@ -46,6 +46,7 @@ jobs:
           node _lib/cueSuggestions.test.js
           node _lib/cueEmail.test.js
           node _lib/wardrobeStyle.test.js
+          node _lib/wardrobeImport.test.js
       - name: Hobby function cap (≤12)
         run: |
           count=$(find . -type f -name '*.js' ! -path './_lib/*' ! -path './node_modules/*' ! -name '*.test.js' | wc -l)

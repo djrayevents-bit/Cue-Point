@@ -75,13 +75,13 @@ export const uploadWardrobeCutout = async (itemId, blob) => {
   if (!blob) throw new Error("Missing photo.");
   if (blob.size > MAX_CUTOUT_BYTES) throw new Error("Processed photo is too large.");
   const type = blob.type || "image/png";
-  if (!["image/png", "image/webp", "image/jpeg"].includes(type)) {
+  if (!["image/png", "image/webp", "image/jpeg", "image/jpg"].includes(type)) {
     throw new Error("Processed photo must be PNG, WebP, or JPEG.");
   }
   await cacheWardrobePhoto(itemId, blob);
   const userId = await currentUserId();
   if (!userId) return { path: "", cached: true, uploaded: false };
-  const ext = type === "image/webp" ? "webp" : type === "image/jpeg" ? "jpg" : "png";
+  const ext = type === "image/webp" ? "webp" : (type === "image/jpeg" || type === "image/jpg") ? "jpg" : "png";
   const path = wardrobePhotoPath(userId, itemId, ext);
   const { error } = await supabase.storage.from(WARDROBE_BUCKET).upload(path, blob, {
     upsert: true,

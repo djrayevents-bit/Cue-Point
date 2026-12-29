@@ -142,6 +142,25 @@ const opaqueRatio = (data) => {
   return total ? opaque / total : 0;
 };
 
+export const PRODUCT_CARD_BG = "#F3F4F6";
+
+const placeOnProductCard = (source) => {
+  const pad = 36;
+  const width = Math.max(480, source.width + pad * 2);
+  const height = Math.max(600, source.height + pad * 2);
+  const card = document.createElement("canvas");
+  card.width = width;
+  card.height = height;
+  const ctx = card.getContext("2d");
+  ctx.fillStyle = PRODUCT_CARD_BG;
+  ctx.fillRect(0, 0, width, height);
+  const scale = Math.min((width - pad * 2) / source.width, (height - pad * 2) / source.height);
+  const dw = Math.round(source.width * scale);
+  const dh = Math.round(source.height * scale);
+  ctx.drawImage(source, Math.round((width - dw) / 2), Math.round((height - dh) / 2), dw, dh);
+  return card;
+};
+
 const canvasToBlob = (canvas, type = "image/png", quality = 0.92) => new Promise((resolve, reject) => {
   canvas.toBlob((blob) => {
     if (!blob) reject(new Error("Could not encode the cutout."));
@@ -202,10 +221,12 @@ export const processWardrobePhoto = async (file) => {
   } else {
     ctx.putImageData(image, 0, 0);
   }
-  const output = usedCutout ? cropToOpaque(canvas) : canvas;
-  const outCtx = output.getContext("2d", { willReadFrequently: true });
-  const colors = extractDominantColors(outCtx.getImageData(0, 0, output.width, output.height), 3);
-  let blob = await canvasToBlob(output, "image/png");
+  const cropped = usedCutout ? cropToOpaque(canvas) : canvas;
+  const output = usedCutout ? placeOnProductCard(cropped) : cropped;
+  const colorSource = usedCutout ? cropped : output;
+  const colorCtx = colorSource.getContext("2d", { willReadFrequently: true });
+  const colors = extractDominantColors(colorCtx.getImageData(0, 0, colorSource.width, colorSource.height), 3);
+  let blob = await canvasToBlob(output, "image/jpeg", 0.9);
   if (blob.size > MAX_CUTOUT_BYTES) {
     blob = await canvasToBlob(output, "image/webp", 0.86);
   }
@@ -221,4 +242,11 @@ export const processWardrobePhoto = async (file) => {
     width: output.width,
     height: output.height,
   };
+};
+
+export const extractColorsFromBlob = async (blob) => {
+  const file = blob instanceof File ? blob : new File([blob], "item.jpg", { type: blob.type || "image/jpeg" });
+  const img = await loadImage(file);
+  const { canvas, ctx, w, h } = drawFitted(img, 480);
+  return extractDominantColors(ctx.getImageData(0, 0, w, h), 3);
 };
