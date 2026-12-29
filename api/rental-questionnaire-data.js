@@ -6,7 +6,8 @@
  * Clients cannot bulk-replace questionnaireInstances (prevents cross-tenant clobber).
  */
 const { createClient } = require("@supabase/supabase-js");
-const { resolveRentalQAccess } = require("./_lib/rentalQTokens");
+const { resolveRentalAccess } = require("./_lib/rentalQTokens");
+const { publicPortalInvoice } = require("./_lib/invoicePublic");
 const { isRateLimited, clientIp } = require("./_lib/rateLimit");
 const { applyCors } = require("./_lib/cors");
 const { brandingProfileForRecord } = require("./_lib/businesses");
@@ -37,6 +38,9 @@ const PUBLIC_DJ_PROFILE_FIELDS = [
   "phone",
   "email",
   "website",
+  "venmo",
+  "address",
+  "paymentTerms",
 ];
 
 function publicDjProfile(profile) {
@@ -116,28 +120,7 @@ function publicContract(c) {
 }
 
 function publicInvoice(inv) {
-  if (!inv) return null;
-  return {
-    id: inv.id,
-    status: inv.status || "Unpaid",
-    amount: Number(inv.amount) || 0,
-    depositAmount: Number(inv.depositAmount) || 0,
-    depositPaid: Number(inv.depositPaid) || 0,
-    balancePaid: Number(inv.balancePaid) || 0,
-    paid: Number(inv.paid) || 0,
-    due: inv.due || "",
-    issued: inv.issued || "",
-    event: inv.event || "",
-    lineItems: Array.isArray(inv.lineItems)
-      ? inv.lineItems.map((li) => ({
-          description: li.description || "",
-          qty: li.qty || 1,
-          amount: Number(li.amount ?? ((li.rate || 0) * (li.qty || 1))) || 0,
-          category: li.category || "",
-        }))
-      : [],
-    rentalId: inv.rentalId || null,
-  };
+  return publicPortalInvoice(inv);
 }
 
 function applyClientSignature(contract, { signerName, signatureData, signedAt }) {
@@ -220,16 +203,20 @@ module.exports = async function handler(req, res) {
 
   let access;
   try {
-    access = await resolveRentalQAccess(supabase, rentalId, token);
+    access = await resolveRentalAccess(supabase, rentalId, token);
   } catch (e) {
     console.error("Rental portal token resolve error:", e);
     return res.status(500).json({ error: "DB error" });
   }
   if (!access?.djUserId) return res.status(401).json({ error: "Invalid token" });
   const djUserId = access.djUserId;
+  const formOnly = access.scope === "form";
 
   const { action } = req.body || {};
   const isWrite = action === "submitAnswers" || action === "signContract" || action === "signHandoff" || action === "ensureInstance" || action === "sendPortalMessage";
+  if (formOnly && action && action !== "load" && action !== "submitAnswers" && action !== "ensureInstance") {
+    return res.status(403).json({ error: "This form link can only open the rental form." });
+  }
   if (isWrite) {
     if (await isRateLimited(`rental-portal:write:${ip}:${id}`, { limit: 20, windowMs: 60 * 1000 })) {
       return res.status(429).json({ error: "Too many requests. Please wait a moment." });
@@ -262,12 +249,33 @@ module.exports = async function handler(req, res) {
     .filter((c) => linksToRental(c, id) || (thisRental?.contractId != null && String(c.id) === String(thisRental.contractId)))
     .map(publicContract)
     .filter(Boolean);
-  const invoices = arr(blob.invoices)
-    .filter((inv) => linksToRental(inv, id) || (thisRental?.invoiceId != null && String(inv.id) === String(thisRental.invoiceId)))
-    .map(publicInvoice)
-    .filter(Boolean);
+  const invoices = formOnly
+    ? []
+    : arr(blob.invoices)
+      .filter((inv) => linksToRental(inv, id) || (thisRental?.invoiceId != null && String(inv.id) === String(thisRental.invoiceId)))
+      .map(publicInvoice)
+      .filter(Boolean);
 
   const buildLoadPayload = async () => {
+    if (formOnly) {
+      return {
+        djProfile: publicDjProfile(brandingProfileForRecord(blob.djProfile, blob.businesses, thisRental, { rentals: blob.rentals })),
+        customQuestionnaires: arr(blob.customQuestionnaires).map(publicQuestionnaireTemplate).filter(Boolean),
+        rental: publicRental(thisRental),
+        handoffs: { checkout: null, checkin: null },
+        questionnaireInstances,
+        contracts: [],
+        invoices: [],
+        messages: [],
+        formOnly: true,
+        portalSettings: {
+          allowContract: false,
+          allowQuestionnaire: true,
+          allowPayments: false,
+          welcomeMsg: "",
+        },
+      };
+    }
     const urls = thisRental ? await signedUrlMap(supabase, djUserId, id, thisRental) : {};
     return {
       djProfile: publicDjProfile(brandingProfileForRecord(blob.djProfile, blob.businesses, thisRental, { rentals: blob.rentals })),
@@ -278,6 +286,7 @@ module.exports = async function handler(req, res) {
       contracts,
       invoices,
       messages: publicPortalMessages(thisRental?.portalMessages),
+      formOnly: false,
       portalSettings: {
         allowContract: true,
         allowQuestionnaire: true,

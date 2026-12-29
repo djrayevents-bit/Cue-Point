@@ -4,6 +4,9 @@ import { CueMark } from "./CuePointLogo";
 import { formatDisplayTime, formatTimeRange } from "../timeFormat";
 import { MUSIC_PRESET_GENRES, splitMusicList, joinMusicList, customMusicGenres } from "../musicPresets";
 import { FormConsent, PrivacyTermsNotice, PublicLegalFooter, useDocumentTitle, useSessionConsent } from "./PublicLegal";
+import { formatInvoiceNumber, invoicePaidAmount } from "../invoiceCore";
+import { buildInvoicePdfBlob } from "../invoicePdf";
+import { exportInvoicePdf } from "../invoiceShare";
 
 const FONT = BRAND_FONT;
 const CARD_R = BRAND_RADIUS.card;
@@ -340,6 +343,19 @@ function invoiceTitle(inv) {
 function paymentHistory(invoices) {
   const rows = [];
   (invoices || []).forEach((inv) => {
+    if (Array.isArray(inv.payments) && inv.payments.length) {
+      inv.payments.forEach((p, idx) => {
+        rows.push({
+          id: `${inv.id}-pay-${idx}`,
+          title: p.note || "Payment",
+          date: p.date || inv.issued,
+          amount: Number(p.amount) || 0,
+          paid: true,
+          method: p.method,
+        });
+      });
+      return;
+    }
     const dep = Number(inv.depositPaid) || 0;
     const bal = Number(inv.balancePaid) || 0;
     if (dep > 0) {
@@ -836,7 +852,7 @@ function PaymentsPage({ brand, money, invoices, allowPayments, profile, djName, 
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: 800, fontSize: 14 }}>{invoiceTitle(inv)}</div>
                     <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 2 }}>
-                      {[inv.id, inv.issued ? `Issued ${inv.issued}` : null].filter(Boolean).join(" · ")}
+                      {[formatInvoiceNumber(inv), inv.issued ? `Issued ${inv.issued}` : null].filter(Boolean).join(" · ")}
                     </div>
                   </div>
                   <div style={{ textAlign: "right", flexShrink: 0 }}>
@@ -845,6 +861,15 @@ function PaymentsPage({ brand, money, invoices, allowPayments, profile, djName, 
                       fontSize: 11, fontWeight: 800, marginTop: 2,
                       color: paid ? "#16A34A" : "#EA580C",
                     }}>{paid ? "Paid" : (inv.status || "Due")}</div>
+                    <button
+                      type="button"
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        const blob = await buildInvoicePdfBlob({ invoice: inv, profile });
+                        await exportInvoicePdf(blob, inv);
+                      }}
+                      style={{ marginTop: 6, border: "none", background: "none", color: brand, fontWeight: 800, fontSize: 11, cursor: "pointer" }}
+                    >PDF</button>
                   </div>
                 </div>
               );
@@ -1087,7 +1112,7 @@ function DocumentsPage({
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontWeight: 800, fontSize: 14, color: "#16161A" }}>{invoiceTitle(inv)}</div>
           <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 2 }}>
-            {inv.id ? `INV-${inv.id}` : "Invoice"}
+            {inv.id || inv.number ? formatInvoiceNumber(inv) : "Invoice"}
             {inv.issued ? ` · ${inv.issued}` : inv.due ? ` · Due ${inv.due}` : ""}
             {` · ${dollars(inv.amount)}`}
           </div>

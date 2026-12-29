@@ -37,7 +37,7 @@ export function equipmentSearchFields(item) {
 }
 
 export function invoiceSearchFields(inv) {
-  return [inv?.client, inv?.event, inv?.id, inv?.status, inv?.email, inv?.eventDate];
+  return [inv?.client, inv?.event, inv?.id, inv?.number, inv?.invoiceNumber, inv?.status, inv?.email, inv?.eventDate];
 }
 
 export function rentalStatusBucket(rental, todayISO) {

@@ -335,6 +335,7 @@ export const buildDamageDraftInvoice = ({ rental, checkout, checkin, makeId, ret
     due: today,
     notes: "Draft only. Review amounts, then send if you approve. Nothing has been charged.",
     status: "Draft",
+    damageApproved: false,
     opens: 0,
     lastOpened: null,
     rentalId: rental?.id,

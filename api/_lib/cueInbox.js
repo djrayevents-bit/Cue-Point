@@ -27,6 +27,7 @@ const {
   applyEmailOptOutToLists,
   normEmail,
 } = require("./contactPrivacy");
+const { invoiceBalance } = require("./invoicePublic");
 
 const DATA_KEYS = [
   "leads",
@@ -526,6 +527,22 @@ async function handleCueInbox(req, res, { user, supabase }) {
           error: "This contact opted out of email. CuePoint will not send them messages.",
           code: "EMAIL_OPT_OUT",
         });
+      }
+      if (row.kind === "invoice_reminder" && row.entity_type === "invoice") {
+        const live = (ctx.invoices || []).find((inv) => String(inv.id) === String(row.entity_id));
+        if (!live || invoiceBalance(live) <= 0) {
+          await supabase
+            .from("cue_suggestions")
+            .update({
+              status: "dismissed",
+              decided_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", id)
+            .eq("user_id", user.id)
+            .eq("status", "pending");
+          return res.status(409).json({ error: "This invoice is already paid. The reminder was not sent." });
+        }
       }
 
       const brand = brandingProfileForRecord(ctx.profile, ctx.businesses, {

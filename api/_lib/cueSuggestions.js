@@ -18,9 +18,10 @@ const DEFAULT_SETTINGS = {
 };
 
 const { isEmailOptedOutInStore } = require("./contactPrivacy");
+const { invoiceBalance, invoicePaidAmount } = require("./invoicePublic");
 
 const CLOSED_LEAD_STAGES = new Set(["Booked", "Lost"]);
-const PAID_INVOICE = new Set(["Paid", "Draft"]);
+const PAID_INVOICE = new Set(["Paid", "Draft", "Void"]);
 const OPEN_EVENT = new Set(["Confirmed", "Pending", "Lead"]);
 
 function normalizeSettings(raw) {
@@ -119,27 +120,7 @@ function invoiceEmail(inv, events, clients) {
 }
 
 function invoicePaid(inv) {
-  const dep = Number(inv?.depositPaid) || 0;
-  const bal = Number(inv?.balancePaid) || 0;
-  if (dep || bal) return dep + bal;
-  return Number(inv?.paid) || 0;
-}
-
-function invoiceTotal(inv) {
-  if (inv?.amount != null && inv.amount !== "" && Number.isFinite(Number(inv.amount))) {
-    return Number(inv.amount) || 0;
-  }
-  if (Array.isArray(inv?.lineItems) && inv.lineItems.length) {
-    return inv.lineItems.reduce((sum, li) => {
-      if (li?.amount != null && Number.isFinite(Number(li.amount))) return sum + (Number(li.amount) || 0);
-      return sum + (Number(li?.qty) || 1) * (Number(li?.rate) || 0);
-    }, 0);
-  }
-  return 0;
-}
-
-function invoiceBalance(inv) {
-  return Math.max(0, invoiceTotal(inv) - invoicePaid(inv));
+  return invoicePaidAmount(inv);
 }
 
 function leadLastTouchYmd(lead, todayYmd, timeZone) {

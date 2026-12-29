@@ -10,9 +10,14 @@
  */
 
 const RENTAL_Q_TOKEN_PREFIX = "rentalQToken:";
+const RENTAL_FORM_TOKEN_PREFIX = "rentalFormToken:";
 
 function rentalQTokenKey(token) {
   return RENTAL_Q_TOKEN_PREFIX + String(token);
+}
+
+function rentalFormTokenKey(token) {
+  return RENTAL_FORM_TOKEN_PREFIX + String(token);
 }
 
 function tokenStringFromEntry(entry) {
@@ -74,13 +79,40 @@ async function resolveRentalQAccess(supabase, rentalId, token) {
       { onConflict: "user_id,key" }
     );
   }
-  return { djUserId: row.user_id };
+  return { djUserId: row.user_id, scope: row.value?.scope === "form" ? "form" : "portal" };
+}
+
+async function resolveRentalFormAccess(supabase, rentalId, token) {
+  if (rentalId == null || rentalId === "" || !token) return null;
+  const id = String(rentalId);
+  const key = rentalFormTokenKey(token);
+  const now = Date.now();
+
+  const { data: row, error } = await supabase
+    .from("user_data")
+    .select("user_id, value")
+    .eq("key", key)
+    .maybeSingle();
+
+  if (error || !row?.user_id) return null;
+  if (!indexValueActive(row.value, id, now)) return null;
+  return { djUserId: row.user_id, scope: "form" };
+}
+
+async function resolveRentalAccess(supabase, rentalId, token) {
+  const portal = await resolveRentalQAccess(supabase, rentalId, token);
+  if (portal?.djUserId) return portal;
+  return resolveRentalFormAccess(supabase, rentalId, token);
 }
 
 module.exports = {
   RENTAL_Q_TOKEN_PREFIX,
+  RENTAL_FORM_TOKEN_PREFIX,
   rentalQTokenKey,
+  rentalFormTokenKey,
   tokenStringFromEntry,
   isEntryActive,
   resolveRentalQAccess,
+  resolveRentalFormAccess,
+  resolveRentalAccess,
 };

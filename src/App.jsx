@@ -26,6 +26,28 @@ import {
   timeToMinutes, localeTimeOptions, to24HourString, formatNow,
 } from './timeFormat';
 import { invoiceLinksToEvent, invoicePaidAmount, invoiceTotalAmount, invoiceLineAmount, eventPaidTotals } from './eventMoney';
+import {
+  appendInvoiceEditHistory,
+  appendInvoicePayment,
+  applyInvoiceTotals,
+  canHardDeleteInvoice,
+  dueDateForTerms,
+  formatInvoiceNumber as formatInvoiceNumberCore,
+  formatPayMethodLine,
+  invoiceBalanceDue,
+  invoicePayments,
+  issuedLabelNy,
+  markInvoiceIssued,
+  migrateInvoiceRecord,
+  nyTodayYmd,
+  rentalInvoiceNotes,
+  unlinkInvoicesForDeletedEvent,
+  voidInvoice,
+} from './invoiceCore';
+import { allocateInvoiceNumber } from './invoiceAllocate';
+import { buildInvoicePdfBlob } from './invoicePdf';
+import { exportInvoicePdf } from './invoiceShare';
+import { sendInvoiceEmail } from './invoiceSend';
 import { unreadClientPortalCount } from './portalMessages';
 import { ListSearchField, FilterChipRow } from './components/ListSearchField';
 import { leadConvertDraft, buildConvertedEvent } from './leadConvert';
@@ -213,7 +235,7 @@ const appendEmailSendLog = (setEmailSendLog, entry) => {
  * Send a client-facing email via /api/send-email (recipient must be on DJ contacts).
  * Returns { ok, status?, error? }. Never throws.
  */
-const sendClientEmail = async ({ to, subject, html, text, context, setEmailSendLog }) => {
+const sendClientEmail = async ({ to, subject, html, text, context, setEmailSendLog, businessId, attachment }) => {
   const stamp = new Date().toISOString();
   const logBase = { to, subject, timestamp: stamp, context: context || {} };
   try {
@@ -223,6 +245,8 @@ const sendClientEmail = async ({ to, subject, html, text, context, setEmailSendL
       return { ok: false, error: "Not signed in" };
     }
     const payload = { to, subject };
+    if (businessId) payload.businessId = businessId;
+    if (attachment?.filename && attachment?.content) payload.attachment = attachment;
     if (html != null && String(html).trim()) payload.html = html;
     else if (text != null) payload.text = text;
     else {
@@ -420,7 +444,7 @@ const applyLocalStorageToState = (keyMap) => {
 
 // All keys persisted via useLocalStorage — used to rehydrate React state after Supabase bootstrap
 const ALL_SYNC_STORAGE_KEYS = [
-  "djProfile", "events", "clients", "contracts", "contractTemplates", "contractOutlineVersion", "invoiceOutlineVersion", "invoices", "leads",
+  "djProfile", "events", "clients", "contracts", "contractTemplates", "contractOutlineVersion", "invoiceOutlineVersion", "invoices", "invoiceCounters", "rentalFormTokens", "leads",
   "equipment", "wardrobe", "wardrobeOutfits", "loadoutTemplates", "loadoutSessions", "energyLogs", "staff",
   "requests", "proposals", "blockedDates", "venues", "djTimelines", "customQuestionnaires",
   "questionnaireAnswers", "questionnaireInstances", "expenses", "mileage", "payroll", "debriefs",
@@ -437,7 +461,7 @@ const ALL_SYNC_STORAGE_KEYS = [
   "emailSendLog", "automationRuns", "automationRunLog", "automationSettings",
   "notifications",
   "businesses", "activeBusinessId", "businessMigration", "businessMigrationBackup",
-  "availabilityMigration",
+  "availabilityMigration", "invoiceCounters", "rentalFormTokens",
 ];
 
 const storageSyncEventName = (key) => `cuepoint-sync:${key}`;
@@ -502,7 +526,7 @@ const MERGE_ARRAY_KEYS = new Set([
 
 /** Object maps keyed by event/id — merge keys so another device's entries aren't wiped. */
 const MERGE_OBJECT_KEYS = new Set([
-  "djTimelines", "portalTokens", "rentalQuestionnaireTokens", "questionnaireAnswers", "dashboardTaskCompletions",
+  "djTimelines", "portalTokens", "rentalQuestionnaireTokens", "rentalFormTokens", "invoiceCounters", "questionnaireAnswers", "dashboardTaskCompletions",
   "quickTextEdits", "loadoutSessions", "energyLogs", "debriefs", "announcementScripts",
 ]);
 
@@ -1242,6 +1266,8 @@ const AppProvider = ({ children }) => {
     if (Number(contractOutlineVersion) < 3) setContractOutlineVersion(3);
   }, [contractOutlineVersion, setContractOutlineVersion, setContractTemplates]);
   const [invoices, setInvoices] = useLocalStorage("invoices", []);
+  const [invoiceCounters, setInvoiceCounters] = useLocalStorage("invoiceCounters", {});
+  const [rentalFormTokens, setRentalFormTokens] = useLocalStorage("rentalFormTokens", {});
   const [leads, setLeads] = useLocalStorage("leads", []);
   const [equipment, setEquipment] = useLocalStorage("equipment", []);
   const [wardrobe, setWardrobe] = useLocalStorage("wardrobe", []);
@@ -1360,6 +1386,18 @@ const AppProvider = ({ children }) => {
     if (migrated.rentals !== rentals) setRentals(migrated.rentals);
     if (migrated.equipment !== equipment) setEquipment(migrated.equipment);
   }, [events, clients, leads, invoices, contracts, proposals, rentals, equipment, businesses, businessMigration, businessMigrationBackup]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  React.useEffect(() => {
+    const list = invoices || [];
+    let changed = false;
+    const next = list.map((inv) => {
+      if (Array.isArray(inv?.payments) && inv.payments.length && inv.number) return inv;
+      const migrated = migrateInvoiceRecord(inv, businesses);
+      changed = true;
+      return migrated;
+    });
+    if (changed) setInvoices(next);
+  }, [invoices, businesses, setInvoices]);
 
   React.useEffect(() => {
     const migrated = migrateAvailabilityStore({
@@ -1505,6 +1543,7 @@ const AppProvider = ({ children }) => {
       taskAlertColors, setTaskAlertColors,
       portalTokens, setPortalTokens,
       rentalQuestionnaireTokens, setRentalQuestionnaireTokens,
+      rentalFormTokens, setRentalFormTokens, invoiceCounters, setInvoiceCounters,
       emailSendLog, setEmailSendLog,
       automationRuns, setAutomationRuns,
       automationRunLog, setAutomationRunLog,
@@ -1535,7 +1574,8 @@ const AppProvider = ({ children }) => {
       defaultRentalReturnPickupOption, setDefaultRentalReturnPickupOption, meetings, setMeetingsOwned,
       notifications, setNotifications, meetingSettings, setMeetingSettings, timeFormat, setTimeFormat,
       taskAlertColors, setTaskAlertColors, portalTokens, setPortalTokens,
-      rentalQuestionnaireTokens, setRentalQuestionnaireTokens, emailSendLog, setEmailSendLog,
+      rentalQuestionnaireTokens, setRentalQuestionnaireTokens, rentalFormTokens, setRentalFormTokens,
+      invoiceCounters, setInvoiceCounters, emailSendLog, setEmailSendLog,
       automationRuns, setAutomationRuns, automationRunLog, setAutomationRunLog,
       automationSettings, setAutomationSettings, dashboardTodos, setDashboardTodos,
       taskCompletions, setTaskCompletions, showTasksOnCalendar, setShowTasksOnCalendar,
@@ -2610,11 +2650,71 @@ const getRentalPortalShareUrl = (profile, rentalId, rentalQTokens, setRentalQTok
   return buildRentalPortalLink(djPortalHandle(profile), rentalId, token, page);
 };
 
-/** Aliases — LED form deep link = portal /questionnaire */
-const peekRentalQuestionnaireShareUrl = (profile, rentalId, rentalQTokens) =>
-  peekRentalPortalShareUrl(profile, rentalId, rentalQTokens, "questionnaire");
-const getRentalQuestionnaireShareUrl = (profile, rentalId, rentalQTokens, setRentalQTokens) =>
-  getRentalPortalShareUrl(profile, rentalId, rentalQTokens, setRentalQTokens, "questionnaire");
+const RENTAL_FORM_TOKEN_INDEX_PREFIX = "rentalFormToken:";
+
+const persistRentalFormTokens = async (tokens, previousTokens = {}) => {
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.user) return;
+    const userId = session.user.id;
+    const next = tokens || {};
+    const prev = previousTokens || {};
+    const updated_at = new Date().toISOString();
+    noteOutgoingStorageWrite("rentalFormTokens", next, updated_at);
+    await supabase.from("user_data").upsert(
+      { user_id: userId, key: "rentalFormTokens", value: next, updated_at },
+      { onConflict: "user_id,key" }
+    );
+    const ops = [];
+    for (const [rentalId, entry] of Object.entries(next)) {
+      const token = portalTokenString(entry);
+      if (!token) continue;
+      const oldToken = portalTokenString(prev[rentalId] ?? prev[String(rentalId)]);
+      if (oldToken && oldToken !== token) {
+        ops.push(supabase.from("user_data").delete().eq("user_id", userId).eq("key", RENTAL_FORM_TOKEN_INDEX_PREFIX + oldToken));
+      }
+      ops.push(supabase.from("user_data").upsert({
+        user_id: userId,
+        key: RENTAL_FORM_TOKEN_INDEX_PREFIX + token,
+        value: { rentalId: String(rentalId), scope: "form" },
+        updated_at: new Date().toISOString(),
+      }, { onConflict: "user_id,key" }));
+    }
+    if (ops.length) await Promise.all(ops);
+  } catch (e) {
+    console.error("Rental form token persist error:", e);
+  }
+};
+
+const getOrCreateRentalFormToken = (rentalFormTokens, setRentalFormTokens, rentalId) => {
+  if (rentalId == null || rentalId === "") return null;
+  const existing = rentalFormTokens?.[rentalId] || rentalFormTokens?.[String(rentalId)];
+  if (existing && isPortalEntryActive(existing)) return portalTokenString(existing);
+  const entry = toPortalTokenEntry(makeSecretToken());
+  const updated = { ...(rentalFormTokens || {}), [rentalId]: entry };
+  setRentalFormTokens(updated);
+  persistRentalFormTokens(updated, rentalFormTokens || {});
+  return portalTokenString(entry);
+};
+
+const buildRentalFormLink = (handle, rentalId, token) => {
+  const h = encodeURIComponent(String(handle || "dj"));
+  const id = encodeURIComponent(String(rentalId));
+  const tok = encodeURIComponent(String(token));
+  return `${window.location.origin}/app/rental-q/${h}/${id}/${tok}`;
+};
+
+const peekRentalQuestionnaireShareUrl = (profile, rentalId, rentalFormTokens) => {
+  const entry = rentalFormTokens?.[rentalId] || rentalFormTokens?.[String(rentalId)];
+  const token = portalTokenString(entry);
+  if (!token) return "";
+  return buildRentalFormLink(djPortalHandle(profile), rentalId, token);
+};
+const getRentalQuestionnaireShareUrl = (profile, rentalId, rentalFormTokens, setRentalFormTokens) => {
+  const token = getOrCreateRentalFormToken(rentalFormTokens, setRentalFormTokens, rentalId);
+  if (!token) return "";
+  return buildRentalFormLink(djPortalHandle(profile), rentalId, token);
+};
 
 
 /** Mirror invoice payment fields onto the linked event (by eventId). */
@@ -2664,31 +2764,22 @@ const recordEventInvoicePayment = (invoices, ev, { kind, amount, dateFmt, method
     issued: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
     emailLog: [],
   };
-  let updated = { ...base };
-  if (kind === "deposit") {
-    updated.depositPaid = Number(amount) || 0;
-    updated.depositPaidDate = dateFmt || null;
-    updated.depositPayMethod = method || null;
-  } else if (kind === "balance") {
-    updated.balancePaid = Number(amount) || 0;
-    updated.balancePaidDate = dateFmt || null;
-    updated.balancePayMethod = method || null;
-  } else if (kind === "clearDeposit") {
-    updated.depositPaid = 0;
-    updated.depositPaidDate = null;
-    updated.depositPayMethod = null;
-  } else if (kind === "clearBalance") {
-    updated.balancePaid = 0;
-    updated.balancePaidDate = null;
-    updated.balancePayMethod = null;
+  let updated = migrateInvoiceRecord(base);
+  if (kind === "deposit" || kind === "balance") {
+    updated = appendInvoicePayment(updated, {
+      amount,
+      date: dateFmt,
+      method,
+      note: kind === "deposit" ? "Deposit" : "Payment",
+      kind,
+    });
+  } else if (kind === "clearDeposit" || kind === "clearBalance") {
+    const drop = kind === "clearDeposit" ? "deposit" : "balance";
+    updated = migrateInvoiceRecord({
+      ...updated,
+      payments: (updated.payments || []).filter((p) => p.kind !== drop),
+    });
   }
-  const totalPaid = (Number(updated.depositPaid) || 0) + (Number(updated.balancePaid) || 0);
-  const amt = Number(updated.amount) || 0;
-  const depAmt = Number(updated.depositAmount) || 0;
-  updated.paid = totalPaid;
-  updated.status = totalPaid >= amt && amt > 0 ? "Paid"
-    : (Number(updated.depositPaid) || 0) >= depAmt && depAmt > 0 ? "Deposit Paid"
-    : totalPaid > 0 ? "Partial" : "Unpaid";
   const next = [...list];
   if (idx >= 0) next[idx] = updated;
   else next.unshift(updated);
@@ -6301,13 +6392,8 @@ const NewInvoiceModal = ({ onClose, onSave }) => {
   const setLI = (id, k, v) => setForm(f => ({ ...f, lineItems: f.lineItems.map(li => li.id === id ? { ...li, [k]: v } : li) }));
   const addLI = () => setForm(f => ({ ...f, lineItems: [...f.lineItems, _newLI()] }));
   const removeLI = (id) => setForm(f => ({ ...f, lineItems: f.lineItems.filter(li => li.id !== id) }));
-  const total = form.lineItems.reduce((s, li) => s + (Number(li.qty)||1) * (Number(li.rate)||0), 0);
-  const computeDue = (terms) => {
-    if (terms === "Due on Receipt") return new Date().toISOString().slice(0,10);
-    const days = parseInt(terms.replace("Net ","")) || 30;
-    const d = new Date(); d.setDate(d.getDate() + days);
-    return d.toISOString().slice(0,10);
-  };
+  const total = form.lineItems.reduce((s, li) => s + invoiceLineAmount({ ...li, amount: li.amount }), 0);
+  const computeDue = (terms) => dueDateForTerms(terms, nyTodayYmd());
   return (
     <Modal title="New Invoice" subtitle="Create an itemized invoice for your client" onClose={onClose}>
       <BusinessSelect businesses={businesses} value={form.businessId} onChange={v => set("businessId", v)} />
@@ -6401,13 +6487,14 @@ const NewInvoiceModal = ({ onClose, onSave }) => {
       </div>
       <ModalFooter onClose={onClose} saveLabel="Create Invoice" onSave={() => {
         if (!form.client || !total) return;
-        const today = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+        const today = issuedLabelNy();
         const id = makeInvoiceId();
         const due = form.due || computeDue(form.terms);
         const linkedEv = form.eventId != null ? events.find(e => String(e.id) === String(form.eventId)) : null;
         const clientId = form.clientId ?? linkedEv?.clientId ?? (clients.find(c => c.name === form.client)?.id ?? null);
         onSave({ id, client: form.client, clientId, email: form.email, event: form.event, eventId: form.eventId || null, eventDate: form.eventDate, businessId: form.businessId || linkedEv?.businessId || createBusinessIdForSelection(activeBusinessId),
-          lineItems: form.lineItems, amount: total, depositAmount: Number(form.depositAmount)||0,
+          lineItems: form.lineItems.map((li) => ({ ...li, taxable: li.taxable !== false })), amount: total, depositAmount: Number(form.depositAmount)||0,
+          payments: [],
           depositPaid: 0, depositPaidDate: null, depositPayMethod: null,
           balancePaid: 0, balancePaidDate: null, balancePayMethod: null,
           paid: 0, terms: form.terms, issued: today, due, notes: form.notes,
@@ -7004,7 +7091,7 @@ const EditContractModal = ({ contract, onClose, onSave }) => {
 
 // --- EDIT INVOICE MODAL -----------------------------------
 const EditInvoiceModal = ({ invoice, onClose, onSave }) => {
-  const { clients, events, setEvents } = useApp();
+  const { clients, events, setEvents, businesses } = useApp();
   const iStyle = { width: "100%", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: BRAND_RADIUS.field, padding: "10px 14px", color: C.text, fontSize: 14, fontFamily: BRAND_FONT, outline: "none", boxSizing: "border-box" };
   const lStyle = { fontSize: 11, color: C.muted, fontWeight: 700, marginBottom: 5, display: "block", textTransform: "uppercase", letterSpacing: "0.06em" };
   const [form, setForm] = useState({
@@ -7014,13 +7101,26 @@ const EditInvoiceModal = ({ invoice, onClose, onSave }) => {
     terms: invoice.terms || "Net 30",
   });
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
-  const setLI = (id, k, v) => setForm(f => ({ ...f, lineItems: f.lineItems.map(li => li.id === id ? { ...li, [k]: v } : li) }));
+  const setLI = (id, k, v) => setForm(f => ({
+    ...f,
+    lineItems: f.lineItems.map(li => {
+      if (li.id !== id) return li;
+      const next = { ...li, [k]: v };
+      if (k === "qty" || k === "rate") {
+        const full = (Number(next.qty) || 1) * (Number(next.rate) || 0);
+        const disc = Number(next.discAmt) || 0;
+        next.amount = Math.max(0, full - disc);
+      }
+      return next;
+    }),
+  }));
   const addLI = () => setForm(f => ({ ...f, lineItems: [...f.lineItems, _newLI()] }));
   const removeLI = (id) => setForm(f => ({ ...f, lineItems: f.lineItems.filter(li => li.id !== id) }));
-  const total = form.lineItems.reduce((s, li) => s + (Number(li.qty)||1) * (Number(li.rate)||0), 0);
+  const total = form.lineItems.reduce((s, li) => s + invoiceLineAmount(li), 0);
+  const payments = invoicePayments(form);
 
   return (
-    <Modal title="Edit Invoice" subtitle={`Invoice ${invoice.id}`} onClose={onClose}>
+    <Modal title="Edit Invoice" subtitle={`Invoice ${formatInvoiceNumber(invoice)}`} onClose={onClose}>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 16 }}>
         <div><label style={lStyle}>Client Name</label><input value={form.client||""} onChange={e => set("client", e.target.value)} style={iStyle} /></div>
         <div><label style={lStyle}>Client Email</label><input value={form.email||""} onChange={e => set("email", e.target.value)} style={iStyle} /></div>
@@ -7051,6 +7151,12 @@ const EditInvoiceModal = ({ invoice, onClose, onSave }) => {
                 : <span />}
             </div>
           ))}
+          {form.lineItems.map((li) => (
+            <label key={`tax-${li.id}`} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 12px", fontSize: 12, color: C.muted }}>
+              <input type="checkbox" checked={li.taxable !== false} onChange={e => setLI(li.id, "taxable", e.target.checked)} />
+              Taxable · {li.description || "Line"} {li.amount != null && Number(li.amount) !== (Number(li.qty)||1)*(Number(li.rate)||0) ? ` · charged $${Number(li.amount).toLocaleString()}` : ""}
+            </label>
+          ))}
           <div style={{ display: "flex", justifyContent: "flex-end", padding: "10px 12px", borderTop: `1px solid ${C.border}`, background: C.surfaceAlt }}>
             <span style={{ fontSize: 14, fontWeight: 900, color: C.text }}>Total: <span style={{ color: C.accent }}>${total.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}</span></span>
           </div>
@@ -7066,13 +7172,16 @@ const EditInvoiceModal = ({ invoice, onClose, onSave }) => {
         </div>
         <div><label style={lStyle}>Due Date</label><input type="date" value={form.due||""} onChange={e => set("due", e.target.value)} style={iStyle} /></div>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 12 }}>
-        <div><label style={lStyle}>Deposit Paid ($)</label><input type="number" value={form.depositPaid||""} onChange={e => set("depositPaid", Number(e.target.value)||0)} style={iStyle} /></div>
-        <div><label style={lStyle}>Balance Paid ($)</label><input type="number" value={form.balancePaid||""} onChange={e => set("balancePaid", Number(e.target.value)||0)} style={iStyle} /></div>
-      </div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 16 }}>
-        <div><label style={lStyle}>Deposit Pay Method</label><select value={form.depositPayMethod||""} onChange={e => set("depositPayMethod", e.target.value)} style={iStyle}><option value="">— Select —</option>{"Venmo,Zelle,Cash,Check,PayPal,Credit Card,Bank Transfer,Other".split(",").map(m => <option key={m} value={m}>{m}</option>)}</select></div>
-        <div><label style={lStyle}>Balance Pay Method</label><select value={form.balancePayMethod||""} onChange={e => set("balancePayMethod", e.target.value)} style={iStyle}><option value="">— Select —</option>{"Venmo,Zelle,Cash,Check,PayPal,Credit Card,Bank Transfer,Other".split(",").map(m => <option key={m} value={m}>{m}</option>)}</select></div>
+      <div style={{ marginBottom: 16 }}>
+        <label style={lStyle}>Payment history</label>
+        {payments.length === 0 ? (
+          <div style={{ fontSize: 13, color: C.muted }}>No payments recorded yet. Use Pay on the invoice list to add one.</div>
+        ) : payments.map((p) => (
+          <div key={p.id} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "8px 0", borderBottom: `1px solid ${C.border}`, fontSize: 13 }}>
+            <span>{[p.date, p.method, p.note].filter(Boolean).join(" · ") || "Payment"}</span>
+            <span style={{ fontWeight: 700 }}>${Number(p.amount).toLocaleString()}</span>
+          </div>
+        ))}
       </div>
       <div style={{ marginBottom: 16 }}>
         <label style={lStyle}>Status (auto-computed on save)</label>
@@ -7085,14 +7194,11 @@ const EditInvoiceModal = ({ invoice, onClose, onSave }) => {
         <textarea value={form.notes||""} onChange={e => set("notes", e.target.value)} rows={2} style={{ ...iStyle, resize: "vertical" }} />
       </div>
       <ModalFooter onClose={onClose} saveLabel="Save Changes" onSave={() => {
-        const totalPaid = (form.depositPaid||0) + (form.balancePaid||0);
-        let status = form.status;
-        if (totalPaid >= total) status = "Paid";
-        else if ((form.depositPaid||0) >= (form.depositAmount||0) && form.depositAmount > 0) status = "Deposit Paid";
-        else if (totalPaid > 0) status = "Partial";
-        const updated = { ...form, amount: total, paid: totalPaid, status };
+        const biz = (businesses || []).find((b) => String(b.id) === String(form.businessId));
+        let updated = applyInvoiceTotals({ ...form, lineItems: form.lineItems }, biz);
+        updated = appendInvoiceEditHistory(updated, "Invoice edited");
+        if (updated.status !== "Draft" && updated.status !== "Void") updated = markInvoiceIssued(updated);
         onSave(updated);
-        // Sync linked event by eventId (never by name)
         if (updated.eventId != null) {
           setEvents(prev => applyInvoiceToLinkedEvent(prev, updated));
         }
@@ -7476,13 +7582,7 @@ const formatPdfDate = (value) => {
   return raw;
 };
 
-const formatInvoiceNumber = (id) => {
-  const s = String(id || "").trim();
-  if (!s) return "—";
-  const m = s.match(/^INV-(\d{10,})(?:-([A-Z]+))?$/i);
-  if (m) return `INV-${m[1].slice(-6)}${m[2] ? `-${m[2]}` : ""}`.toUpperCase();
-  return s;
-};
+const formatInvoiceNumber = (id) => formatInvoiceNumberCore(id);
 
 // Send Contract Modal - auto-fills variables from event details
 const ContractPDFView = ({ contract, profile: incomingProfile, onClose }) => {
@@ -7531,21 +7631,20 @@ const InvoicePDFView = ({ invoice, profile: incomingProfile, onClose }) => {
   const { events, paymentMethods, timeFormat } = useApp();
   const profile = useRecordBranding(invoice) || incomingProfile;
   const SERIF = 'Georgia, "Times New Roman", Times, serif';
-  const lineItems = invoice.lineItems?.length
-    ? invoice.lineItems
-    : [{ description: "DJ Services", qty: 1, rate: invoice.amount }];
-  const lineSubtotal = lineItems.reduce((s, li) => s + invoiceLineAmount(li), 0);
-  const subtotal = invoiceTotalAmount(invoice) || lineSubtotal;
-  const depositPaid = Number(invoice.depositPaid) || 0;
-  const balancePaid = Number(invoice.balancePaid) || 0;
-  const totalPaid = invoicePaidAmount(invoice);
-  const legacyPaid = (!invoice.depositPaid && !invoice.balancePaid) ? (Number(invoice.paid) || 0) : 0;
-  const balance = Math.max(0, subtotal - totalPaid);
-  const statusColor = { Paid: "#16a34a", "Deposit Paid": "#2563EB", Partial: "#ca8a04", Unpaid: "#dc2626", Draft: "#71717a", Overdue: "#dc2626" };
-  const status = invoice.status || (balance <= 0 && subtotal > 0 ? "Paid" : depositPaid > 0 ? "Deposit Paid" : "Unpaid");
-  const issuedLabel = formatPdfDate(invoice.issued) || new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
-  const dueLabel = invoice.due ? formatPdfDate(invoice.due) : "Upon receipt";
-  const invoiceNo = formatInvoiceNumber(invoice.id);
+  const brandedInvoice = migrateInvoiceRecord(invoice);
+  const lineItems = brandedInvoice.lineItems?.length
+    ? brandedInvoice.lineItems
+    : [{ description: "DJ Services", qty: 1, rate: brandedInvoice.amount }];
+  const subtotal = brandedInvoice.subtotal != null ? Number(brandedInvoice.subtotal) : lineItems.reduce((s, li) => s + invoiceLineAmount(li), 0);
+  const taxAmount = Number(brandedInvoice.taxAmount) || 0;
+  const totalPaid = invoicePaidAmount(brandedInvoice);
+  const payments = invoicePayments(brandedInvoice);
+  const balance = invoiceBalanceDue(brandedInvoice);
+  const statusColor = { Paid: "#16a34a", "Deposit Paid": "#2563EB", Partial: "#ca8a04", Unpaid: "#dc2626", Draft: "#71717a", Overdue: "#dc2626", Void: "#71717a" };
+  const status = brandedInvoice.status || (balance <= 0 && subtotal > 0 ? "Paid" : totalPaid > 0 ? "Partial" : "Unpaid");
+  const issuedLabel = formatPdfDate(brandedInvoice.issued) || new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+  const dueLabel = brandedInvoice.due ? formatPdfDate(brandedInvoice.due) : "Upon receipt";
+  const invoiceNo = formatInvoiceNumber(brandedInvoice);
   const money = (n) => `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const handlePrint = () => window.print();
 
@@ -7553,6 +7652,10 @@ const InvoicePDFView = ({ invoice, profile: incomingProfile, onClose }) => {
     (invoice.eventId != null && String(e.id) === String(invoice.eventId))
     || (invoice.linkedEventId != null && String(e.id) === String(invoice.linkedEventId))
   ) || null;
+  const handleDownloadPdf = async () => {
+    const blob = await buildInvoicePdfBlob({ invoice: brandedInvoice, profile, paymentMethods, event: linkedEv });
+    await exportInvoicePdf(blob, brandedInvoice);
+  };
   const eventName = invoice.event || linkedEv?.name || "";
   const eventDateRaw = invoice.eventDate || linkedEv?.date || "";
   const eventDateLong = eventDateRaw
@@ -7579,11 +7682,7 @@ const InvoicePDFView = ({ invoice, profile: incomingProfile, onClose }) => {
   const formatPayMethod = (m) => {
     const label = typeof m === "string" ? m : (m.label || m.name || m.id || "");
     if (/^check$/i.test(label)) return `Check · payable to ${bizName}`;
-    if (/^venmo$/i.test(label) && (profile?.venmo || profile?.instagram)) {
-      const handle = profile?.venmo || (profile?.instagram ? (String(profile.instagram).startsWith("@") ? profile.instagram : `@${profile.instagram}`) : "");
-      return handle ? `Venmo · ${handle}` : label;
-    }
-    return label;
+    return formatPayMethodLine(m, { ...profile, businessName: bizName }) || "";
   };
   const notesText = (invoice.notes || "").trim()
     || "Balance is due on or before the event date.\nOvertime beyond the agreed end time is billed at the overtime rate, payable the same day.";
@@ -7612,13 +7711,14 @@ const InvoicePDFView = ({ invoice, profile: incomingProfile, onClose }) => {
           <span style={{ color: "#71717a", fontSize: 13 }}>Invoice — {invoiceNo}</span>
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <span style={{ display: "inline-block", background: (statusColor[status] || "#71717a") + "18", color: statusColor[status] || "#71717a", border: `1px solid ${(statusColor[status] || "#71717a")}40`, borderRadius: 8, padding: "4px 12px", fontSize: 11, fontWeight: 700 }}>{String(status).toUpperCase()}</span>
-            <Btn size="sm" onClick={handlePrint}>Print / Save PDF</Btn>
+            <Btn size="sm" onClick={handleDownloadPdf}>Download PDF</Btn>
+            <Btn size="sm" variant="ghost" onClick={handlePrint}>Print</Btn>
             <Btn size="sm" variant="ghost" onClick={onClose} style={{ color: "#71717a" }}>Close</Btn>
           </div>
         </div>
 
         <div className="print-page" style={{ padding: "44px 52px 44px" }}>
-          <CuePointDocHeader profile={profile} docTitle="INVOICE" headerConfig={{ showLogo: false }} />
+          <CuePointDocHeader profile={profile} docTitle="INVOICE" headerConfig={{ showLogo: !!profile?.logoPhoto }} />
 
           {/* Bill to + meta */}
           <div style={{ display: "grid", gridTemplateColumns: "1.15fr 1fr", gap: 36, marginTop: 28, marginBottom: 36, alignItems: "start" }}>
@@ -7681,24 +7781,18 @@ const InvoicePDFView = ({ invoice, profile: incomingProfile, onClose }) => {
                 <span style={{ color: "#52525B" }}>Subtotal</span>
                 <span style={{ fontWeight: 600 }}>{money(subtotal)}</span>
               </div>
-              {depositPaid > 0 && (
-                <div style={{ display: "flex", justifyContent: "space-between", padding: "10px 0", fontSize: 14, borderBottom: hair, color: "#71717A" }}>
-                  <span>Deposit paid{invoice.depositPaidDate ? ` · ${formatPdfDate(invoice.depositPaidDate) || invoice.depositPaidDate}` : ""}</span>
-                  <span>− {money(depositPaid)}</span>
+              {taxAmount > 0 && (
+                <div style={{ display: "flex", justifyContent: "space-between", padding: "10px 0", fontSize: 14, borderBottom: hair }}>
+                  <span style={{ color: "#52525B" }}>{brandedInvoice.taxLabel || "Sales tax"}</span>
+                  <span style={{ fontWeight: 600 }}>{money(taxAmount)}</span>
                 </div>
               )}
-              {balancePaid > 0 && (
-                <div style={{ display: "flex", justifyContent: "space-between", padding: "10px 0", fontSize: 14, borderBottom: hair, color: "#71717A" }}>
-                  <span>Balance paid{invoice.balancePaidDate ? ` · ${formatPdfDate(invoice.balancePaidDate) || invoice.balancePaidDate}` : ""}</span>
-                  <span>− {money(balancePaid)}</span>
+              {payments.map((p) => (
+                <div key={p.id} style={{ display: "flex", justifyContent: "space-between", padding: "10px 0", fontSize: 14, borderBottom: hair, color: "#71717A" }}>
+                  <span>{[p.note || "Payment", p.date, p.method].filter(Boolean).join(" · ")}</span>
+                  <span>− {money(p.amount)}</span>
                 </div>
-              )}
-              {legacyPaid > 0 && (
-                <div style={{ display: "flex", justifyContent: "space-between", padding: "10px 0", fontSize: 14, borderBottom: hair, color: "#71717A" }}>
-                  <span>Payments received</span>
-                  <span>− {money(legacyPaid)}</span>
-                </div>
-              )}
+              ))}
               <div style={{ display: "flex", justifyContent: "space-between", padding: "14px 0", marginTop: 2 }}>
                 <span style={{ fontWeight: 800, fontSize: 16 }}>Balance due</span>
                 <span style={{ fontWeight: 800, fontSize: 20 }}>{money(balance)}</span>
@@ -7711,8 +7805,8 @@ const InvoicePDFView = ({ invoice, profile: incomingProfile, onClose }) => {
             <div>
               <div style={{ fontSize: 13, fontWeight: 800, letterSpacing: "0.08em", marginBottom: 10 }}>PAYMENT METHODS</div>
               <div style={{ fontSize: 14, color: "#3F3F46", lineHeight: 1.85 }}>
-                {(payList || []).map((m) => (
-                  <div key={typeof m === "string" ? m : m.label || m.id}>{formatPayMethod(m)}</div>
+                {(payList || []).map((m) => formatPayMethod(m)).filter(Boolean).map((line) => (
+                  <div key={line}>{line}</div>
                 ))}
               </div>
             </div>
@@ -7752,8 +7846,33 @@ const Financials = ({ initialTab }) => {
   const [toast, setToast] = useState(null);
   const [filterYear, setFilterYear] = useState(new Date().getFullYear());
   const [invoiceSearch, setInvoiceSearch] = useState("");
-  const { invoices, setInvoices, expenses, setExpenses, mileage, setMileage, payroll, setPayroll, events, setEvents, staff, debriefs } = useScopedApp();
+  const { invoices, setInvoices, expenses, setExpenses, mileage, setMileage, payroll, setPayroll, events, setEvents, staff, debriefs, businesses, invoiceCounters, setInvoiceCounters, paymentMethods, setEmailSendLog } = useScopedApp();
   const { profile } = useProfile();
+  const stampNewInvoice = async (inv) => {
+    const allocated = await allocateInvoiceNumber({
+      invoices,
+      businessId: inv.businessId,
+      business: (businesses || []).find((b) => String(b.id) === String(inv.businessId)),
+      counters: invoiceCounters,
+    });
+    if (allocated.counters) setInvoiceCounters(allocated.counters);
+    const biz = (businesses || []).find((b) => String(b.id) === String(inv.businessId));
+    return markInvoiceIssued(applyInvoiceTotals({ ...inv, number: allocated.number, invoiceNumber: allocated.number }, biz));
+  };
+  const emailInvoice = async (inv, kind = "invoice") => {
+    const biz = (businesses || []).find((b) => String(b.id) === String(inv.businessId));
+    const branded = brandingProfileForRecord(profile, businesses, inv);
+    const result = await sendInvoiceEmail({
+      invoice: inv,
+      profile: branded,
+      paymentMethods,
+      sendClientEmail,
+      setEmailSendLog,
+      kind,
+    });
+    setToast(result.ok ? (kind === "receipt" ? "Receipt sent." : "Invoice emailed.") : (result.error || "Could not send."));
+    return result;
+  };
 
   const [showNewExpense, setShowNewExpense] = useState(false);
   const [showNewMileage, setShowNewMileage] = useState(false);
@@ -7766,9 +7885,9 @@ const Financials = ({ initialTab }) => {
 
   // Auto-flag overdue invoices on mount
   useEffect(() => {
-    const today = new Date().toISOString().slice(0,10);
+    const today = nyTodayYmd();
     setInvoices(prev => (prev||[]).map(inv => {
-      if ((inv.status === "Unpaid" || inv.status === "Partial" || inv.status === "Deposit Paid") && inv.due && inv.due < today) {
+      if ((inv.status === "Unpaid" || inv.status === "Partial" || inv.status === "Deposit Paid") && inv.due && String(inv.due).slice(0, 10) < today && invoiceBalanceDue(inv) > 0) {
         return { ...inv, status: "Overdue" };
       }
       return inv;
@@ -7847,7 +7966,10 @@ const Financials = ({ initialTab }) => {
           <Card glow style={{ textAlign: "center", padding: 48, marginTop: 16 }}>
             <h2 style={{ fontSize: 22, fontWeight: 900, marginBottom: 10 }}>Payment Recorded!</h2>
             <p style={{ color: C.muted, fontSize: 14 }}>Invoice for {inv.client} has been updated.</p>
-            <Btn style={{ marginTop: 20 }} onClick={() => { setPayingInvoice(null); setJustPaid(null); }}>Back to Invoices</Btn>
+            <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 20, flexWrap: "wrap" }}>
+              <Btn onClick={() => emailInvoice(inv, "receipt")}>Send receipt</Btn>
+              <Btn variant="ghost" onClick={() => { setPayingInvoice(null); setJustPaid(null); }}>Back to Invoices</Btn>
+            </div>
           </Card>
         </div>
       );
@@ -7907,38 +8029,28 @@ const Financials = ({ initialTab }) => {
             ))}
           </div>
           <Btn style={{ width: "100%", padding: "13px 0", fontSize: 15 }} onClick={() => {
-            const today = new Date().toISOString().slice(0,10);
-            const todayFmt = new Date().toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"});
+            const today = nyTodayYmd();
+            const todayFmt = issuedLabelNy();
             let paidInvoice = null;
             setInvoices(prev => prev.map(i => {
               if (i.id !== payingInvoice) return i;
-              let updated = { ...i };
-              if (activeStep === "deposit" && depositAmt > 0) {
-                updated.depositPaid = depositAmt;
-                updated.depositPaidDate = todayFmt;
-                updated.depositPayMethod = payMethod;
-                updated.paid = depositAmt + (i.balancePaid||0);
-                updated.status = updated.paid >= amount ? "Paid" : "Deposit Paid";
-              } else {
-                const remaining = amount - (i.depositPaid||0);
-                updated.balancePaid = remaining;
-                updated.balancePaidDate = todayFmt;
-                updated.balancePayMethod = payMethod;
-                updated.paid = (i.depositPaid||0) + remaining;
-                updated.status = "Paid";
-                updated.paidDate = today;
-              }
+              const payAmt = activeStep === "deposit" && depositAmt > 0 ? depositBalance : totalBalance;
+              let updated = appendInvoicePayment(i, {
+                amount: payAmt,
+                date: todayFmt,
+                method: payMethod,
+                note: activeStep === "deposit" ? "Deposit" : "Payment",
+                kind: activeStep === "deposit" ? "deposit" : "balance",
+              });
               updated.emailLog = [...(i.emailLog||[]), { time: todayFmt, action: `Payment recorded — ${payMethod}`, color: C.green, icon: "" }];
-              // Send email notification for full payment
               if (updated.status === "Paid" || updated.status === "Deposit Paid") {
-                const paidAmount = activeStep === "deposit" ? depositAmt : (amount - (i.depositPaid||0));
                 sendEmail("invoice_paid", {
-                  djEmail: currentUser?.email || "",
+                  djEmail: window.__currentUser?.email || "",
                   djName: profile?.djName || profile?.businessName || "",
                   clientName: i.client || i.clientName || "",
                   clientEmail: i.clientEmail || "",
                   eventDate: i.eventDate || i.date || "",
-                  amount: paidAmount,
+                  amount: payAmt,
                 });
               }
               paidInvoice = updated;
@@ -8041,8 +8153,17 @@ const Financials = ({ initialTab }) => {
   // ── MAIN RENDER ────────────────────────────────────────────────
   return (
     <div>
-      {showNewInvoice && <NewInvoiceModal onClose={() => setShowNewInvoice(false)} onSave={inv => { setInvoices(prev => [inv, ...(prev||[])]);  setToast("Invoice created!"); setShowNewInvoice(false); }} />}
-      {deleteInvoice && <ConfirmDelete label={`Invoice ${deleteInvoice.id}`} onConfirm={() => { setInvoices(prev => prev.filter(i => i.id !== deleteInvoice.id)); setToast("Invoice deleted."); }} onClose={() => setDeleteInvoice(null)} />}
+      {showNewInvoice && <NewInvoiceModal onClose={() => setShowNewInvoice(false)} onSave={async inv => { const stamped = await stampNewInvoice(inv); setInvoices(prev => [stamped, ...(prev||[])]);  setToast("Invoice created!"); setShowNewInvoice(false); }} />}
+      {deleteInvoice && <ConfirmDelete label={canHardDeleteInvoice(deleteInvoice) ? `Invoice ${formatInvoiceNumber(deleteInvoice)}` : `Void invoice ${formatInvoiceNumber(deleteInvoice)}`} onConfirm={() => {
+        if (canHardDeleteInvoice(deleteInvoice)) {
+          setInvoices(prev => prev.filter(i => i.id !== deleteInvoice.id));
+          setToast("Draft invoice deleted.");
+        } else {
+          const reason = window.prompt("Why is this invoice being voided?") || "Voided";
+          setInvoices(prev => prev.map(i => i.id === deleteInvoice.id ? voidInvoice(i, reason) : i));
+          setToast("Invoice voided.");
+        }
+      }} onClose={() => setDeleteInvoice(null)} />}
       {editInvoice && <EditInvoiceModal invoice={editInvoice} onClose={() => setEditInvoice(null)} onSave={updated => { setInvoices(prev => prev.map(i => i.id === updated.id ? updated : i)); setToast("Invoice updated!"); }} />}
       {pdfInvoice && <InvoicePDFView invoice={pdfInvoice} profile={profile} onClose={() => setPdfInvoice(null)} />}
       {toast && <Toast message={toast} onClose={() => setToast(null)} />}
@@ -8122,7 +8243,7 @@ const Financials = ({ initialTab }) => {
                     <tr key={inv.id} style={{ borderTop: `1px solid ${C.border}`, background: isOverdue ? "#ef444408" : "transparent" }}
                       onMouseEnter={e => e.currentTarget.style.background = C.surfaceAlt}
                       onMouseLeave={e => e.currentTarget.style.background = isOverdue ? "#ef444408" : "transparent"}>
-                      <td style={{ padding: "11px 12px", fontWeight: 700, color: C.accent }}>{inv.id}</td>
+                      <td style={{ padding: "11px 12px", fontWeight: 700, color: C.accent }}>{formatInvoiceNumber(inv)}</td>
                       <td style={{ padding: "11px 12px", fontWeight: 600 }}>{inv.client}</td>
                       <td style={{ padding: "11px 12px", color: C.muted, fontSize: 12 }}>{inv.event||"—"}</td>
                       <td style={{ padding: "11px 12px", color: C.muted, fontSize: 12 }}>{inv.issued||"—"}</td>
@@ -8138,10 +8259,11 @@ const Financials = ({ initialTab }) => {
                       <td style={{ padding: "11px 12px" }}>
                         <div style={{ display: "flex", gap: 4 }}>
                           <Btn size="sm" variant="ghost" onClick={() => setPdfInvoice(inv)}>PDF</Btn>
-                          <Btn size="sm" variant="ghost" onClick={() => setEditInvoice(inv)}>Edit</Btn>
-                          {!["Paid","Draft"].includes(inv.status) && <Btn size="sm" onClick={() => { const dep2 = inv.depositAmount||0; const depPaid = inv.depositPaid||0; setPayStep(dep2>0 && depPaid < dep2 ? "deposit" : "balance"); setPayingInvoice(inv.id); }}>Pay</Btn>}
-                          {inv.status === "Draft" && <Btn size="sm" onClick={() => { setInvoices(prev => prev.map(i => i.id === inv.id ? { ...i, status: "Unpaid", issued: new Date().toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}) } : i)); setToast("Invoice sent!"); }}>Send</Btn>}
-                          <Btn size="sm" variant="danger" onClick={() => setDeleteInvoice(inv)}>Delete</Btn>
+                          {inv.status !== "Void" && <Btn size="sm" variant="ghost" onClick={() => setEditInvoice(inv)}>Edit</Btn>}
+                          {!["Paid","Draft","Void"].includes(inv.status) && <Btn size="sm" onClick={() => { const dep2 = inv.depositAmount||0; const depPaid = inv.depositPaid||0; setPayStep(dep2>0 && depPaid < dep2 ? "deposit" : "balance"); setPayingInvoice(inv.id); }}>Pay</Btn>}
+                          {inv.status !== "Void" && inv.status !== "Draft" && <Btn size="sm" variant="ghost" onClick={() => emailInvoice(inv, "invoice")}>Send</Btn>}
+                          {inv.status === "Draft" && <Btn size="sm" onClick={() => { setInvoices(prev => prev.map(i => i.id === inv.id ? markInvoiceIssued({ ...i, status: "Unpaid", issued: issuedLabelNy() }) : i)); setToast("Invoice marked sent."); }}>Send</Btn>}
+                          <Btn size="sm" variant="danger" onClick={() => setDeleteInvoice(inv)}>{canHardDeleteInvoice(inv) ? "Delete" : "Void"}</Btn>
                         </div>
                       </td>
                     </tr>
@@ -19346,10 +19468,11 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                       <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${C.border}`, display: "flex", flexDirection: "column", gap: 8 }}>
                         {linked.invoices.map(inv => (
                           <div key={inv.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, gap: 10 }}>
-                            <span style={{ color: C.muted }}>Invoice #{inv.id}</span>
+                            <span style={{ color: C.muted }}>Invoice {formatInvoiceNumber(inv)}</span>
                             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                               <span style={{ fontWeight: 700, color: inv.status === "Paid" ? C.green : C.yellow }}>{inv.status}</span>
                               <Btn size="sm" variant="ghost" onClick={() => setPdfInvoice(inv)}>PDF</Btn>
+                              {inv.status !== "Draft" && inv.status !== "Void" && <Btn size="sm" variant="ghost" onClick={() => sendInvoiceEmail({ invoice: inv, profile, sendClientEmail, setEmailSendLog: undefined, kind: "invoice" })}>Send</Btn>}
                             </div>
                           </div>
                         ))}
@@ -20141,7 +20264,7 @@ const Events = ({ setSection, onOpenCue, onCueEventContext, initialDetailEventId
             const eid = deleteEvent.id;
             setEvents(prev=>prev.filter(e=>e.id!==eid));
             setContracts(prev=>(prev||[]).filter(c=>String(c.eventId)!==String(eid)&&String(c.linkedEventId)!==String(eid)));
-            setInvoices(prev=>(prev||[]).filter(i=>String(i.eventId)!==String(eid)));
+            setInvoices(prev=>unlinkInvoicesForDeletedEvent(prev, eid));
             setRequests(prev=>(prev||[]).filter(r=>String(r.eventId)!==String(eid)));
             setQuestionnaireInstances(prev=>(prev||[]).filter(q=>String(q.eventId)!==String(eid)));
             setQuestionnaireAnswers(prev=>{ const n={...prev}; delete n[eid]; return n; });
@@ -20170,7 +20293,7 @@ const Events = ({ setSection, onOpenCue, onCueEventContext, initialDetailEventId
           const eid = deleteEvent.id;
           setEvents(prev=>prev.filter(e=>e.id!==eid));
           setContracts(prev=>(prev||[]).filter(c=>String(c.eventId)!==String(eid)&&String(c.linkedEventId)!==String(eid)));
-          setInvoices(prev=>(prev||[]).filter(i=>String(i.eventId)!==String(eid)));
+          setInvoices(prev=>unlinkInvoicesForDeletedEvent(prev, eid));
           setRequests(prev=>(prev||[]).filter(r=>String(r.eventId)!==String(eid)));
           setQuestionnaireInstances(prev=>(prev||[]).filter(q=>String(q.eventId)!==String(eid)));
           setQuestionnaireAnswers(prev=>{ const n={...prev}; delete n[eid]; return n; });
@@ -22396,7 +22519,8 @@ const rentalCalendarLabel = (rental) => {
   return `Rental · ${name}`;
 };
 
-const rentalDueDate = (terms) => {
+const rentalDueDate = (terms) => dueDateForTerms(terms, nyTodayYmd());
+const rentalDueDateLegacy = (terms) => {
   const d = new Date();
   if (terms === "Due on Receipt") return d.toISOString().slice(0, 10);
   const days = parseInt(String(terms || "").replace("Net ", ""), 10) || 30;
@@ -23785,7 +23909,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
   const {
     invoices, contracts, invoiceTemplates, equipment, setRentals, events, rentals,
     customQuestionnaires, questionnaireInstances, setQuestionnaireInstances,
-    rentalQuestionnaireTokens, setRentalQuestionnaireTokens, setInvoices, setEmailSendLog,
+    rentalQuestionnaireTokens, setRentalQuestionnaireTokens, rentalFormTokens, setRentalFormTokens, setInvoices, setEmailSendLog, invoiceCounters, setInvoiceCounters, businesses, paymentMethods,
   } = useApp();
   const { profile } = useProfile();
   const isPhone = useIsPhoneViewport(768);
@@ -23815,7 +23939,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
     || allRentalQTemplates[0];
   const rentalQBlueprint = collectQuestionnaireBlueprint(rentalQTpl, rentalQInstance);
   const rentalPortalShareUrl = peekRentalPortalShareUrl(profile, rental.id, rentalQuestionnaireTokens) || "";
-  const rentalQShareUrl = peekRentalQuestionnaireShareUrl(profile, rental.id, rentalQuestionnaireTokens) || "";
+  const rentalQShareUrl = peekRentalQuestionnaireShareUrl(profile, rental.id, rentalFormTokens) || "";
 
   const ensureRentalQuestionnaireInstance = (templateId = rentalQTemplateId) => {
     const tpl = allRentalQTemplates.find((t) => String(t.id) === String(templateId)) || rentalQTpl;
@@ -23901,7 +24025,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
   };
   const copyRentalQLink = () => {
     ensureRentalQuestionnaireInstance();
-    const url = getRentalQuestionnaireShareUrl(profile, rental.id, rentalQuestionnaireTokens, setRentalQuestionnaireTokens);
+    const url = getRentalQuestionnaireShareUrl(profile, rental.id, rentalFormTokens, setRentalFormTokens);
     if (!url) return;
     navigator.clipboard?.writeText(url).then(() => {
       setRentalQLinkCopied(true);
@@ -23911,7 +24035,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
 
   const emailRentalQLink = () => {
     ensureRentalQuestionnaireInstance();
-    const url = getRentalQuestionnaireShareUrl(profile, rental.id, rentalQuestionnaireTokens, setRentalQuestionnaireTokens);
+    const url = getRentalQuestionnaireShareUrl(profile, rental.id, rentalFormTokens, setRentalFormTokens);
     if (!url) return;
     const to = encodeURIComponent(rental.email || "");
     const subject = encodeURIComponent(`LED Poster form — ${rental.eventName || rental.name || "your rental"}`);
@@ -24483,7 +24607,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
                         <div key={inv.id} style={{ border: `1px solid ${C.border}`, borderRadius: 12, padding: "14px 16px", background: C.surfaceAlt }}>
                           <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
                             <div>
-                              <div style={{ fontWeight: 700, fontSize: 15 }}>Invoice {inv.id}</div>
+                              <div style={{ fontWeight: 700, fontSize: 15 }}>Invoice {formatInvoiceNumber(inv)}</div>
                               <div style={{ fontSize: 12, color: C.muted, marginTop: 4 }}>
                                 {inv.status || "Unpaid"} · ${Number(inv.amount || 0).toLocaleString()}
                                 {Number(inv.depositAmount) > 0 ? ` · deposit $${Number(inv.depositAmount).toLocaleString()}` : ""}
@@ -24495,6 +24619,16 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
                               background: (inv.status === "Paid" ? C.green : C.orange) + "18",
                               padding: "4px 10px", borderRadius: 20,
                             }}>{inv.status || "Unpaid"}</span>
+                          </div>
+                          <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+                            <Btn size="sm" variant="ghost" onClick={async () => {
+                              const branded = brandingProfileForRecord(profile, businesses, inv, { rentals });
+                              const blob = await buildInvoicePdfBlob({ invoice: inv, profile: branded, paymentMethods });
+                              await exportInvoicePdf(blob, inv);
+                            }}>PDF</Btn>
+                            {inv.status !== "Draft" && inv.status !== "Void" && (
+                              <Btn size="sm" variant="ghost" onClick={() => sendInvoiceEmail({ invoice: inv, profile: brandingProfileForRecord(profile, businesses, inv, { rentals }), paymentMethods, sendClientEmail, setEmailSendLog, kind: "invoice" })}>Send</Btn>
+                            )}
                           </div>
                         </div>
                       ))}
@@ -24609,7 +24743,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
 };
 
 const EquipmentRentals = ({ embedded = false, setSection }) => {
-  const { equipment, clients, allClients, setClients, venues, setVenues, invoices, setInvoices, contracts, setContracts, contractTemplates, invoiceTemplates, rentals, setRentals, allEquipment, allRentals, businesses } = useScopedApp();
+  const { equipment, clients, allClients, setClients, venues, setVenues, invoices, setInvoices, contracts, setContracts, contractTemplates, invoiceTemplates, rentals, setRentals, allEquipment, allRentals, businesses, invoiceCounters, setInvoiceCounters, paymentMethods, setEmailSendLog } = useScopedApp();
   const [pendingClientLink, setPendingClientLink] = useState(null);
   const { profile } = useProfile();
   const isPhone = useIsPhoneViewport(768);
@@ -24665,7 +24799,7 @@ const EquipmentRentals = ({ embedded = false, setSection }) => {
           lineItems: lines,
           amount: total,
           depositAmount: deposit,
-          notes: [template?.notes, rental.notes].filter(Boolean).join("\n"),
+          notes: rentalInvoiceNotes(template?.notes),
         };
       }));
     }
@@ -24723,37 +24857,50 @@ const EquipmentRentals = ({ embedded = false, setSection }) => {
     setRentals((prev) => (prev || []).map((row) => String(row.id) === String(rental.id) ? next : row));
     return next;
   };
-  const sendInvoice = (rental) => {
+  const sendInvoice = async (rental) => {
     if (rental.invoiceId) {
       refreshLinkedRentalDocs(rental);
       const existing = (invoices || []).find((inv) => String(inv.id) === String(rental.invoiceId));
-      const amount = invoicePaidAmount(existing) > 0 ? Number(existing?.amount || 0) : moneyFor(rental).total;
-      if (rental.email) openMailDraft(rental.email, `Invoice ${rental.invoiceId}`, `Your gear rental invoice ${rental.invoiceId} is ready. Total $${Number(amount || 0).toLocaleString()}.`);
-      setToast(rental.email ? "Invoice updated and email opened again." : "Invoice updated from the current rental.");
+      if (existing) {
+        const branded = brandingProfileForRecord(profile, businesses, existing, { rentals });
+        await sendInvoiceEmail({ invoice: existing, profile: branded, paymentMethods, sendClientEmail, setEmailSendLog, kind: "invoice" });
+      }
+      setToast(rental.email ? "Invoice updated and emailed." : "Invoice updated from the current rental.");
       return;
     }
     const template = rentalInvoiceTemplate(rental);
     const { lines, total, deposit } = moneyFor(rental);
     if (!total) { setToast("Add a daily rate before sending the invoice."); return; }
-    const today = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+    const today = issuedLabelNy();
     const id = makeInvoiceId();
     const dates = [rental.startDate, rental.endDate].filter(Boolean).join(" to ");
-    setInvoices((prev) => [{
-      id, client: rental.client, clientId: rental.clientId, email: rental.email, businessId: rental.businessId,
+    const allocated = await allocateInvoiceNumber({
+      invoices,
+      businessId: rental.businessId,
+      business: (businesses || []).find((b) => String(b.id) === String(rental.businessId)),
+      counters: invoiceCounters,
+    });
+    if (allocated.counters) setInvoiceCounters(allocated.counters);
+    const biz = (businesses || []).find((b) => String(b.id) === String(rental.businessId));
+    const created = markInvoiceIssued(applyInvoiceTotals({
+      id, number: allocated.number, invoiceNumber: allocated.number,
+      client: rental.client, clientId: rental.clientId, email: rental.email, businessId: rental.businessId,
       event: `${rental.eventName || rental.name || "Gear rental"}${dates ? ` · ${dates}` : ""}`, eventId: null, eventDate: rental.startDate || "",
-      lineItems: lines, amount: total, depositAmount: deposit,
+      lineItems: lines.map((li) => ({ ...li, taxable: li.taxable !== false })), amount: total, depositAmount: deposit,
+      payments: [],
       depositPaid: 0, depositPaidDate: null, depositPayMethod: null,
       balancePaid: 0, balancePaidDate: null, balancePayMethod: null,
       paid: 0, terms: template?.terms || "Due on Receipt", issued: today, due: rentalDueDate(template?.terms),
-      notes: [template?.notes, rental.notes].filter(Boolean).join("\n"),
+      notes: rentalInvoiceNotes(template?.notes),
       status: "Unpaid", opens: 0, lastOpened: null, rentalId: rental.id,
       emailLog: [{ time: today, action: "Invoice sent for rental", color: C.accent, icon: "" }],
-    }, ...(prev || [])]);
+    }, biz));
+    setInvoices((prev) => [created, ...(prev || [])]);
     stamp(rental, { invoiceId: id });
     if (rental.email) {
-      const body = [`Hi ${rental.client},`, "", `Invoice ${id} for your gear rental${dates ? ` (${dates})` : ""}.`, "", ...lines.map((li) => `${li.description} × ${li.qty} — $${li.amount.toLocaleString()}`), "", `Total: $${total.toLocaleString()}`, deposit ? `Deposit due: $${deposit.toLocaleString()}` : "", template?.notes || ""].filter((line) => line !== undefined).join("\n");
-      openMailDraft(rental.email, `Invoice ${id}`, body);
-      setToast("Invoice saved and email opened.");
+      const branded = brandingProfileForRecord(profile, businesses, created, { rentals });
+      await sendInvoiceEmail({ invoice: created, profile: branded, paymentMethods, sendClientEmail, setEmailSendLog, kind: "invoice" });
+      setToast("Invoice saved and emailed.");
     } else setToast("Invoice saved. Add an email on the rental to send it.");
   };
   const sendContract = (rental) => {
@@ -30387,7 +30534,7 @@ const StandaloneClientPortal = ({ eventId, token, djHandle, embedded = false, in
       PortalContractSection={PortalContractSection}
       iStyle={iStyle}
       embedded={embedded}
-      focusedPage={focusedPage}
+      focusedPage={formOnly || data?.formOnly ? "questionnaire" : focusedPage}
     />
   );
 };
@@ -31695,7 +31842,7 @@ const ClientPortalsHub = ({ setSection }) => {
 };
 
 /** Public rental client portal — separate from event /app/portal. */
-const StandaloneRentalPortal = ({ rentalId, token, djHandle, initialPage = null }) => {
+const StandaloneRentalPortal = ({ rentalId, token, djHandle, initialPage = null, formOnly = false }) => {
   const startPage = RENTAL_PORTAL_PAGE_SLUGS.has(String(initialPage || "").toLowerCase())
     ? String(initialPage).toLowerCase()
     : "home";
@@ -31880,12 +32027,13 @@ const StandaloneRentalPortal = ({ rentalId, token, djHandle, initialPage = null 
 
   return (
     <ClientRentalPortalUI
-      section={section}
-      setSection={setSection}
+      section={formOnly || data?.formOnly ? "questionnaire" : section}
+      setSection={formOnly || data?.formOnly ? () => {} : setSection}
       profile={profile}
       rental={rental}
-      contracts={contracts}
-      invoices={invoices}
+      contracts={formOnly || data?.formOnly ? [] : contracts}
+      invoices={formOnly || data?.formOnly ? [] : invoices}
+      focusedPage={formOnly || data?.formOnly ? "questionnaire" : null}
       questionnaire={{
         questions: qQuestions,
         sections: qSections,
@@ -36545,7 +36693,7 @@ const AppInner = () => {
             <StandaloneQuestionnaire />
           ) : rentalPortalId && rentalPortalToken ? (
             <ErrorBoundary>
-              <StandaloneRentalPortal rentalId={rentalPortalId} token={rentalPortalToken} djHandle={rentalPortalHandle} initialPage={rentalPortalPage} />
+              <StandaloneRentalPortal rentalId={rentalPortalId} token={rentalPortalToken} djHandle={rentalPortalHandle} initialPage={rentalPortalPage} formOnly={!!rentalQParsed} />
             </ErrorBoundary>
           ) : portalEventId && portalToken ? (
             <ErrorBoundary>

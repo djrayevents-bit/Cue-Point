@@ -24,7 +24,12 @@ function brandingProfileForBusiness(profile, business) {
     website: business.website || (business.kind === "dj" ? base.website : "") || "",
     address: business.documentAddress || base.address || "",
     paymentTerms: business.paymentTerms || "",
+    venmo: business.venmo || base.venmo || "",
+    instagram: business.instagram || (business.kind === "dj" ? base.instagram : "") || "",
     businessId: business.id,
+    salesTaxEnabled: business.salesTaxEnabled === true,
+    salesTaxRate: Number(business.salesTaxRate) || 0,
+    salesTaxLabel: business.salesTaxLabel || "Sales tax",
   };
 }
 

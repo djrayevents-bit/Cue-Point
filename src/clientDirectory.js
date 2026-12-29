@@ -224,6 +224,7 @@ export function isUnsignedContract(contract) {
 export function isUnpaidInvoice(invoice) {
   if (!invoice) return false;
   if (PAID_INVOICE.has(invoice.status)) return false;
+  if (invoice.status === "Void" || invoice.status === "Draft") return false;
   return true;
 }
 
