@@ -5,7 +5,7 @@ const { resolveEmailHtml } = require("./_lib/emailHtml");
 const { isPartnerUser, rejectUnlessOwner } = require("./_lib/partnerAccess");
 const { isRateLimited } = require("./_lib/rateLimit");
 
-const CONTACT_KEYS = ["leads", "clients", "events", "djProfile"];
+const CONTACT_KEYS = ["leads", "clients", "events", "djProfile", "rentals"];
 
 function normEmail(s) {
   return String(s || "").trim().toLowerCase();
@@ -42,6 +42,11 @@ function collectContactEmails(rows) {
         addEmail(emails, ev?.clientEmail);
         addEmail(emails, ev?.email);
         for (const ct of ev?.contacts || []) addEmail(emails, ct?.email);
+      }
+    } else if (key === "rentals") {
+      for (const rental of value) {
+        addEmail(emails, rental?.email);
+        for (const ct of rental?.contacts || []) addEmail(emails, ct?.email);
       }
     }
   }

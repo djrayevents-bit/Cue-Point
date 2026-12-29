@@ -17,6 +17,7 @@ import TimeInput from './components/TimeInput';
 import ClientEventPortalUI from './components/ClientEventPortalUI';
 import ClientRentalQuestionnaire from './components/ClientRentalQuestionnaire';
 import ClientRentalPortalUI from './components/ClientRentalPortalUI';
+import RentalHandoffPanel from './components/RentalHandoff';
 import CuePointLogo from './components/CuePointLogo';
 import { LIGHT_THEME, BRAND_GRADIENT, BRAND_ACCENT, BRAND_ACCENT_SOFT, BRAND_INK, BRAND_FONT, BRAND_RADIUS, BRAND_SHADOW, TYPE, CATEGORY_TINTS } from './brand';
 import {
@@ -2341,7 +2342,7 @@ const getEventPortalShareUrl = (profile, eventId, portalTokens, setPortalTokens,
 
 const RENTAL_Q_TOKEN_INDEX_PREFIX = "rentalQToken:";
 
-const RENTAL_PORTAL_PAGE_SLUGS = new Set(["questionnaire", "gear", "documents", "payment", "messages", "home"]);
+const RENTAL_PORTAL_PAGE_SLUGS = new Set(["questionnaire", "gear", "documents", "payment", "messages", "home", "handoff"]);
 
 const buildRentalPortalLink = (handle, rentalId, token, page) => {
   const h = encodeURIComponent(String(handle || "dj"));
@@ -23453,7 +23454,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
   const {
     invoices, contracts, invoiceTemplates, equipment, setRentals, events, rentals,
     customQuestionnaires, questionnaireInstances, setQuestionnaireInstances,
-    rentalQuestionnaireTokens, setRentalQuestionnaireTokens,
+    rentalQuestionnaireTokens, setRentalQuestionnaireTokens, setInvoices, setEmailSendLog,
   } = useApp();
   const { profile } = useProfile();
   const isPhone = useIsPhoneViewport(768);
@@ -23605,7 +23606,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
     ? rental.status
     : isActive ? "Active" : rental.status || "Draft";
   const statusColor = RENTAL_STATUS_COLOR[displayStatus] || C.muted;
-  const TABS = ["Overview", "People", "Gear", "Business", "Messages", "Notes"];
+  const TABS = ["Overview", "People", "Gear", "Handoff", "Business", "Messages", "Notes"];
   const contacts = (rental.contacts || []).length
     ? rental.contacts
     : (rental.client || rental.email || rental.phone
@@ -24010,6 +24011,21 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
               />
             </EDCard>
           </div>
+        )}
+
+        {tab === "Handoff" && (
+          <RentalHandoffPanel
+            rental={rental}
+            C={C}
+            isPhone={isPhone}
+            setRentals={setRentals}
+            setInvoices={setInvoices}
+            makeInvoiceId={makeInvoiceId}
+            sendClientEmail={sendClientEmail}
+            setEmailSendLog={setEmailSendLog}
+            businessName={profile?.businessName || profile?.djName || "CuePoint"}
+            onToast={() => {}}
+          />
         )}
 
         {tab === "Business" && (() => {
@@ -31450,6 +31466,19 @@ const StandaloneRentalPortal = ({ rentalId, token, djHandle, initialPage = null 
       parsePhotoAnswer={parsePhotoAnswer}
       onSignContract={onSignContract}
       messages={data?.messages || []}
+      handoffs={data?.handoffs || null}
+      onSignHandoff={async ({ kind, signerName, signatureData }) => {
+        const res = await fetch("/api/rental-questionnaire-data", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ rentalId, token, action: "signHandoff", kind, signerName, signatureData }),
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok || !payload.ok) {
+          throw new Error(payload.error || "Could not save signature");
+        }
+        cacheWrite({ ...data, handoffs: payload.handoffs || data?.handoffs });
+      }}
       onSendMessage={async (text) => {
         const res = await fetch("/api/rental-questionnaire-data", {
           method: "POST",

@@ -4,6 +4,8 @@ import { CueMark } from "./CuePointLogo";
 import { formatDisplayTime } from "../timeFormat";
 import { invoicePaidAmount } from "../eventMoney";
 import { EsignConsent, FormConsent, PrivacyTermsNotice, PublicLegalFooter, useDocumentTitle, useSessionConsent } from "./PublicLegal";
+import SignaturePad from "./SignaturePad";
+import { HANDOFF_CONDITION_LABEL, formatHandoffStamp } from "../rentalHandoff";
 
 const FONT = BRAND_FONT;
 const PILL = BRAND_RADIUS.pill;
@@ -130,6 +132,8 @@ export default function ClientRentalPortalUI({
   focusedPage = null,
   messages = [],
   onSendMessage,
+  handoffs = null,
+  onSignHandoff,
 }) {
   const brand = profile.brandColor || "#6C4DF6";
   const djName = profile.businessName || profile.djName || "Your DJ";
@@ -143,6 +147,11 @@ export default function ClientRentalPortalUI({
   const [signing, setSigning] = useState(false);
   const [signErr, setSignErr] = useState("");
   const [esignConsent, setEsignConsent] = useState(false);
+  const [handoffKind, setHandoffKind] = useState("checkout");
+  const [handoffName, setHandoffName] = useState(clientName || "");
+  const [handoffSig, setHandoffSig] = useState("");
+  const [handoffBusy, setHandoffBusy] = useState(false);
+  const [handoffErr, setHandoffErr] = useState("");
   const [qConsent, setQConsent] = useSessionConsent("cuepoint_rental_q_consent");
   useDocumentTitle(`Rental portal — ${profile.businessName || profile.djName || "Rentals & Productions"}`);
 
@@ -190,6 +199,7 @@ export default function ClientRentalPortalUI({
     { id: "gear", label: "Gear", icon: ICONS.gear, badge: gearItems.length || null },
     qTotal > 0 && { id: "questionnaire", label: "Form", icon: ICONS.questionnaire, badge: qLeft || null },
     { id: "documents", label: "Documents", icon: ICONS.documents, badge: contract && contract.status !== "Signed" ? 1 : null },
+    (handoffs?.checkout || handoffs?.checkin) && { id: "handoff", label: "Handoff", icon: ICONS.check, badge: ((handoffs?.checkout && !handoffs.checkout.signed) || (handoffs?.checkin && !handoffs.checkin.signed)) ? 1 : null },
     invoices.length > 0 && { id: "payment", label: "Payments", icon: ICONS.payments, badge: due > 0 ? 1 : null },
     { id: "messages", label: "Messages", icon: ICONS.documents },
   ].filter(Boolean).filter((item) => !focusedPage || item.id === focusedPage);
@@ -316,6 +326,12 @@ export default function ClientRentalPortalUI({
       )}
       {contract && contract.status !== "Signed" && (
         <TaskRow title="Sign your rental agreement" sub={contract.name || "Contract ready"} ctaLabel="Sign" onClick={() => go("documents")} brand={brand} color="#16A34A" />
+      )}
+      {handoffs?.checkout && !handoffs.checkout.signed && (
+        <TaskRow title="Sign checkout handoff" sub="Confirm the gear and condition you received" ctaLabel="Sign" onClick={() => { setHandoffKind("checkout"); go("handoff"); }} brand={brand} color="#16A34A" />
+      )}
+      {handoffs?.checkin && !handoffs.checkin.signed && (
+        <TaskRow title="Sign return handoff" sub="Confirm the gear and condition you returned" ctaLabel="Sign" onClick={() => { setHandoffKind("checkin"); go("handoff"); }} brand={brand} color="#16A34A" />
       )}
       {due > 0 && (
         <TaskRow title="Review payment" sub={`${dollars(due)} remaining`} ctaLabel="View" onClick={() => go("payment")} brand={brand} color="#EA580C" />
@@ -528,6 +544,126 @@ export default function ClientRentalPortalUI({
     </div>
   );
 
+  const activeHandoff = handoffKind === "checkin" ? handoffs?.checkin : handoffs?.checkout;
+  const signHandoff = async () => {
+    if (!activeHandoff || activeHandoff.signed || !handoffSig || !String(handoffName).trim()) return;
+    setHandoffBusy(true);
+    setHandoffErr("");
+    try {
+      await onSignHandoff?.({
+        kind: handoffKind,
+        signerName: String(handoffName).trim(),
+        signatureData: handoffSig,
+      });
+    } catch (e) {
+      setHandoffErr(e?.message || "Could not save signature.");
+    } finally {
+      setHandoffBusy(false);
+    }
+  };
+  const handoffPage = (
+    <div>
+      <h2 style={{ margin: "0 0 6px", fontSize: 22, fontWeight: 900 }}>Handoff</h2>
+      <p style={{ margin: "0 0 16px", fontSize: 13, color: "#6B6B76" }}>Review photos and condition, then sign.</p>
+      <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
+        {["checkout", "checkin"].map((id) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => { setHandoffKind(id); setHandoffSig(""); setHandoffErr(""); }}
+            style={{
+              flex: 1, minHeight: 44, borderRadius: 12, cursor: "pointer", fontFamily: FONT, fontWeight: 800,
+              border: `1px solid ${handoffKind === id ? brand : "#E4E4EA"}`,
+              background: handoffKind === id ? tint(brand, 0.12) : "#fff",
+              color: handoffKind === id ? brand : "#16161A",
+            }}
+          >
+            {id === "checkin" ? "Return" : "Checkout"}
+          </button>
+        ))}
+      </div>
+      {!activeHandoff ? (
+        <Card><div style={{ fontSize: 13, color: "#6B6B76" }}>This handoff is not ready yet.</div></Card>
+      ) : (
+        <>
+          <Card style={{ marginBottom: 12 }}>
+            {(activeHandoff.items || []).map((item, i) => (
+              <div key={item.itemId || i} style={{ padding: "10px 0", borderBottom: i < activeHandoff.items.length - 1 ? "1px solid #EEEEF2" : "none" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                  <div style={{ fontWeight: 700 }}>{item.name}</div>
+                  <div style={{ fontWeight: 800 }}>×{handoffKind === "checkin" ? item.qtyBack : item.qtyOut}</div>
+                </div>
+                <div style={{ fontSize: 12, color: "#6B6B76", marginTop: 4 }}>
+                  {HANDOFF_CONDITION_LABEL[item.condition] || item.condition}
+                  {item.notes ? ` · ${item.notes}` : ""}
+                </div>
+              </div>
+            ))}
+          </Card>
+          <Card style={{ marginBottom: 12 }}>
+            <div style={{ fontWeight: 800, marginBottom: 8 }}>Photos</div>
+            {(activeHandoff.photos || []).length === 0 ? (
+              <div style={{ fontSize: 13, color: "#6B6B76" }}>No photos on this handoff.</div>
+            ) : (
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                {activeHandoff.photos.map((photo) => (
+                  <div key={photo.id}>
+                    {photo.url ? <img src={photo.url} alt="" style={{ width: "100%", height: 110, objectFit: "cover", borderRadius: 10 }} /> : <div style={{ height: 110, background: "#F4F4F8", borderRadius: 10 }} />}
+                    <div style={{ fontSize: 11, color: "#6B6B76", marginTop: 4 }}>{formatHandoffStamp(photo.takenAt)}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+          <Card>
+            <div style={{ fontWeight: 800, marginBottom: 6 }}>Sign-off</div>
+            <div style={{ fontSize: 13, color: "#6B6B76", marginBottom: 10 }}>{activeHandoff.acknowledgment}</div>
+            {activeHandoff.signed ? (
+              <div>
+                <div style={{ fontSize: 13, marginBottom: 8 }}>
+                  Signed by <strong>{activeHandoff.signature?.signerName}</strong>
+                  {activeHandoff.signature?.signedAt ? ` · ${formatHandoffStamp(activeHandoff.signature.signedAt)}` : ""}
+                </div>
+                {(activeHandoff.signature?.signatureUrl || activeHandoff.signature?.signatureData) && (
+                  <img
+                    src={activeHandoff.signature.signatureUrl || activeHandoff.signature.signatureData}
+                    alt="Signature"
+                    style={{ maxWidth: 260, border: "1px solid #EEEEF2", borderRadius: 8 }}
+                  />
+                )}
+              </div>
+            ) : (
+              <>
+                <label htmlFor="portal-handoff-name" style={{ display: "block", fontSize: 11, fontWeight: 700, color: "#4B4B55", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>Full name</label>
+                <input
+                  id="portal-handoff-name"
+                  value={handoffName}
+                  onChange={(e) => setHandoffName(e.target.value)}
+                  style={{ width: "100%", boxSizing: "border-box", padding: "11px 12px", marginBottom: 12, border: "1px solid #E4E4EA", borderRadius: BRAND_RADIUS.field, fontFamily: FONT, fontSize: 14 }}
+                />
+                <SignaturePad value={handoffSig} onChange={setHandoffSig} brand={brand} />
+                {handoffErr && <div role="alert" style={{ color: "#B91C1C", fontSize: 13, margin: "10px 0" }}>{handoffErr}</div>}
+                <button
+                  type="button"
+                  disabled={handoffBusy || !handoffSig || !String(handoffName).trim()}
+                  onClick={signHandoff}
+                  style={{
+                    width: "100%", marginTop: 12, padding: "13px 16px", border: "none", borderRadius: 12,
+                    background: brand, color: "#fff", fontWeight: 800, fontSize: 14, fontFamily: FONT,
+                    cursor: handoffBusy ? "wait" : "pointer",
+                    opacity: (handoffBusy || !handoffSig || !String(handoffName).trim()) ? 0.6 : 1,
+                  }}
+                >
+                  {handoffBusy ? "Saving…" : "Save signature"}
+                </button>
+              </>
+            )}
+          </Card>
+        </>
+      )}
+    </div>
+  );
+
   const payment = (
     <div>
       <h2 style={{ margin: "0 0 6px", fontSize: 22, fontWeight: 900 }}>Payments</h2>
@@ -610,6 +746,7 @@ export default function ClientRentalPortalUI({
   const body = active === "gear" ? gear
     : active === "questionnaire" ? questionnairePage
     : active === "documents" ? documents
+    : active === "handoff" ? handoffPage
     : active === "payment" ? payment
     : active === "messages" ? messagesPage
     : home;
