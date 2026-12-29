@@ -376,8 +376,13 @@ const OutfitMixer = ({ wardrobe, events, outfits, setOutfits, includeDirty, setI
     setRating(null);
   };
 
-  const rate = async () => {
-    const local = suggestWardrobeSwaps(pieces, wardrobe, { includeDirty, limit: 3 });
+  const piecesFromPicks = (nextPicks) => OUTFIT_SLOTS.map((slot) => {
+    const item = (wardrobe || []).find((w) => String(w.id) === String(nextPicks[slot.id]));
+    return item ? { slot: slot.id, item } : null;
+  }).filter(Boolean);
+
+  const ratePieces = async (nextPieces) => {
+    const local = suggestWardrobeSwaps(nextPieces, wardrobe, { includeDirty, limit: 3 });
     setRating({
       score: local.current.score,
       reason: local.current.reason,
@@ -389,15 +394,21 @@ const OutfitMixer = ({ wardrobe, events, outfits, setOutfits, includeDirty, setI
     setRatingBusy(true);
     try {
       const ai = await requestWardrobeStyleRating({
-        pieces: pieces.map((p) => ({ slot: p.slot, itemId: p.item.id })),
+        pieces: nextPieces.map((p) => ({ slot: p.slot, itemId: p.item.id })),
         includeDirty,
       });
-      setRating(ai);
+      setRating({
+        ...ai,
+        score: ai.score ?? local.current.score,
+        reason: ai.reason || local.current.reason,
+      });
     } catch {
       /* keep deterministic result */
     }
     setRatingBusy(false);
   };
+
+  const rate = async () => ratePieces(pieces);
 
   const saveOutfit = async () => {
     const name = saveName.trim() || `Look ${new Date().toLocaleDateString()}`;
@@ -417,8 +428,9 @@ const OutfitMixer = ({ wardrobe, events, outfits, setOutfits, includeDirty, setI
 
   const applySwap = (swap) => {
     if (!swap?.slot || swap.toId == null) return;
-    setPicks((p) => ({ ...p, [swap.slot]: swap.toId }));
-    setRating(null);
+    const nextPicks = { ...picks, [swap.slot]: swap.toId };
+    setPicks(nextPicks);
+    ratePieces(piecesFromPicks(nextPicks));
   };
 
   return (

@@ -15,6 +15,7 @@ export const NAMED_COLORS = [
   { name: "Brown", hex: "#6F4E37" },
   { name: "Chocolate", hex: "#3D2314" },
   { name: "Navy", hex: "#1B2A4A" },
+  { name: "Denim", hex: "#4A6A8A" },
   { name: "Blue", hex: "#2F5DAA" },
   { name: "Royal Blue", hex: "#2B4C9B" },
   { name: "Sky Blue", hex: "#7EB6D9" },
