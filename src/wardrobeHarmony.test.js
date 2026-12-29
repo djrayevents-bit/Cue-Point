@@ -90,6 +90,16 @@ const screenshotPieces = [
 const screenshotSwaps = suggestWardrobeSwaps(screenshotPieces, wardrobe, { includeDirty: false, limit: 3 });
 assert(screenshotSwaps.swaps.length >= 1, "green pants look should get a swap suggestion");
 assert(screenshotSwaps.swaps.some((s) => s.toId === 10 || s.toId === 11 || s.toId === 8), "swap should move off the clashing green or red");
+assert(screenshotSwaps.swaps.every((s) => s.reason && !/weakest pairing/i.test(s.reason)), "swap reasons must not repeat the weakest-pairing problem");
+const tanSwap = screenshotSwaps.swaps.find((s) => s.toId === 11);
+assert(tanSwap, "tan trousers should be suggested for the green-pants clash");
+assert(/tan pants/i.test(tanSwap.reason), `tan swap should name the piece, got ${tanSwap.reason}`);
+assert(/neutral|accent|60-30-10|complementary|clash/i.test(tanSwap.reason), `tan swap should explain why it helps, got ${tanSwap.reason}`);
+const whiteSwap = screenshotSwaps.swaps.find((s) => s.toId === 8);
+if (whiteSwap) {
+  assert(!/weakest pairing/i.test(whiteSwap.reason), `white shirt swap must explain the help, got ${whiteSwap.reason}`);
+  assert(/white shirt|neutral|accent|saturated|clash/i.test(whiteSwap.reason), `white shirt swap should say why it helps, got ${whiteSwap.reason}`);
+}
 
 assert(slotForItem({ category: "Suit Jacket" }) === "outer", "jacket maps to outer");
 assert(slotForItem({ category: "Dress Shirt" }) === "top", "shirt maps to top");

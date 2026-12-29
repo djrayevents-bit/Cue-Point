@@ -297,6 +297,48 @@ export const scoreOutfitHarmony = (pieces = []) => {
 
 const clonePieces = (pieces) => (pieces || []).map((p) => ({ ...p, item: p.item }));
 
+const chromaticNamesFromScore = (scored) => {
+  const names = [];
+  (scored?.colors || []).forEach((c) => {
+    const described = describeColor(c.hex, c.name);
+    if (described && !described.neutral && !names.includes(described.name)) names.push(described.name);
+  });
+  return names;
+};
+
+/** Explain why a suggested swap improves the look, not why the old look failed. */
+export const explainSwapHelp = (beforePieces, afterPieces, swapItem) => {
+  const before = scoreOutfitHarmony(beforePieces);
+  const after = scoreOutfitHarmony(afterPieces);
+  const name = swapItem?.name || "This piece";
+  const afterChromatics = chromaticNamesFromScore(after);
+  const beforeClash = before.weakest?.kind === "clash";
+  const afterClash = after.weakest?.kind === "clash";
+  const names = (after.colors || []).map((c) => c.name);
+  const navyTan = names.some((n) => /navy/i.test(n)) && names.some((n) => /tan|camel|khaki|beige|denim/i.test(n));
+
+  if (beforeClash && !afterClash && afterChromatics.length <= 1) {
+    const accent = afterChromatics[0] || "accent";
+    return `${name}: neutral base lets the ${accent.toLowerCase()} be the single accent, 60-30-10.`;
+  }
+  if (beforeClash && !afterClash && navyTan) {
+    return `${name}: navy + tan is a classic complementary pairing, and the clash is gone.`;
+  }
+  if (beforeClash && !afterClash) {
+    return `${name} removes the ${before.weakest.a} and ${before.weakest.b} clash, so the look reads cleaner.`;
+  }
+  if (beforeClash && after.score > before.score) {
+    return `${name} drops one competing saturated piece, so fewer accents fight for attention.`;
+  }
+  if (navyTan && after.score > before.score) {
+    return `${name}: navy + tan is a classic complementary pairing.`;
+  }
+  if (afterChromatics.length <= 1 && after.score > before.score) {
+    return `${name} settles the palette around one accent, closer to 60-30-10.`;
+  }
+  return `${name} raises the look from ${before.score} to ${after.score} by balancing the colors.`;
+};
+
 /**
  * Suggest 1–3 swaps from the owner's wardrobe that raise the harmony score.
  */
@@ -323,7 +365,7 @@ export const suggestWardrobeSwaps = (pieces = [], wardrobe = [], { includeDirty 
           toId: item.id,
           toName: item.name,
           score: scored.score,
-          reason: scored.reason,
+          reason: explainSwapHelp(pieces, next, item),
           gain: scored.score - current.score,
         });
       }
@@ -369,8 +411,8 @@ export const suggestWardrobeSwaps = (pieces = [], wardrobe = [], { includeDirty 
                 score: scored.score,
                 reason: scored.reason,
                 swaps: [
-                  { slot: pieces[i].slot, fromId: pieces[i].item?.id ?? null, fromName: pieces[i].item?.name || "", toId: a.id, toName: a.name, score: scored.score, reason: scored.reason, gain: scored.score - current.score },
-                  { slot: pieces[j].slot, fromId: pieces[j].item?.id ?? null, fromName: pieces[j].item?.name || "", toId: b.id, toName: b.name, score: scored.score, reason: scored.reason, gain: scored.score - current.score },
+                  { slot: pieces[i].slot, fromId: pieces[i].item?.id ?? null, fromName: pieces[i].item?.name || "", toId: a.id, toName: a.name, score: scored.score, reason: explainSwapHelp(pieces, next, a), gain: scored.score - current.score },
+                  { slot: pieces[j].slot, fromId: pieces[j].item?.id ?? null, fromName: pieces[j].item?.name || "", toId: b.id, toName: b.name, score: scored.score, reason: explainSwapHelp(pieces, next, b), gain: scored.score - current.score },
                 ],
               };
             }

@@ -45,6 +45,8 @@ const suggestion = suggestWardrobeSwaps(
   ],
 );
 assert(suggestion.swaps.some((s) => s.toId === 10), "suggests owned white shirt over clash");
+assert(suggestion.swaps.every((s) => s.reason && !/weakest pairing/i.test(s.reason)), "swap reasons explain the improvement");
+assert(/white shirt/i.test(suggestion.swaps.find((s) => s.toId === 10).reason), "white shirt swap names the piece");
 
 const chat = readFileSync(join(__dirname, "../cue/chat.js"), "utf8");
 assert(chat.includes("isWardrobeStyleRequest"), "chat handler routes wardrobe style");
