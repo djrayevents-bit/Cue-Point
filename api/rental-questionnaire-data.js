@@ -13,6 +13,11 @@ const { brandingProfileForRecord } = require("./_lib/businesses");
 const { publicQuestionnaireTemplate, publicQuestionnaireInstance } = require("./_lib/publicProfile");
 const { sanitizeSignerName, sanitizeSignatureData, serverSignedAt } = require("./_lib/signature");
 const { appendPortalMessage, publicPortalMessage, publicPortalMessages } = require("./_lib/portalMessages");
+const {
+  applyPortalHandoffSignature,
+  publicHandoffsForRental,
+  signedUrlMap,
+} = require("./_lib/rentalHandoff");
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -224,7 +229,7 @@ module.exports = async function handler(req, res) {
   const djUserId = access.djUserId;
 
   const { action } = req.body || {};
-  const isWrite = action === "submitAnswers" || action === "signContract" || action === "ensureInstance" || action === "sendPortalMessage";
+  const isWrite = action === "submitAnswers" || action === "signContract" || action === "signHandoff" || action === "ensureInstance" || action === "sendPortalMessage";
   if (isWrite) {
     if (await isRateLimited(`rental-portal:write:${ip}:${id}`, { limit: 20, windowMs: 60 * 1000 })) {
       return res.status(429).json({ error: "Too many requests. Please wait a moment." });
@@ -262,24 +267,28 @@ module.exports = async function handler(req, res) {
     .map(publicInvoice)
     .filter(Boolean);
 
-  const buildLoadPayload = () => ({
-    djProfile: publicDjProfile(brandingProfileForRecord(blob.djProfile, blob.businesses, thisRental, { rentals: blob.rentals })),
-    customQuestionnaires: arr(blob.customQuestionnaires).map(publicQuestionnaireTemplate).filter(Boolean),
-    rental: publicRental(thisRental),
-    questionnaireInstances,
-    contracts,
-    invoices,
-    messages: publicPortalMessages(thisRental?.portalMessages),
-    portalSettings: {
-      allowContract: true,
-      allowQuestionnaire: true,
-      allowPayments: false,
-      welcomeMsg: "",
-    },
-  });
+  const buildLoadPayload = async () => {
+    const urls = thisRental ? await signedUrlMap(supabase, djUserId, id, thisRental) : {};
+    return {
+      djProfile: publicDjProfile(brandingProfileForRecord(blob.djProfile, blob.businesses, thisRental, { rentals: blob.rentals })),
+      customQuestionnaires: arr(blob.customQuestionnaires).map(publicQuestionnaireTemplate).filter(Boolean),
+      rental: publicRental(thisRental),
+      handoffs: publicHandoffsForRental(thisRental, urls),
+      questionnaireInstances,
+      contracts,
+      invoices,
+      messages: publicPortalMessages(thisRental?.portalMessages),
+      portalSettings: {
+        allowContract: true,
+        allowQuestionnaire: true,
+        allowPayments: false,
+        welcomeMsg: "",
+      },
+    };
+  };
 
   if (!action || action === "load") {
-    return res.status(200).json(buildLoadPayload());
+    return res.status(200).json(await buildLoadPayload());
   }
 
   if (action === "ensureInstance") {
@@ -425,6 +434,33 @@ module.exports = async function handler(req, res) {
     );
     if (writeErr) return res.status(500).json({ error: "Could not save" });
     return res.status(200).json({ ok: true, contract: publicContract(updated) });
+  }
+
+  if (action === "signHandoff") {
+    if (!thisRental) return res.status(404).json({ error: "Rental not found" });
+    const kind = String(req.body?.kind || "");
+    const applied = applyPortalHandoffSignature(thisRental, {
+      kind,
+      signerName: req.body?.signerName,
+      signatureData: req.body?.signatureData,
+    });
+    if (!applied.ok) return res.status(applied.status || 400).json({ error: applied.error });
+    if (!applied.alreadySigned) {
+      const rentals = arr(blob.rentals).map((row) => (
+        String(row.id) === id ? applied.rental : row
+      ));
+      const { error: writeErr } = await supabase.from("user_data").upsert(
+        { user_id: djUserId, key: "rentals", value: rentals, updated_at: new Date().toISOString() },
+        { onConflict: "user_id,key" }
+      );
+      if (writeErr) return res.status(500).json({ error: "Could not save" });
+    }
+    const urls = await signedUrlMap(supabase, djUserId, id, applied.rental);
+    return res.status(200).json({
+      ok: true,
+      alreadySigned: !!applied.alreadySigned,
+      handoffs: publicHandoffsForRental(applied.rental, urls),
+    });
   }
 
   return res.status(400).json({ error: "Unknown action" });
