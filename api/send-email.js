@@ -4,6 +4,7 @@ const { adminNotifyEmail } = require("./_lib/adminEmail");
 const { resolveEmailHtml } = require("./_lib/emailHtml");
 const { isPartnerUser, rejectUnlessOwner } = require("./_lib/partnerAccess");
 const { isRateLimited } = require("./_lib/rateLimit");
+const { isEmailOptedOutInStore } = require("./_lib/contactPrivacy");
 
 const CONTACT_KEYS = ["leads", "clients", "events", "djProfile", "rentals"];
 
@@ -162,6 +163,26 @@ module.exports = async (req, res) => {
   if (!allowed) {
     console.warn("send-email blocked: recipient not on contacts", { userId: user.id, to: normEmail(to) });
     return res.status(403).json({ error: "Recipient not allowed — email must match a lead, client, or event contact on your account." });
+  }
+
+  if (!notifyAdmin && normEmail(to) !== normEmail(user.email)) {
+    try {
+      const { data: rows } = await supabase
+        .from("user_data")
+        .select("key, value")
+        .eq("user_id", user.id)
+        .in("key", CONTACT_KEYS);
+      const store = {};
+      for (const row of rows || []) store[row.key] = row.value;
+      if (isEmailOptedOutInStore(to, store)) {
+        return res.status(403).json({
+          error: "This contact opted out of email. CuePoint will not send them messages.",
+          code: "EMAIL_OPT_OUT",
+        });
+      }
+    } catch (err) {
+      console.warn("send-email opt-out lookup:", err.message);
+    }
   }
 
   const profile = await loadDjProfile(supabase, user.id);

@@ -3,7 +3,9 @@ import CuePointLogo from "./CuePointLogo";
 import { BRAND_ACCENT, BRAND_ACCENT_SOFT, BRAND_FONT, BRAND_GRADIENT, BRAND_INK, LIGHT_THEME } from "../brand";
 import { FormConsent, PublicLegalFooter, useDocumentTitle } from "./PublicLegal";
 import {
+  DEFAULT_PARTNER_SHARE,
   ownerWaitingCount,
+  partnerSharePreview,
   partnerStatusLabel,
   partnerStatusTone,
   partnerWaitingCount,
@@ -57,6 +59,45 @@ function useNarrow(breakpoint = 640) {
     return () => window.removeEventListener("resize", onChange);
   }, [breakpoint]);
   return narrow;
+}
+
+export function PartnerSharePreview({ event, share, onShareChange }) {
+  const preview = partnerSharePreview(event, share);
+  if (!event || !preview) return null;
+  const toggle = (key) => onShareChange?.({ ...share, [key]: !share?.[key] });
+  const row = (label, value) => (
+    <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13, padding: "4px 0" }}>
+      <span style={{ color: C.muted }}>{label}</span>
+      <span style={{ fontWeight: 700, color: C.text, textAlign: "right" }}>{value || "Not shared"}</span>
+    </div>
+  );
+  return (
+    <div style={{ background: "#F8F7FC", border: `1px solid ${C.border}`, borderRadius: 14, padding: 12, display: "grid", gap: 8 }}>
+      <div style={{ fontWeight: 800, fontSize: 13 }}>What the partner will see</div>
+      {row("Event", preview.event_name)}
+      {row("Client", preview.client_name)}
+      {row("Date", preview.event_date)}
+      {row("Venue", preview.venue)}
+      {row("Client email", preview.client_email)}
+      {row("Client phone", preview.client_phone)}
+      {row("Internal notes", preview.notes)}
+      <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, fontWeight: 600 }}>
+        <input type="checkbox" checked={!!share?.shareClientEmail} onChange={() => toggle("shareClientEmail")} />
+        Share client email
+      </label>
+      <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, fontWeight: 600 }}>
+        <input type="checkbox" checked={!!share?.shareClientPhone} onChange={() => toggle("shareClientPhone")} />
+        Share client phone
+      </label>
+      <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, fontWeight: 600 }}>
+        <input type="checkbox" checked={!!share?.shareInternalNotes} onChange={() => toggle("shareInternalNotes")} />
+        Share internal notes
+      </label>
+      <div style={{ fontSize: 12, color: C.muted, lineHeight: 1.45 }}>
+        Email, phone, and internal notes stay hidden unless you tick them.
+      </div>
+    </div>
+  );
 }
 
 function StatusPill({ status }) {
@@ -364,6 +405,7 @@ export function OwnerPartnerDesk({ events, setEvents, setActiveBusinessId, onOpe
   const [email, setEmail] = useState("");
   const [eventId, setEventId] = useState("");
   const [ownerComment, setOwnerComment] = useState("");
+  const [partnerShare, setPartnerShare] = useState({ ...DEFAULT_PARTNER_SHARE });
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [busy, setBusy] = useState(false);
@@ -418,7 +460,7 @@ export function OwnerPartnerDesk({ events, setEvents, setActiveBusinessId, onOpe
     }
     setBusy(true);
     try {
-      const sent = await sendOwnerEventForApproval(ev, ownerComment);
+      const sent = await sendOwnerEventForApproval(ev, ownerComment, partnerShare);
       const toPartnerEmail = partnerEmailFor(sent);
       if (toPartnerEmail) {
         await notifyPartnerDesk({
@@ -512,7 +554,7 @@ export function OwnerPartnerDesk({ events, setEvents, setActiveBusinessId, onOpe
           <div style={{ fontWeight: 800, marginBottom: 8 }}>Send an event for approval</div>
           <form onSubmit={sendForApproval} style={{ display: "grid", gap: 10 }}>
             <label htmlFor="partner-desk-event" style={labelStyle}>Event</label>
-            <select id="partner-desk-event" value={eventId} onChange={(e) => setEventId(e.target.value)} style={fieldStyle} required>
+            <select id="partner-desk-event" value={eventId} onChange={(e) => { setEventId(e.target.value); setPartnerShare({ ...DEFAULT_PARTNER_SHARE }); }} style={fieldStyle} required>
               <option value="">Choose an event</option>
               {eventOptions.map((ev) => (
                 <option key={ev.id} value={ev.id}>
@@ -520,6 +562,13 @@ export function OwnerPartnerDesk({ events, setEvents, setActiveBusinessId, onOpe
                 </option>
               ))}
             </select>
+            {eventId ? (
+              <PartnerSharePreview
+                event={eventOptions.find((item) => String(item.id) === String(eventId))}
+                share={partnerShare}
+                onShareChange={setPartnerShare}
+              />
+            ) : null}
             <label htmlFor="partner-desk-note" style={labelStyle}>Note for the partner (optional)</label>
             <textarea
               id="partner-desk-note"
@@ -559,7 +608,7 @@ export function OwnerPartnerDesk({ events, setEvents, setActiveBusinessId, onOpe
                   setEventId(String(ev.id));
                   setBusy(true);
                   try {
-                    const sent = await sendOwnerEventForApproval(ev, ownerComment || row.owner_comment || "");
+                    const sent = await sendOwnerEventForApproval(ev, ownerComment || row.owner_comment || "", partnerShare);
                     const toPartnerEmail = partnerEmailFor(sent);
                     if (toPartnerEmail) {
                       await notifyPartnerDesk({

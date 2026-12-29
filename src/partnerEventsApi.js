@@ -44,8 +44,8 @@ export async function decidePartnerRequest(id, { status, comment }) {
   return data;
 }
 
-export async function sendOwnerEventForApproval(event, ownerComment) {
-  const snap = snapshotFromOwnerEvent(event);
+export async function sendOwnerEventForApproval(event, ownerComment, share) {
+  const snap = snapshotFromOwnerEvent(event, share);
   if (!snap?.event_name) throw new Error("Pick an event to send.");
   const existing = await supabase
     .from(TABLE)

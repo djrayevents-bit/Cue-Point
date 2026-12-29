@@ -8,6 +8,7 @@ const { adminNotifyEmail } = require("./_lib/adminEmail");
 const { isRateLimited, clientIp } = require("./_lib/rateLimit");
 const { verifyTurnstile, turnstileTokenFromBody } = require("./_lib/turnstile");
 const { DJ_RAY_BUSINESS_ID, isPublicDateUnavailable } = require("./_lib/businesses");
+const { bookingConsentFromBody } = require("./_lib/contactPrivacy");
 
 
 const WINDOW_MS = 15 * 60 * 1000;
@@ -229,9 +230,14 @@ module.exports = async (req, res) => {
     return res.status(403).json({ error: captcha.error || "Captcha failed" });
   }
 
+  const consent = bookingConsentFromBody(body);
+  if (consent.error) return res.status(400).json({ error: consent.error });
+
   const built = buildLead(body);
   if (built.error) return res.status(400).json({ error: built.error });
   const { lead } = built;
+  Object.assign(lead, consent.consent);
+  lead.id = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
   const supabase = createClient(
     process.env.SUPABASE_URL,
@@ -307,32 +313,64 @@ module.exports = async (req, res) => {
       }
     }
 
-    const { data: leadsRow, error: leadsErr } = await supabase
-      .from("user_data")
-      .select("value")
-      .eq("user_id", matchedUserId)
-      .eq("key", "leads")
-      .maybeSingle();
-    if (leadsErr) {
-      console.error("booking-submit leads read:", leadsErr.message);
-      return res.status(500).json({ error: "Submit failed" });
+    let wroteLead = false;
+    for (let attempt = 0; attempt < 5 && !wroteLead; attempt += 1) {
+      const { data: leadsRow, error: leadsErr } = await supabase
+        .from("user_data")
+        .select("value, updated_at")
+        .eq("user_id", matchedUserId)
+        .eq("key", "leads")
+        .maybeSingle();
+      if (leadsErr) {
+        console.error("booking-submit leads read:", leadsErr.message);
+        return res.status(500).json({ error: "Submit failed" });
+      }
+
+      const existing = Array.isArray(leadsRow?.value) ? leadsRow.value : [];
+      if (existing.some((row) => String(row?.id) === String(lead.id))) {
+        wroteLead = true;
+        break;
+      }
+      const merged = [lead, ...existing];
+      const updated_at = new Date().toISOString();
+
+      if (!leadsRow) {
+        const { error: insertErr } = await supabase.from("user_data").insert({
+          user_id: matchedUserId,
+          key: "leads",
+          value: merged,
+          updated_at,
+        });
+        if (!insertErr) {
+          wroteLead = true;
+          break;
+        }
+        if (insertErr.code !== "23505") {
+          console.error("booking-submit leads insert:", insertErr.message);
+          return res.status(500).json({ error: "Submit failed" });
+        }
+        continue;
+      }
+
+      const { data: updatedRows, error: writeErr } = await supabase
+        .from("user_data")
+        .update({ value: merged, updated_at })
+        .eq("user_id", matchedUserId)
+        .eq("key", "leads")
+        .eq("updated_at", leadsRow.updated_at)
+        .select("updated_at");
+      if (writeErr) {
+        console.error("booking-submit leads write:", writeErr.message);
+        return res.status(500).json({ error: "Submit failed" });
+      }
+      if (Array.isArray(updatedRows) && updatedRows.length) {
+        wroteLead = true;
+        break;
+      }
     }
-
-    const existing = Array.isArray(leadsRow?.value) ? leadsRow.value : [];
-    const merged = [lead, ...existing];
-
-    const { error: writeErr } = await supabase.from("user_data").upsert(
-      {
-        user_id: matchedUserId,
-        key: "leads",
-        value: merged,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "user_id,key" }
-    );
-    if (writeErr) {
-      console.error("booking-submit leads write:", writeErr.message);
-      return res.status(500).json({ error: "Submit failed" });
+    if (!wroteLead) {
+      console.error("booking-submit leads write: concurrent update retries exhausted");
+      return res.status(503).json({ error: "Could not save that inquiry. Please try again." });
     }
 
     // Soft-start notify via Resend (server-side; no visitor session).

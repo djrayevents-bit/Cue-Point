@@ -9,7 +9,12 @@ export function matchesQuery(query, fields) {
 }
 
 export function eventSearchFields(ev) {
-  return [ev?.name, ev?.client, ev?.venue, ev?.type, ev?.eventType, ev?.city, ev?.location, ev?.status, ev?.date];
+  const vendorBits = (ev?.vendors || []).flatMap((v) => [v?.name, v?.company, v?.role, v?.type, v?.phone, v?.email, v?.notes]);
+  return [
+    ev?.name, ev?.client, ev?.venue, ev?.type, ev?.eventType, ev?.city, ev?.location, ev?.status, ev?.date,
+    ev?.venueFull?.contact, ev?.venueFull?.phone, ev?.venueFull?.email, ev?.venueFull?.contactEmail,
+    ...vendorBits,
+  ];
 }
 
 export function rentalSearchFields(rental) {

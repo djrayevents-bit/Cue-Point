@@ -122,12 +122,19 @@ function publicMusic(music) {
 
 function publicContacts(contacts) {
   if (!Array.isArray(contacts)) return [];
-  return contacts.map((c) => ({
-    first: c?.first || "",
-    last: c?.last || "",
-    email: c?.email || "",
-    phone: c?.phone || "",
-  }));
+  return contacts.map((c, index) => {
+    const showOnPortal = index === 0
+      ? c?.showOnPortal !== false
+      : c?.showOnPortal === true;
+    return {
+      first: c?.first || "",
+      last: c?.last || "",
+      email: showOnPortal ? (c?.email || "") : "",
+      phone: showOnPortal ? (c?.phone || "") : "",
+      relationship: c?.relationship || "",
+      showOnPortal,
+    };
+  });
 }
 
 function publicSelectedAddonsData(rows) {

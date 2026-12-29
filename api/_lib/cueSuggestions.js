@@ -17,6 +17,8 @@ const DEFAULT_SETTINGS = {
   rentalReminder: true,
 };
 
+const { isEmailOptedOutInStore } = require("./contactPrivacy");
+
 const CLOSED_LEAD_STAGES = new Set(["Booked", "Lost"]);
 const PAID_INVOICE = new Set(["Paid", "Draft"]);
 const OPEN_EVENT = new Set(["Confirmed", "Pending", "Lead"]);
@@ -268,6 +270,8 @@ function generateCueSuggestions(input = {}) {
   const clients = Array.isArray(input.clients) ? input.clients : [];
   const businesses = Array.isArray(input.businesses) ? input.businesses : [];
   const profile = input.profile || {};
+  const optOutStore = { leads, invoices, events, rentals, clients };
+  const emailBlocked = (email) => isEmailOptedOutInStore(email, optOutStore);
   const out = [];
 
   const push = (row) => {
@@ -283,6 +287,7 @@ function generateCueSuggestions(input = {}) {
       if (CLOSED_LEAD_STAGES.has(stage) || lead.status === "Lost" || lead.status === "Booked") continue;
       const email = leadEmail(lead);
       if (!email) continue;
+      if (emailBlocked(email) || lead.emailOptOut) continue;
       const brand = brandingFor(businesses, profile, lead.businessId);
       const lastYmd = leadLastTouchYmd(lead, today, timeZone);
       const quietDays = lastYmd ? daysBetweenYmd(lastYmd, today) : null;
@@ -344,6 +349,7 @@ function generateCueSuggestions(input = {}) {
       if (!overdue) continue;
       const email = invoiceEmail(inv, events, clients);
       if (!email) continue;
+      if (emailBlocked(email) || inv.emailOptOut) continue;
       const brand = brandingFor(businesses, profile, inv.businessId);
       const draft = templateInvoiceReminder(inv, brand, balance);
       const weekBucket = dueYmd || today;
@@ -384,6 +390,7 @@ function generateCueSuggestions(input = {}) {
       if (!dueYmd || daysBetweenYmd(dueYmd, today) <= 0) continue;
       const email = normEmail(ev.clientEmail);
       if (!email) continue;
+      if (emailBlocked(email) || ev.emailOptOut) continue;
       const brand = brandingFor(businesses, profile, ev.businessId);
       const fakeInv = { client: ev.client, event: ev.name, due: dueYmd };
       const draft = templateInvoiceReminder(fakeInv, brand, balance);

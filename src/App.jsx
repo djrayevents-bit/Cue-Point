@@ -46,6 +46,19 @@ import { CUEPOINT_PRIVATE_OS, PUBLIC_SIGNUP_ENABLED } from './privateOs';
 import { isPartnerUser } from './partnerAccess';
 import { PartnerApp, OwnerPartnerDesk, useOwnerPartnerWaiting } from './components/PartnerPortal';
 import { buildBusinessContextSnapshot, enrichEventForCue, sanitizeCueHistory } from './cueContext';
+import {
+  anonymizeLinkedRecords,
+  contractBelongsToClient,
+  isArchivedClient,
+  isEmailOptedOutInStore,
+  leadMatchesId,
+  linkedRecordsForClient,
+  optedOutNote,
+  phoneDigitsMatch,
+  resolveClientForLead,
+} from './contactPrivacy';
+import { PartnerSharePreview } from './components/PartnerPortal';
+import { DEFAULT_PARTNER_SHARE } from './partnerAccess';
 import { applyTimelineToStore, applyMcScriptsToStore, applyTimelineNoteToStore } from './cueActions';
 import { runAutomationScan, mergeAutomationText, seedBaselineAutomationRuns } from './automationEngine';
 import { AutomationsPage, ensureAutomationsSeeded, shouldClearPrebuiltAutomations, markPrebuiltAutomationsCleared } from './AutomationsPage';
@@ -191,6 +204,20 @@ const sendClientEmail = async ({ to, subject, html, text, context, setEmailSendL
       appendEmailSendLog(setEmailSendLog, { ...logBase, status: "failed", error: "Missing body" });
       return { ok: false, error: "Missing body" };
     }
+    try {
+      const store = {
+        clients: JSON.parse(localStorage.getItem("cuepoint_clients") || "[]"),
+        leads: JSON.parse(localStorage.getItem("cuepoint_leads") || "[]"),
+        events: JSON.parse(localStorage.getItem("cuepoint_events") || "[]"),
+        rentals: JSON.parse(localStorage.getItem("cuepoint_rentals") || "[]"),
+      };
+      if (isEmailOptedOutInStore(to, store)) {
+        const msg = optedOutNote(to);
+        appendEmailSendLog(setEmailSendLog, { ...logBase, status: "blocked", error: msg });
+        window.dispatchEvent(new CustomEvent("cuepoint-owner-notice", { detail: msg }));
+        return { ok: false, error: msg };
+      }
+    } catch { /* local parse should not block a send the server will still check */ }
     const res = await fetch("/api/send-email", {
       method: "POST",
       headers,
@@ -568,6 +595,8 @@ const applyRemoteStorageUpdate = (key, value, updatedAt) => {
   }
 };
 
+const deletedLeadIds = new Set();
+
 const persistStorageKeyToSupabase = async (userId, key, value, localUpdatedAt) => {
   if (isPartnerUser(window.__currentUser)) return;
   const localAt = localUpdatedAt || new Date().toISOString();
@@ -607,16 +636,31 @@ const persistStorageKeyToSupabase = async (userId, key, value, localUpdatedAt) =
       return;
     }
 
+    if (key === "leads" && Array.isArray(toWrite) && Array.isArray(cur?.value)) {
+      const localIds = new Set(toWrite.map((row) => (row?.id != null ? String(row.id) : null)).filter(Boolean));
+      const extras = cur.value.filter((row) => row?.id != null && !localIds.has(String(row.id)) && row.source === "Booking Form" && !deletedLeadIds.has(String(row.id)));
+      if (extras.length) toWrite = [...extras, ...toWrite];
+    }
+
     const updated_at = new Date().toISOString();
     noteOutgoingStorageWrite(key, toWrite, updated_at);
-    await supabase.from("user_data").upsert({
+    const { error: writeError } = await supabase.from("user_data").upsert({
       user_id: userId,
       key,
       value: toWrite,
       updated_at,
     }, { onConflict: "user_id,key" });
+    if (writeError) {
+      console.error("persistStorageKeyToSupabase failed:", key, writeError);
+      window.dispatchEvent(new CustomEvent("cuepoint-cloud-save-failed", {
+        detail: { key, message: writeError.message || "Cloud save failed" },
+      }));
+    }
   } catch (e) {
     console.error("persistStorageKeyToSupabase failed:", key, e);
+    window.dispatchEvent(new CustomEvent("cuepoint-cloud-save-failed", {
+      detail: { key, message: e?.message || "Cloud save failed" },
+    }));
   }
 };
 
@@ -5004,7 +5048,7 @@ const NewClientModal = ({ onClose, onSave }) => {
         <div style={{ marginBottom: 16 }}>
           <label style={lStyle}>Phone <span style={{ color: C.muted, fontWeight: 400 }}>(optional)</span></label>
           <input value={form.phone} onChange={e => set("phone", e.target.value)}
-            placeholder="(555) 000-0000" style={iStyle} />
+            placeholder="(555) 000-0000" type="tel" style={iStyle} />
         </div>
       </div>
       {/* Role */}
@@ -5093,8 +5137,16 @@ const EditClientModal = ({ client, onClose, onSave }) => {
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
         <Input label="Email" value={form.email || ""} onChange={v => set("email", v)} placeholder="client@email.com" type="email" />
-        <Input label="Phone" value={form.phone || ""} onChange={v => set("phone", v)} placeholder="(555) 000-0000" />
+        <Input label="Phone" value={form.phone || ""} onChange={v => set("phone", v)} placeholder="(555) 000-0000" type="tel" />
       </div>
+      <label style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 8, fontSize: 13 }}>
+        <input type="checkbox" checked={!!form.emailOptOut} onChange={e => setForm(f => ({ ...f, emailOptOut: e.target.checked, emailOptOutAt: e.target.checked ? new Date().toISOString() : null, emailOptOutSource: e.target.checked ? "owner" : null }))} />
+        Email opted out
+      </label>
+      <label style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 16, fontSize: 13 }}>
+        <input type="checkbox" checked={!!form.textOptOut} onChange={e => setForm(f => ({ ...f, textOptOut: e.target.checked, textOptOutAt: e.target.checked ? new Date().toISOString() : null, textOptOutSource: e.target.checked ? "owner" : null }))} />
+        Text opted out (for future texting)
+      </label>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
         <AddressAutocompleteField
           value={form.homeAddress}
@@ -5144,7 +5196,7 @@ const NewLeadModal = ({ onClose, onSave }) => {
   const iStyle = { width: "100%", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: BRAND_RADIUS.field, padding: "10px 14px", color: C.text, fontSize: 14, fontFamily: BRAND_FONT, outline: "none", boxSizing: "border-box" };
   const lStyle = { fontSize: 12, color: C.muted, fontWeight: 600, marginBottom: 6, display: "block", textTransform: "uppercase", letterSpacing: "0.05em" };
   return (
-    <Modal title="New Lead" subtitle="Add a potential client to your pipeline" onClose={onClose}> <BusinessSelect businesses={businesses} value={form.businessId} onChange={v => set("businessId", v)} /> <Input label="Name / Business" value={form.name} onChange={v => set("name", v)} placeholder="Emily Chang" /> <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 0 }}> <Input label="Email" value={form.email} onChange={v => set("email", v)} placeholder="emily@email.com" type="email" /> <Input label="Phone" value={form.phone} onChange={v => set("phone", v)} placeholder="(555) 000-0000" /> </div> <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}> <div> <label style={lStyle}>Event Type</label> <select value={form.event} onChange={e => set("event", e.target.value)} style={iStyle}>
+    <Modal title="New Lead" subtitle="Add a potential client to your pipeline" onClose={onClose}> <BusinessSelect businesses={businesses} value={form.businessId} onChange={v => set("businessId", v)} /> <Input label="Name / Business" value={form.name} onChange={v => set("name", v)} placeholder="Emily Chang" /> <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 0 }}> <Input label="Email" value={form.email} onChange={v => set("email", v)} placeholder="emily@email.com" type="email" /> <Input label="Phone" value={form.phone} onChange={v => set("phone", v)} placeholder="(555) 000-0000" type="tel" /> </div> <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}> <div> <label style={lStyle}>Event Type</label> <select value={form.event} onChange={e => set("event", e.target.value)} style={iStyle}>
             {typeList.map(t => <option key={t}>{t}</option>)}
           </select> </div> <div><Input label="Event Date" value={form.date} onChange={v => set("date", v)} type="date" /><DateAvailabilityNote date={form.date} businessId={form.businessId} blockedDates={blockedDates} events={events} rentals={rentals} meetings={meetings} /></div> </div> <Input label="Venue (optional)" value={form.venue} onChange={v => set("venue", v)} placeholder="The Grand Ballroom" /> <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}> <Input label="Start time (optional)" value={form.startTime} onChange={v => set("startTime", v)} placeholder="17:00" /> <Input label="End time (optional)" value={form.endTime} onChange={v => set("endTime", v)} placeholder="22:00" /> </div> <Input label="Package (optional)" value={form.selectedPackage} onChange={v => set("selectedPackage", v)} placeholder="Gold Package" /> <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}> <Input label="Budget ($)" value={form.budget} onChange={v => set("budget", v)} placeholder="2500" type="number" /> <div> <label style={lStyle}>Lead Source</label> <select value={form.source} onChange={e => set("source", e.target.value)} style={iStyle}>
             {sourceList.map(s => <option key={s}>{s}</option>)}
@@ -5540,6 +5592,38 @@ const Toast = ({ message, onClose }) => {
   );
 };
 
+const ClientArchiveDeleteModal = ({ client, linked, onArchive, onDelete, onClose }) => {
+  const counts = [
+    ["Events", linked?.events?.length || 0],
+    ["Rentals", linked?.rentals?.length || 0],
+    ["Invoices", linked?.invoices?.length || 0],
+    ["Contracts", linked?.contracts?.length || 0],
+    ["Leads", linked?.leads?.length || 0],
+  ];
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)", zIndex: 700, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+      <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 14, padding: 28, maxWidth: 460, width: "100%" }}>
+        <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 8 }}>Remove {client?.name}?</div>
+        <div style={{ color: C.muted, fontSize: 13, marginBottom: 12, lineHeight: 1.5 }}>
+          Archive hides this client and keeps their records. Delete scrubs their email and phone from linked open records and stops messages to them. Signed or paid records keep required names and are marked anonymized.
+        </div>
+        <div style={{ display: "grid", gap: 6, marginBottom: 18 }}>
+          {counts.map(([label, n]) => (
+            <div key={label} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, background: C.surfaceAlt, borderRadius: 8, padding: "8px 10px" }}>
+              <span>{label}</span><strong>{n}</strong>
+            </div>
+          ))}
+        </div>
+        <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap" }}>
+          <Btn variant="ghost" onClick={onClose}>Cancel</Btn>
+          <Btn onClick={onArchive}>Archive</Btn>
+          <Btn variant="danger" onClick={onDelete}>Delete and scrub</Btn>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 const ConfirmDelete = ({ label, onConfirm, onClose }) => (
   <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)", zIndex: 700, display: "flex", alignItems: "center", justifyContent: "center" }}> <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 14, padding: 28, maxWidth: 380, width: "90%", textAlign: "center" }}> <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 8 }}>Delete {label}?</div> <div style={{ color: C.muted, fontSize: 13, marginBottom: 24 }}>This can't be undone.</div> <div style={{ display: "flex", gap: 10, justifyContent: "center" }}> <Btn variant="ghost" onClick={onClose}>Cancel</Btn> <Btn variant="danger" onClick={() => { onConfirm(); onClose(); }}>Delete</Btn> </div> </div> </div>
 );
@@ -5731,14 +5815,20 @@ const ConvertLeadModal = ({ lead, onClose, onConvert, onOpenEvent }) => {
   // Results for step 4
   const [created, setCreated] = useState(null);
 
+  const clientResolution = resolveClientForLead(clients, lead);
+  const [pickedClientId, setPickedClientId] = useState(clientResolution.match?.id ?? "");
+  const [confirmNameMatch, setConfirmNameMatch] = useState(false);
+
   const doConvert = () => {
     const newId = Date.now();
 
-    // Resolve or create a stable client ID before linking event / invoice / contract
-    const existingClient = (clients || []).find(c =>
-      (lead.email && c.email && c.email.toLowerCase() === lead.email.toLowerCase()) ||
-      (c.name && c.name === lead.name)
-    );
+    // Link by email when unique. Same-name matches stay a suggestion the owner confirms.
+    const resolved = resolveClientForLead(clients, lead);
+    if (!resolved.match && resolved.suggestions.length && !confirmNameMatch && !pickedClientId) {
+      return;
+    }
+    const existingClient = resolved.match
+      || (pickedClientId ? (clients || []).find((c) => String(c.id) === String(pickedClientId)) : null);
     const clientId = existingClient?.id ?? (newId + 1);
 
     // Always create event
@@ -5759,11 +5849,9 @@ const ConvertLeadModal = ({ lead, onClose, onConvert, onOpenEvent }) => {
 
     // Always upsert client (reuse resolved clientId)
     setClients(prev => {
-      const exists = prev.find(c => String(c.id) === String(clientId) ||
-        (lead.email && c.email && c.email.toLowerCase() === lead.email.toLowerCase()) ||
-        (c.name && c.name === lead.name));
+      const exists = prev.find(c => String(c.id) === String(clientId));
       if (exists) {
-        return prev.map(c => (String(c.id) === String(exists.id) || (!exists.id && c === exists))
+        return prev.map(c => (String(c.id) === String(exists.id))
           ? { ...c, id: c.id ?? clientId, status: "Active", email: c.email || lead.email || "", phone: c.phone || lead.phone || "" }
           : c);
       }
@@ -5967,7 +6055,28 @@ const ConvertLeadModal = ({ lead, onClose, onConvert, onOpenEvent }) => {
           </div>
         );
       })()}
-      <ModalFooter onClose={onClose} saveLabel="Next: Event Details →" onSave={() => setStep(2)} />
+      {clientResolution.suggestions.length > 0 && !clientResolution.match ? (
+        <div style={{ background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 10, padding: 12, marginBottom: 16 }}>
+          <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>Possible existing client</div>
+          <div style={{ fontSize: 12, color: C.muted, marginBottom: 8 }}>
+            A client with this name already exists. Confirm which record to use, or create a new client.
+          </div>
+          {clientResolution.suggestions.map((c) => (
+            <label key={c.id} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, marginBottom: 6 }}>
+              <input type="radio" name="convert-client-match" checked={String(pickedClientId) === String(c.id)} onChange={() => { setPickedClientId(c.id); setConfirmNameMatch(true); }} />
+              {[c.name, c.email, c.phone].filter(Boolean).join(" · ")}
+            </label>
+          ))}
+          <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}>
+            <input type="radio" name="convert-client-match" checked={confirmNameMatch && !pickedClientId} onChange={() => { setPickedClientId(""); setConfirmNameMatch(true); }} />
+            Create a new client
+          </label>
+        </div>
+      ) : null}
+      <ModalFooter onClose={onClose} saveLabel="Next: Event Details →" onSave={() => {
+        if (clientResolution.suggestions.length > 0 && !clientResolution.match && !confirmNameMatch) return;
+        setStep(2);
+      }} />
     </Modal>
   );
 
@@ -6330,7 +6439,7 @@ const ClientDetailModal = ({ client, onClose, setSection }) => {
   });
 
   const { clientEvents, clientInvoices, totalSpent, totalOutstanding: totalPending } = getClientFinancials(client, events, invoices);
-  const clientContracts= (contracts || []).filter(c => (c.client||"").toLowerCase() === cname);
+  const clientContracts= (contracts || []).filter(c => contractBelongsToClient(c, client));
   const invoiceTotalPaid = clientInvoices.filter(i => i.status === "Paid").reduce((s, i) => s + (Number(i.amount) || 0), 0);
 
   const statusColor = { Confirmed: C.green, Pending: C.yellow, Lead: C.muted, Cancelled: C.red };
@@ -12627,6 +12736,7 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
     onOpenEventDetail?.(created.id);
   };
   const [showNew, setShowNew] = useState(false);
+  const [deleteLead, setDeleteLead] = useState(null);
   const [selectedLead, setSelectedLead] = useState(null);
   const [followUpLead, setFollowUpLead] = useState(null);
   const [convertLead, setConvertLead] = useState(null);
@@ -12686,15 +12796,18 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
   const allTasks = (leads || []).flatMap(l => (l.tasks || []).map(t => ({ ...t, leadName: l.name, leadId: l.id })));
   const openTasks = allTasks.filter(t => !t.done);
 
-  const updateLead = (id, updates) => setLeads(prev => prev.map(l => (l.id === id || l.name === id) ? { ...l, ...updates } : l));
-  const removeLead = (id) => setLeads(prev => prev.filter(l => l.id !== id && l.name !== id));
+  const updateLead = (id, updates) => setLeads(prev => prev.map(l => leadMatchesId(l, id) ? { ...l, ...updates } : l));
+  const removeLead = (id) => {
+    if (id != null) deletedLeadIds.add(String(id));
+    setLeads(prev => prev.filter(l => !leadMatchesId(l, id)));
+  };
 
   const handleFollowUpSave = (method, entry) => {
     if (method === "task") {
-      setLeads(prev => prev.map(l => (l.id === followUpLead.id || l.name === followUpLead.name) ? { ...l, tasks: [...(l.tasks || []), entry] } : l));
+      setLeads(prev => prev.map(l => leadMatchesId(l, followUpLead.id) ? { ...l, tasks: [...(l.tasks || []), entry] } : l));
       setToast("Task scheduled!");
     } else {
-      setLeads(prev => prev.map(l => (l.id === followUpLead.id || l.name === followUpLead.name) ? { ...l, lastContactDate: entry.date, last: entry.date, followUps: [...(l.followUps || []), entry] } : l));
+      setLeads(prev => prev.map(l => leadMatchesId(l, followUpLead.id) ? { ...l, lastContactDate: entry.date, last: entry.date, followUps: [...(l.followUps || []), entry] } : l));
       setToast("Follow-up logged!");
     }
     setFollowUpLead(null);
@@ -12706,7 +12819,7 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
 
   // ── LEAD DETAIL PANEL ────────────────────────────────────
   if (selectedLead) {
-    const lead = (leads || []).find(l => String(l.id) === String(selectedLead) || l.name === selectedLead);
+    const lead = (leads || []).find(l => leadMatchesId(l, selectedLead));
     if (!lead) { setSelectedLead(null); return null; }
     const age = daysSince(lead);
     const overdue = isOverdue(lead);
@@ -12781,7 +12894,7 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
                   </div>
                   <div><label style={lS}>Notes</label><textarea value={editForm.note || ""} onChange={e => setEditForm(f => ({...f, note: e.target.value}))} rows={3} style={{...iS, resize: "vertical"}} /></div>
                   <div style={{ display: "flex", gap: 8 }}>
-                    <Btn size="sm" onClick={() => { updateLead(lead.id || lead.name, editForm); setEditMode(false); setToast("Lead updated!"); }}>Save Changes</Btn>
+                    <Btn size="sm" onClick={() => { updateLead(lead.id, editForm); setEditMode(false); setToast("Lead updated!"); }}>Save Changes</Btn>
                     <Btn size="sm" variant="ghost" onClick={() => setEditMode(false)}>Cancel</Btn>
                   </div>
                 </div>
@@ -12818,7 +12931,7 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
                     const current = (lead.stage || "New Inquiry") === stage;
                     const past = LEAD_STAGES.indexOf(lead.stage || "New Inquiry") > i;
                     return (
-                      <div key={stage} onClick={() => updateLead(lead.id || lead.name, { stage })}
+                      <div key={stage} onClick={() => updateLead(lead.id, { stage })}
                         style={{ flex: isPhone ? "1 1 46%" : 1, textAlign: "center", padding: "10px 6px", minHeight: isPhone ? 44 : undefined, cursor: "pointer", background: current ? STAGE_COLORS[stage] + "20" : past ? C.green + "08" : C.surfaceAlt, border: `1.5px solid ${current ? STAGE_COLORS[stage] : past ? C.green + "40" : C.border}`, borderRadius: isPhone ? 8 : (i === 0 ? "8px 0 0 8px" : i === LEAD_STAGES.length - 1 ? "0 8px 8px 0" : 0), marginLeft: !isPhone && i > 0 ? -1 : 0, zIndex: current ? 1 : 0, position: "relative", transition: "all 0.15s" }}>
                         <div style={{ fontSize: 11, fontWeight: current ? 800 : 600, color: current ? STAGE_COLORS[stage] : past ? C.green : C.muted, whiteSpace: "nowrap" }}>
                           {past ? " " : ""}{stage}
@@ -12848,7 +12961,7 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
                       </div>
                       {item._type === "task" && !item.done && (
                         <Btn size="sm" variant="ghost" onClick={() => {
-                          setLeads(prev => prev.map(l => (l.id === lead.id || l.name === lead.name) ? {
+                          setLeads(prev => prev.map(l => leadMatchesId(l, lead.id) ? {
                             ...l, tasks: (l.tasks || []).map(t => t.id === item.id ? { ...t, done: true } : t)
                           } : l));
                         }}>Done</Btn>
@@ -12882,7 +12995,7 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
                   const isPast = task.due && new Date(task.due) < new Date();
                   return (
                     <div key={task.id} style={{ display: "flex", gap: 10, alignItems: "flex-start", marginBottom: 10 }}>
-                      <div onClick={() => setLeads(prev => prev.map(l => (l.id === lead.id || l.name === lead.name) ? { ...l, tasks: (l.tasks || []).map(t => t.id === task.id ? { ...t, done: true } : t) } : l))}
+                      <div onClick={() => setLeads(prev => prev.map(l => leadMatchesId(l, lead.id) ? { ...l, tasks: (l.tasks || []).map(t => t.id === task.id ? { ...t, done: true } : t) } : l))}
                         style={{ width: 18, height: 18, borderRadius: 4, border: `2px solid ${isPast ? C.red : C.border}`, cursor: "pointer", flexShrink: 0, marginTop: 2 }} />
                       <div>
                         <div style={{ fontSize: 13, fontWeight: 600 }}>{task.text}</div>
@@ -12922,7 +13035,8 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
       {followUpLead && <FollowUpModal lead={followUpLead} onClose={() => setFollowUpLead(null)} onSave={handleFollowUpSave} />}
       {convertLead && <ConvertLeadModal lead={convertLead} onClose={() => setConvertLead(null)} onConvert={() => { setLeads(prev => prev.map(l => l.id === convertLead.id ? { ...l, stage: "Booked", status: "Booked", convertedAt: new Date().toISOString().slice(0,10) } : l)); setToast("Converted!"); }} onOpenEvent={(created) => { setConvertLead(null); openConvertedEvent(created); }} />}
       {lostLead && <LostReasonModal lead={lostLead} onClose={() => setLostLead(null)} onLost={(reason) => { updateLead(lostLead.id, { stage: "Lost", lostReason: reason, lostAt: new Date().toISOString().slice(0,10) }); setToast("Marked as lost."); setLostLead(null); }} />}
-      {proposalLead && <ProposalModal lead={proposalLead} onClose={() => setProposalLead(null)} onSave={(proposal) => { updateLead(proposalLead.id || proposalLead.name, { stage: "Quoted", lastProposal: proposal, last: proposal.sentAt }); setToast("Proposal sent!"); setProposalLead(null); }} />}
+      {proposalLead && <ProposalModal lead={proposalLead} onClose={() => setProposalLead(null)} onSave={(proposal) => { updateLead(proposalLead.id, { stage: "Quoted", lastProposal: proposal, last: proposal.sentAt }); setToast("Proposal sent!"); setProposalLead(null); }} />}
+      {deleteLead && <ConfirmDelete label={deleteLead.name || "this lead"} onConfirm={() => { removeLead(deleteLead.id); setToast("Lead deleted."); }} onClose={() => setDeleteLead(null)} />}
       {cueEmailLead && (
         <CueIntentModal
           title="Draft reply with CUE"
@@ -13024,9 +13138,9 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
               const overdue = isOverdue(lead);
               return (
                 <button
-                  key={lead.id || lead.name}
+                  key={lead.id}
                   type="button"
-                  onClick={() => setSelectedLead(lead.id || lead.name)}
+                  onClick={() => setSelectedLead(lead.id)}
                   style={{
                     display: "flex", flexDirection: "column", gap: 8, textAlign: "left",
                     background: "#fff", border: `1.5px solid ${overdue ? C.orange + "60" : C.border}`,
@@ -13079,8 +13193,8 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
                     const overdue = isOverdue(lead);
                     const openTaskCount = (lead.tasks || []).filter(t => !t.done).length;
                     return (
-                      <div key={lead.id || lead.name}
-                        onClick={() => setSelectedLead(lead.id || lead.name)}
+                      <div key={lead.id}
+                        onClick={() => setSelectedLead(lead.id)}
                         style={{ background: "#fff", border: `1.5px solid ${overdue ? C.orange + "60" : C.border}`, borderRadius: 10, padding: "12px 14px", marginBottom: 8, cursor: "pointer", transition: "all 0.15s", boxShadow: "0 1px 4px rgba(0,0,0,0.05)" }}
                         onMouseEnter={e => { e.currentTarget.style.boxShadow = "0 4px 12px rgba(0,0,0,0.10)"; e.currentTarget.style.transform = "translateY(-1px)"; }}
                         onMouseLeave={e => { e.currentTarget.style.boxShadow = "0 1px 4px rgba(0,0,0,0.05)"; e.currentTarget.style.transform = "none"; }}>
@@ -13111,13 +13225,13 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
                         {/* Quick move buttons */}
                         <div style={{ display: "flex", gap: 4, marginTop: 10 }} onClick={e => e.stopPropagation()}>
                           {LEAD_STAGES.indexOf(stage) > 0 && (
-                            <button onClick={() => updateLead(lead.id || lead.name, { stage: LEAD_STAGES[LEAD_STAGES.indexOf(stage) - 1] })}
+                            <button onClick={() => updateLead(lead.id, { stage: LEAD_STAGES[LEAD_STAGES.indexOf(stage) - 1] })}
                               style={{ flex: 1, background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 6, padding: "4px", fontSize: 12, color: C.muted, cursor: "pointer", fontFamily: "inherit" }}>←</button>
                           )}
                           <button onClick={() => setFollowUpLead(lead)}
                             style={{ flex: 2, background: C.accent + "12", border: `1px solid ${C.accent}30`, borderRadius: 6, padding: "4px", fontSize: 11, color: C.accent, cursor: "pointer", fontFamily: "inherit", fontWeight: 700 }}>Follow Up</button>
                           {LEAD_STAGES.indexOf(stage) < LEAD_STAGES.length - 1 && (
-                            <button onClick={() => updateLead(lead.id || lead.name, { stage: LEAD_STAGES[LEAD_STAGES.indexOf(stage) + 1] })}
+                            <button onClick={() => updateLead(lead.id, { stage: LEAD_STAGES[LEAD_STAGES.indexOf(stage) + 1] })}
                               style={{ flex: 1, background: C.accent + "12", border: `1px solid ${C.accent}30`, borderRadius: 6, padding: "4px", fontSize: 12, color: C.accent, cursor: "pointer", fontFamily: "inherit", fontWeight: 700 }}>→</button>
                           )}
                         </div>
@@ -13159,7 +13273,7 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
                 return (
                   <tr key={l.id || l.name}
                     style={{ borderTop: `1px solid ${C.border}`, opacity: isLost ? 0.6 : 1, cursor: "pointer" }}
-                    onClick={() => setSelectedLead(l.id || l.name)}
+                    onClick={() => setSelectedLead(l.id)}
                     onMouseEnter={e => e.currentTarget.style.background = C.surfaceHover}
                     onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
                     <td style={{ padding: "12px 14px", fontWeight: 700 }}>
@@ -13180,8 +13294,8 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
                     </td>
                     <td style={{ padding: "12px 14px" }} onClick={e => e.stopPropagation()}>
                       <div style={{ display: "flex", gap: 4 }}>
-                        <Btn size="sm" variant="ghost" onClick={() => setSelectedLead(l.id || l.name)}>View</Btn>
-                        <Btn size="sm" variant="danger" onClick={() => removeLead(l.id || l.name)}>Delete</Btn>
+                        <Btn size="sm" variant="ghost" onClick={() => setSelectedLead(l.id)}>View</Btn>
+                        <Btn size="sm" variant="danger" onClick={() => setDeleteLead(l)}>Delete</Btn>
                       </div>
                     </td>
                   </tr>
@@ -13212,7 +13326,7 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
                 const isToday = task.due && new Date(task.due).toDateString() === new Date().toDateString();
                 return (
                   <div key={task.id} style={{ background: C.surface, border: `1px solid ${isPast ? C.red + "50" : isToday ? C.orange + "50" : C.border}`, borderRadius: 10, padding: "12px 16px", display: "flex", alignItems: "center", gap: 14 }}>
-                    <div onClick={() => setLeads(prev => prev.map(l => (l.id === task.leadId || l.name === task.leadName) ? { ...l, tasks: (l.tasks || []).map(t => t.id === task.id ? { ...t, done: true } : t) } : l))}
+                    <div onClick={() => setLeads(prev => prev.map(l => leadMatchesId(l, task.leadId) ? { ...l, tasks: (l.tasks || []).map(t => t.id === task.id ? { ...t, done: true } : t) } : l))}
                       style={{ width: 20, height: 20, borderRadius: 5, border: `2px solid ${isPast ? C.red : C.border}`, cursor: "pointer", flexShrink: 0 }} />
                     <div style={{ flex: 1 }}>
                       <div style={{ fontWeight: 600, fontSize: 13 }}>{task.text}</div>
@@ -14455,9 +14569,23 @@ const VenueStepFields = ({
         </div>
       </div>
 
-      <div style={{ marginBottom: 4 }}>
+      <div style={{ marginBottom: 16 }}>
         <label style={labelStyle}>Room / area</label>
         <input value={form.venueRoom || ""} onChange={(e) => editField("venueRoom", e.target.value)} placeholder="Main ballroom, loading dock…" style={inputStyle} />
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 4 }}>
+        <div>
+          <label style={labelStyle}>Venue contact</label>
+          <input value={form.venueContact || ""} onChange={(e) => editField("venueContact", e.target.value)} placeholder="Manager name" style={inputStyle} />
+        </div>
+        <div>
+          <label style={labelStyle}>Venue phone</label>
+          <input value={form.venuePhone || ""} onChange={(e) => editField("venuePhone", e.target.value)} placeholder="(555) 000-0000" type="tel" style={inputStyle} />
+        </div>
+      </div>
+      <div style={{ marginBottom: 4 }}>
+        <label style={labelStyle}>Venue email</label>
+        <input value={form.venueEmail || ""} onChange={(e) => editField("venueEmail", e.target.value)} placeholder="venue@example.com" type="email" style={inputStyle} />
       </div>
     </div>
   );
@@ -14580,6 +14708,8 @@ const NEW_EVENT_STAGE_HEADERS = EVENT_WIZARD_HEADERS;
       venueZip: vf.zip || "",
       venueContact: vf.contact || "",
       venuePhone: vf.phone || "",
+      venueEmail: vf.email || vf.contactEmail || "",
+      vendors: Array.isArray(ev.vendors) ? ev.vendors : [],
       venueRoom: vf.room || "",
       indoorOutdoor: vf.indoorOutdoor || "Indoor",
       assignedStaffIds: ev.assignedStaffIds || [],
@@ -14630,7 +14760,8 @@ const NEW_EVENT_STAGE_HEADERS = EVENT_WIZARD_HEADERS;
     businessId: createBusinessIdForSelection(activeBusinessId),
     eventName: "", date: "", startTime: "", endTime: "", setupTime: "", status: "Confirmed",
     venueId: "", venueName: "", venueAddress: "", venueCity: "", venueState: "", venueZip: "", venueContact: "",
-    venuePhone: "", venueRoom: "", indoorOutdoor: "Indoor", guests: "", hasPA: false, hasDanceFloor: true,
+    venuePhone: "", venueEmail: "", venueRoom: "", indoorOutdoor: "Indoor", guests: "", hasPA: false, hasDanceFloor: true,
+    vendors: [],
     wifi: "", loadInNotes: "", venueNotes: "",
     contacts: [{ first: "", last: "", email: "", phone: "", relationship: "Client" }],
     hearAboutUs: "",
@@ -14719,7 +14850,7 @@ const NEW_EVENT_STAGE_HEADERS = EVENT_WIZARD_HEADERS;
 
   // contact helpers
   const updateContact = (i, k, v) => set("contacts", (form.contacts || []).map((c, idx) => idx === i ? { ...c, [k]: v } : c));
-  const addContact = () => set("contacts", [...(form.contacts || []), { first: "", last: "", email: "", phone: "", relationship: "Point of Contact" }]);
+  const addContact = () => set("contacts", [...(form.contacts || []), { first: "", last: "", email: "", phone: "", relationship: "Point of Contact", showOnPortal: false }]);
   const removeContact = (i) => set("contacts", (form.contacts || []).filter((_, idx) => idx !== i));
 
   // auto-fill venue from existing (full venue record kept for save; UI only shows name + address)
@@ -14728,7 +14859,7 @@ const NEW_EVENT_STAGE_HEADERS = EVENT_WIZARD_HEADERS;
       setForm(f => ({
         ...f,
         venueId: "", venueName: "", venueAddress: "", venueCity: "", venueState: "", venueZip: "",
-        venueContact: "", venuePhone: "", venueRoom: "", indoorOutdoor: "Indoor",
+        venueContact: "", venuePhone: "", venueEmail: "", venueRoom: "", indoorOutdoor: "Indoor",
         hasPA: false, hasDanceFloor: true, wifi: "", loadInNotes: "", venueNotes: "",
       }));
       return;
@@ -14742,8 +14873,9 @@ const NEW_EVENT_STAGE_HEADERS = EVENT_WIZARD_HEADERS;
       venueCity: venue.city || "",
       venueState: venue.state || "",
       venueZip: venue.zip || "",
-      venueContact: venue.contactName || "",
-      venuePhone: venue.contactPhone || "",
+      venueContact: venue.contactName || venue.contact || "",
+      venuePhone: venue.contactPhone || venue.phone || "",
+      venueEmail: venue.contactEmail || venue.email || "",
       venueRoom: venue.room || "",
       indoorOutdoor: venue.indoorOutdoor || "Indoor",
       hasPA: !!venue.hasPA,
@@ -14831,7 +14963,7 @@ const NEW_EVENT_STAGE_HEADERS = EVENT_WIZARD_HEADERS;
       venue: `${form.venueName}${form.venueCity ? ", " + form.venueCity : ""}`,
       venueId: form.venueId || "",
       venueFull: { name: form.venueName, address: form.venueAddress, city: form.venueCity, state: form.venueState, zip: form.venueZip,
-        contact: form.venueContact, phone: form.venuePhone, room: form.venueRoom,
+        contact: form.venueContact, phone: form.venuePhone, email: form.venueEmail || "", room: form.venueRoom,
         indoorOutdoor: form.indoorOutdoor, hasPA: form.hasPA, hasDanceFloor: form.hasDanceFloor,
         wifi: form.wifi, loadIn: tbdLoadIn ? "TBD" : form.loadInNotes, notes: form.venueNotes },
       type: displayType, status: form.status, contract: initialData?.contract || "Not Sent",
@@ -14857,6 +14989,7 @@ const NEW_EVENT_STAGE_HEADERS = EVENT_WIZARD_HEADERS;
       },
       hearAboutUs: form.hearAboutUs || "",
       assignedStaffIds: form.assignedStaffIds || [],
+      vendors: Array.isArray(form.vendors) ? form.vendors : (initialData?.vendors || []),
       recurringRule: form.recurringRule || "none",
       recurringCount: Number(form.recurringCount) || 2,
     };
@@ -15249,10 +15382,18 @@ const NEW_EVENT_STAGE_HEADERS = EVENT_WIZARD_HEADERS;
                       </div>
                       <div>
                         <label style={labelStyle}>Phone <span style={{ color:C.muted, fontWeight:400 }}>(optional)</span></label>
-                        <input value={contact.phone} onChange={e=>updateContact(i,"phone",e.target.value)} style={inputStyle} placeholder="(555) 000-0000" />
+                        <input value={contact.phone} onChange={e=>updateContact(i,"phone",e.target.value)} style={inputStyle} placeholder="(555) 000-0000" type="tel" />
                       </div>
                     </>)}
                   </div>
+                  {i > 0 ? (
+                    <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12, fontSize: 13, color: C.text }}>
+                      <input type="checkbox" checked={contact.showOnPortal === true} onChange={e => updateContact(i, "showOnPortal", e.target.checked)} />
+                      Show this contact’s email and phone on the client portal
+                    </label>
+                  ) : (
+                    <div style={{ marginTop: 10, fontSize: 12, color: C.muted }}>The main client stays visible on the portal. Extra contacts stay hidden unless you turn this on.</div>
+                  )}
                 </div>
               );})}
               {(form.contacts?.[0]?.first || form.contacts?.[0]?.email) && (
@@ -15591,6 +15732,27 @@ const NEW_EVENT_STAGE_HEADERS = EVENT_WIZARD_HEADERS;
                 <label style={labelStyle}>Internal Notes (not visible to client)</label>
                 <textarea value={form.notes||""} onChange={e=>set("notes",e.target.value)} rows={4} placeholder={"Parking info, setup notes, vendor contacts, reminders..."} style={{ ...inputStyle, resize:"vertical" }} />
               </div>
+              <div style={{ marginBottom: 16 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                  <label style={{ ...labelStyle, marginBottom: 0 }}>Vendors</label>
+                  <button type="button" onClick={() => set("vendors", [...(form.vendors || []), { id: Date.now(), name: "", company: "", role: "", phone: "", email: "", notes: "" }])} style={{ background: "none", border: "none", color: C.accent, fontWeight: 700, cursor: "pointer", fontFamily: BRAND_FONT, fontSize: 13 }}>+ Add vendor</button>
+                </div>
+                {(form.vendors || []).length === 0 ? (
+                  <div style={{ fontSize: 12, color: C.muted }}>Add coordinator, photo, catering, and other vendor contacts.</div>
+                ) : (form.vendors || []).map((vendor, idx) => (
+                  <div key={vendor.id || idx} style={{ background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 12, padding: 12, marginBottom: 10 }}>
+                    <div style={{ display: "grid", gridTemplateColumns: isPhone ? "1fr" : "1fr 1fr", gap: 10 }}>
+                      <input value={vendor.name || ""} onChange={e => set("vendors", form.vendors.map((v, i) => i === idx ? { ...v, name: e.target.value } : v))} placeholder="Contact name" style={inputStyle} />
+                      <input value={vendor.company || ""} onChange={e => set("vendors", form.vendors.map((v, i) => i === idx ? { ...v, company: e.target.value } : v))} placeholder="Company" style={inputStyle} />
+                      <input value={vendor.role || vendor.type || ""} onChange={e => set("vendors", form.vendors.map((v, i) => i === idx ? { ...v, role: e.target.value, type: e.target.value } : v))} placeholder="Role / type" style={inputStyle} />
+                      <input value={vendor.phone || ""} onChange={e => set("vendors", form.vendors.map((v, i) => i === idx ? { ...v, phone: e.target.value } : v))} placeholder="Phone" type="tel" style={inputStyle} />
+                      <input value={vendor.email || ""} onChange={e => set("vendors", form.vendors.map((v, i) => i === idx ? { ...v, email: e.target.value } : v))} placeholder="Email" type="email" style={inputStyle} />
+                      <input value={vendor.notes || ""} onChange={e => set("vendors", form.vendors.map((v, i) => i === idx ? { ...v, notes: e.target.value } : v))} placeholder="Notes" style={inputStyle} />
+                    </div>
+                    <button type="button" onClick={() => set("vendors", form.vendors.filter((_, i) => i !== idx))} style={{ marginTop: 8, background: "none", border: "none", color: C.red, cursor: "pointer", fontFamily: BRAND_FONT, fontSize: 12 }}>Remove vendor</button>
+                  </div>
+                ))}
+              </div>
               <div style={{ fontSize:13, color:C.muted, lineHeight:1.6 }}>
                 When you {isEdit ? "save" : "create"} this event, CuePoint will add it to your calendar, client list, and dashboard tasks. You can send contracts and portal links from the event detail page.
               </div>
@@ -15928,6 +16090,8 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
   const [packLeg, setPackLeg] = useState(null);
   const [nextStepsOpen, setNextStepsOpen] = useState(() => peekEventNextSteps(ev?.id) || (!((ev?.gearIds || []).length) && (!ev?.contract || ev.contract === "Not Sent")));
   const [showSendPartner, setShowSendPartner] = useState(false);
+  const [partnerShare, setPartnerShare] = useState({ ...DEFAULT_PARTNER_SHARE });
+  const [vendorDraft, setVendorDraft] = useState(null);
   const [partnerComment, setPartnerComment] = useState("");
   const [partnerBusy, setPartnerBusy] = useState(false);
   const [partnerNote, setPartnerNote] = useState("");
@@ -16875,6 +17039,9 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                 rows={3}
                 style={{ width: "100%", boxSizing: "border-box", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 10, padding: "10px 12px", color: C.text, fontFamily: "inherit", fontSize: 14, marginBottom: 12 }}
               />
+              <div style={{ marginBottom: 12 }}>
+                <PartnerSharePreview event={ev} share={partnerShare} onShareChange={setPartnerShare} />
+              </div>
               {partnerNote ? <div style={{ fontSize: 13, fontWeight: 700, color: partnerNote.startsWith("Could") ? C.red : C.green, marginBottom: 12 }}>{partnerNote}</div> : null}
               <div style={{ display: "flex", gap: 8 }}>
                 <Btn variant="ghost" onClick={() => setShowSendPartner(false)} disabled={partnerBusy} style={{ flex: 1, justifyContent: "center" }}>Cancel</Btn>
@@ -16882,7 +17049,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                   setPartnerBusy(true);
                   setPartnerNote("");
                   try {
-                    const sent = await sendOwnerEventForApproval(ev, partnerComment);
+                    const sent = await sendOwnerEventForApproval(ev, partnerComment, partnerShare);
                     const partners = await listAllowlistedPartners().catch(() => []);
                     const toPartnerEmail = sent?.partner_email || partners[0]?.email || "";
                     if (toPartnerEmail) {
@@ -16894,12 +17061,44 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                     }
                     setPartnerNote("Sent to the partner for approval.");
                     setPartnerComment("");
+                    setPartnerShare({ ...DEFAULT_PARTNER_SHARE });
                   } catch (err) {
                     setPartnerNote(err.message || "Could not send that event.");
                   } finally {
                     setPartnerBusy(false);
                   }
                 }} style={{ flex: 2, justifyContent: "center" }}>{partnerBusy ? "Sending…" : "Send for approval"}</Btn>
+              </div>
+            </Modal>
+          )}
+
+          {vendorDraft && (
+            <Modal title={vendorDraft.name ? "Edit vendor" : "Add vendor"} subtitle={ev.name || "Event"} onClose={() => setVendorDraft(null)} width={460}>
+              {[
+                ["name", "Contact name", "text"],
+                ["company", "Company", "text"],
+                ["role", "Role / type", "text"],
+                ["phone", "Phone", "tel"],
+                ["email", "Email", "email"],
+                ["notes", "Notes", "text"],
+              ].map(([key, label, type]) => (
+                <div key={key} style={{ marginBottom: 12 }}>
+                  <label style={{ display: "block", fontSize: 11, fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: C.muted, marginBottom: 6 }}>{label}</label>
+                  <input type={type} value={vendorDraft[key] || ""} onChange={(e) => setVendorDraft((d) => ({ ...d, [key]: e.target.value, ...(key === "role" ? { type: e.target.value } : {}) }))} style={{ width: "100%", boxSizing: "border-box", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 10, padding: "10px 12px", color: C.text, fontFamily: "inherit", fontSize: 14 }} />
+                </div>
+              ))}
+              <div style={{ display: "flex", gap: 8 }}>
+                <Btn variant="ghost" onClick={() => setVendorDraft(null)} style={{ flex: 1, justifyContent: "center" }}>Cancel</Btn>
+                <Btn onClick={() => {
+                  if (!String(vendorDraft.name || vendorDraft.company || "").trim()) return;
+                  setEvents((prev) => (prev || []).map((row) => {
+                    if (String(row.id) !== String(ev.id)) return row;
+                    const list = Array.isArray(row.vendors) ? row.vendors : [];
+                    const exists = list.some((v) => String(v.id) === String(vendorDraft.id));
+                    return { ...row, vendors: exists ? list.map((v) => String(v.id) === String(vendorDraft.id) ? vendorDraft : v) : [...list, vendorDraft] };
+                  }));
+                  setVendorDraft(null);
+                }} style={{ flex: 2, justifyContent: "center" }}>Save vendor</Btn>
               </div>
             </Modal>
           )}
@@ -18128,12 +18327,14 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                 }))
               : (clientName ? [{ name: clientName, role: "Primary contact", initials: clientInitials, color: C.pink }] : []);
             const vendors = [
-              ev.venueFull?.contact && { name: ev.venueFull.contact, role: `${ev.venueFull?.name || ev.venue || "Venue"} · Venue manager` },
+              ev.venueFull?.contact && { name: ev.venueFull.contact, role: `${ev.venueFull?.name || ev.venue || "Venue"} · Venue manager`, phone: ev.venueFull.phone, email: ev.venueFull.email },
               ...(ev.vendors || []),
             ].filter(Boolean).map((v, i) => ({
-              name: v.name,
-              role: v.role || v.type || "Vendor",
-              initials: initialsOf(v.name),
+              name: v.name || v.company || "Vendor",
+              role: v.role || v.type || v.company || "Vendor",
+              phone: v.phone || "",
+              email: v.email || "",
+              initials: initialsOf(v.name || v.company),
               color: contactColors[i % contactColors.length],
             }));
             const staffPeople = [
@@ -18259,7 +18460,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
               vendors: {
                 label: "Vendors",
                 addLabel: "+ Add vendor",
-                onAdd: () => onEdit(ev),
+                onAdd: () => setVendorDraft({ id: Date.now(), name: "", company: "", role: "", phone: "", email: "", notes: "" }),
                 people: vendors,
                 empty: "No vendors listed yet.",
               },
@@ -18281,7 +18482,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                 </div>
                 <div style={{ display: "flex", flexDirection: isPhone ? "column" : "row", flexWrap: "wrap", gap: 12 }}>
                   {panel.people.length > 0 ? panel.people.map((p, i) => (
-                    <PersonCard key={i} name={p.name} role={p.role} initials={p.initials} color={p.color} onEdit={peoplePanel === "clients" ? () => onEdit(ev) : undefined} />
+                    <PersonCard key={i} name={p.name} role={[p.role, p.phone, p.email].filter(Boolean).join(" · ")} initials={p.initials} color={p.color} onEdit={peoplePanel === "clients" ? () => onEdit(ev) : peoplePanel === "vendors" && ev.vendors?.[i - (ev.venueFull?.contact ? 1 : 0)] ? () => setVendorDraft({ ...ev.vendors[i - (ev.venueFull?.contact ? 1 : 0)] }) : undefined} />
                   )) : (
                     <div style={{ fontSize: 13, color: C.muted, padding: "12px 0" }}>{panel.empty}</div>
                   )}
@@ -19803,7 +20004,7 @@ const Events = ({ setSection, onOpenCue, onCueEventContext, initialDetailEventId
     if (ev.venueFull?.name) {
       setVenues(prev => {
         const vf = ev.venueFull;
-        const vd = { name:vf.name, address:vf.address||"", city:vf.city||"", state:vf.state||"", contact:vf.contact||"", phone:vf.phone||"", room:vf.room||"", indoorOutdoor:vf.indoorOutdoor||"Indoor", hasPA:vf.hasPA, hasDanceFloor:vf.hasDanceFloor, loadIn:vf.loadIn||"", notes:vf.notes||"" };
+        const vd = { name:vf.name, address:vf.address||"", city:vf.city||"", state:vf.state||"", contact:vf.contact||"", contactName:vf.contact||"", phone:vf.phone||"", contactPhone:vf.phone||"", email:vf.email||"", contactEmail:vf.email||"", room:vf.room||"", indoorOutdoor:vf.indoorOutdoor||"Indoor", hasPA:vf.hasPA, hasDanceFloor:vf.hasDanceFloor, loadIn:vf.loadIn||"", notes:vf.notes||"" };
         if (ev.venueId) return prev.map(v=>String(v.id)===String(ev.venueId)?{...v,...vd}:v);
         const exists = prev.find(v=>v.name?.toLowerCase()===vf.name.toLowerCase());
         if (exists) return prev;
@@ -19815,7 +20016,7 @@ const Events = ({ setSection, onOpenCue, onCueEventContext, initialDetailEventId
       const c = ev.contacts[0];
       const fullName = `${c.first} ${c.last}`.trim();
       setClients(prev => {
-        const exists = prev.find(cl=>cl.email===c.email||cl.name===fullName);
+        const exists = prev.find(cl=>c.email && cl.email===c.email);
         if (exists) return prev;
         return [{ id:Date.now()+1, name:fullName, email:c.email, phone:c.phone||"", type:ev.type, status:"Active", events:1, total:Number(ev.totalFee)||0, notes:"" }, ...prev];
       });
@@ -25415,6 +25616,7 @@ const Staff = () => {
   const [editMember, setEditMember] = useState(null);
   const [viewMember, setViewMember] = useState(null);
   const [assignItem, setAssignItem] = useState(null);
+  const [deleteMember, setDeleteMember] = useState(null);
   const { staff, setStaff, events, payroll, timeFormat } = useApp();
   const BLANK_FORM = { name: "", role: "DJ", customRole: "", email: "", phone: "", rate: "", rateType: "Per Event", notes: "" };
   const [form, setForm] = useState(BLANK_FORM);
@@ -25606,6 +25808,7 @@ const Staff = () => {
       {showNew && <MemberForm title="Add Team Member" onClose={() => setShowNew(false)} onSave={f => { setStaff(prev => [...prev, { ...f, id: Date.now(), status: "Active" }]); setShowNew(false); setToast("Team member added!"); }} />}
       {editMember && <MemberForm title="Edit Team Member" initial={editMember} onClose={() => setEditMember(null)} onSave={f => { setStaff(prev => prev.map(s => s.id === editMember.id ? { ...s, ...f } : s)); setEditMember(null); setToast("Updated!"); }} />}
       {viewMember && <MemberDetailModal member={viewMember} onClose={() => setViewMember(null)} />}
+      {deleteMember && <ConfirmDelete label={deleteMember.name || "this staff member"} onConfirm={() => { setStaff(prev => prev.filter(s => s.id !== deleteMember.id)); setToast("Removed."); }} onClose={() => setDeleteMember(null)} />}
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
         <div><h2 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", marginBottom: 4 }}>Staff & Team</h2><p style={{ color: C.muted, fontSize: 13 }}>Manage your crew, assign them to events, and track pay history</p></div>
@@ -25640,7 +25843,7 @@ const Staff = () => {
                   </div>
                   <div style={{ display: "flex", gap: 5 }} onClick={e => e.stopPropagation()}>
                     <Btn size="sm" variant="ghost" onClick={() => setEditMember(member)}>Edit</Btn>
-                    <Btn size="sm" variant="danger" onClick={() => { setStaff(prev => prev.filter(s => s.id !== member.id)); setToast("Removed."); }}>x</Btn>
+                    <Btn size="sm" variant="danger" onClick={() => setDeleteMember(member)}>x</Btn>
                   </div>
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12, color: C.muted }}>
@@ -26534,7 +26737,7 @@ const AutomationRunnerHost = () => {
     automationRuns, setAutomationRuns,
     setAutomationRunLog,
     automationSettings, setAutomationSettings,
-    events, leads, contracts, invoices, questionnaireInstances,
+    events, leads, contracts, invoices, questionnaireInstances, clients, rentals,
     portalTokens, setPortalTokens, setDashboardTodos, setEvents, setLeads, setEmailSendLog,
   } = useApp();
   const { profile } = useProfile();
@@ -26544,7 +26747,7 @@ const AutomationRunnerHost = () => {
   const crmRef = useRef({});
   crmRef.current = {
     automations, automationRuns, automationSettings, profile,
-    events, leads, contracts, invoices, questionnaireInstances, portalTokens,
+    events, leads, contracts, invoices, questionnaireInstances, portalTokens, clients, rentals,
   };
 
   useEffect(() => {
@@ -26610,6 +26813,7 @@ const AutomationRunnerHost = () => {
         profile: live.profile,
         events: live.events, leads: live.leads, contracts: live.contracts,
         invoices: live.invoices, questionnaireInstances: live.questionnaireInstances,
+        clients: live.clients, rentals: live.rentals,
         portalTokens: live.portalTokens, setPortalTokens, getEventPortalShareUrl,
         pausedAll: !!live.automationSettings?.pausedAll,
       });
@@ -30365,6 +30569,8 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
             .filter(q => (form.customAnswers[q.id] || "").trim())
             .map(q => ({ label: q.label, answer: form.customAnswers[q.id] })),
           ...turnstileSubmitFields(turnstileToken, captchaRequired),
+          privacyAccepted: true,
+          privacyPolicyVersion: "2026-12-25",
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -34820,8 +35026,25 @@ const Clients = () => {
   const [viewClient, setViewClient] = useState(null);
   const [editClient, setEditClient] = useState(null);
   const [deleteClient, setDeleteClient] = useState(null);
+  const [showArchived, setShowArchived] = useState(false);
   const [toast, setToast] = useState(null);
-  const { clients, setClients, events, invoices } = useScopedApp();
+  const { clients, setClients, events, invoices, rentals, contracts, leads } = useScopedApp();
+  const { setEvents, setRentals, setInvoices, setContracts, setLeads, emailSendLog, setEmailSendLog, businessMigrationBackup, setBusinessMigrationBackup } = useApp();
+
+  useEffect(() => {
+    const onNew = () => setShowNew(true);
+    const onEdit = (e) => {
+      const id = e?.detail;
+      const found = (clients || []).find((c) => String(c.id) === String(id));
+      if (found) setEditClient(found);
+    };
+    window.addEventListener("cuepoint-phone-client-new", onNew);
+    window.addEventListener("cuepoint-phone-client-edit", onEdit);
+    return () => {
+      window.removeEventListener("cuepoint-phone-client-new", onNew);
+      window.removeEventListener("cuepoint-phone-client-edit", onEdit);
+    };
+  }, [clients]);
 
   // Derive real event count + total spent from live data rather than stored snapshot
   const clientStats = (c) => {
@@ -34830,15 +35053,21 @@ const Clients = () => {
   };
 
   const filtered = (clients || []).filter(c => {
+    if (!showArchived && isArchivedClient(c)) return false;
+    if (showArchived && !isArchivedClient(c)) return false;
     if (!search.trim()) return true;
     const q = search.toLowerCase().trim();
     if (searchBy === "organization") {
       return (c.business || "").toLowerCase().includes(q);
     }
+    if (searchBy === "phone") {
+      return phoneDigitsMatch(search, c.phone);
+    }
     const fullName = (c.name || `${c.firstName || ""} ${c.lastName || ""}`).trim().toLowerCase();
     return fullName.includes(q)
       || (c.firstName || "").toLowerCase().includes(q)
-      || (c.lastName || "").toLowerCase().includes(q);
+      || (c.lastName || "").toLowerCase().includes(q)
+      || phoneDigitsMatch(search, c.phone);
   });
   const statusColor = { Active: C.green, VIP: C.accent, Lead: C.yellow, Inactive: C.muted };
   const typeColor = { Wedding: C.pink, Corporate: C.accent, Club: C.purple, Party: C.orange };
@@ -34849,18 +35078,44 @@ const Clients = () => {
       {editClient && (
         <EditClientModal client={editClient} onClose={() => setEditClient(null)} onSave={updated => {
           setClients(prev => prev.map(c => {
-            const isMatch = (editClient.id != null && c.id === editClient.id)
-              || (editClient.id == null && c.name === editClient.name);
+            const isMatch = editClient.id != null && String(c.id) === String(editClient.id);
             return isMatch ? { ...c, ...updated, id: c.id || editClient.id || Date.now() } : c;
           }));
           setEditClient(null);
           setToast("Client updated!");
         }} />
       )}
-      {deleteClient && <ConfirmDelete label={deleteClient.name} onConfirm={() => { setClients(prev => prev.filter(c => c.id !== deleteClient.id)); setToast("Client deleted."); }} onClose={() => setDeleteClient(null)} />}
+      {deleteClient && (
+        <ClientArchiveDeleteModal
+          client={deleteClient}
+          linked={linkedRecordsForClient(deleteClient, { events, rentals, invoices, contracts, leads })}
+          onClose={() => setDeleteClient(null)}
+          onArchive={() => {
+            setClients((prev) => (prev || []).map((c) => String(c.id) === String(deleteClient.id) ? { ...c, archived: true, status: "Archived", archivedAt: new Date().toISOString() } : c));
+            setToast("Client archived.");
+            setDeleteClient(null);
+          }}
+          onDelete={() => {
+            const scrubbed = anonymizeLinkedRecords(deleteClient, { events, rentals, invoices, contracts, leads, emailSendLog, businessMigrationBackup });
+            setEvents(scrubbed.events);
+            setRentals(scrubbed.rentals);
+            setInvoices(scrubbed.invoices);
+            setContracts(scrubbed.contracts);
+            setLeads(scrubbed.leads);
+            setEmailSendLog(scrubbed.emailSendLog);
+            if (scrubbed.businessMigrationBackup) setBusinessMigrationBackup(scrubbed.businessMigrationBackup);
+            setClients((prev) => (prev || []).filter((c) => String(c.id) !== String(deleteClient.id)));
+            setToast("Client deleted. Linked contact details were removed.");
+            setDeleteClient(null);
+          }}
+        />
+      )}
       {viewClient && <ClientDetailModal client={viewClient} onClose={() => setViewClient(null)} />}
       {toast && <Toast message={toast} onClose={() => setToast(null)} />}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}> <div> <h2 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", marginBottom: 4 }}>Clients</h2> <p style={{ color: C.muted, fontSize: 13 }}>{clients.length} total clients</p> </div> <Btn size="sm" onClick={() => setShowNew(true)}>+ Add Client</Btn> </div>
+      <div style={{ marginBottom: 10 }}>
+        <Btn size="sm" variant={showArchived ? "primary" : "ghost"} onClick={() => setShowArchived((v) => !v)}>{showArchived ? "Showing archived" : "Show archived"}</Btn>
+      </div>
       <div style={{ display: "flex", gap: 10, marginBottom: 16, alignItems: "stretch" }}>
         <select
           value={searchBy}
@@ -34879,11 +35134,12 @@ const Clients = () => {
         >
           <option value="name">By Name</option>
           <option value="organization">By Organization</option>
+          <option value="phone">By Phone</option>
         </select>
         <div style={{ flex: 1 }}>
           <Input
             label=""
-            placeholder={searchBy === "organization" ? "Search organization..." : "Search client name..."}
+            placeholder={searchBy === "organization" ? "Search organization..." : searchBy === "phone" ? "Search phone number..." : "Search client name..."}
             value={search}
             onChange={setSearch}
             style={{ marginBottom: 0 }}
@@ -35337,7 +35593,7 @@ const AppInner = () => {
   // Check if landing page sent us to signup via hash
   const isPhone = useIsPhoneViewport(768);
   const {
-    events, setEvents, leads, invoices, clients, contracts, equipment, setEquipment, wardrobe, setWardrobe,
+    events, setEvents, leads, invoices, clients, setClients, contracts, equipment, setEquipment, wardrobe, setWardrobe,
     rentals, setRentals,
     dashboardTodos, setDashboardTodos, taskCompletions, setTaskCompletions, taskAlertColors,
     meetings, setMeetings, meetingSettings, setMeetingSettings, blockedDates, timeFormat,
@@ -35367,6 +35623,9 @@ const AppInner = () => {
   const [cueDayOfMode, setCueDayOfMode] = useState(false);
   const [cueContextEventId, setCueContextEventId] = useState("");
   const [cueToast, setCueToast] = useState(null);
+  const [cloudSaveError, setCloudSaveError] = useState(null);
+  const [ownerNotice, setOwnerNotice] = useState(null);
+  const [phoneClientModal, setPhoneClientModal] = useState(null);
   const bootOpenCueRef = React.useRef(
     typeof window !== "undefined" && window.location.hash.replace("#", "") === "ai"
   );
@@ -35467,6 +35726,17 @@ const AppInner = () => {
     setPendingOpenNewLead(true);
     setSection("leads");
   }, [setSection]);
+
+  useEffect(() => {
+    const onCloud = (e) => setCloudSaveError(e?.detail?.message || "Cloud save failed");
+    const onNotice = (e) => setOwnerNotice(typeof e?.detail === "string" ? e.detail : "A send was blocked.");
+    window.addEventListener("cuepoint-cloud-save-failed", onCloud);
+    window.addEventListener("cuepoint-owner-notice", onNotice);
+    return () => {
+      window.removeEventListener("cuepoint-cloud-save-failed", onCloud);
+      window.removeEventListener("cuepoint-owner-notice", onNotice);
+    };
+  }, []);
 
   const openAddTaskForEvent = React.useCallback((eventId) => {
     if (eventId == null || eventId === "") return;
@@ -36049,6 +36319,27 @@ const AppInner = () => {
                   />
                   </ErrorBoundary>
                   {cueToast && <Toast message={cueToast} onClose={() => setCueToast(null)} />}
+                  {cloudSaveError && (
+                    <div style={{ background: "#B91C1C", color: "#fff", padding: "10px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 13, fontWeight: 600, flexShrink: 0, zIndex: 9999 }}>
+                      <span>Could not save to the cloud. Your latest changes may not be on other devices. {cloudSaveError}</span>
+                      <button onClick={() => setCloudSaveError(null)} style={{ background: "transparent", border: "none", color: "#fff", cursor: "pointer", fontSize: 18, lineHeight: 1 }}>×</button>
+                    </div>
+                  )}
+                  {ownerNotice && (
+                    <div style={{ background: "#FEF3C7", color: "#92400E", padding: "10px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 13, fontWeight: 600, flexShrink: 0, zIndex: 9999 }}>
+                      <span>{ownerNotice}</span>
+                      <button onClick={() => setOwnerNotice(null)} style={{ background: "transparent", border: "none", color: "#92400E", cursor: "pointer", fontSize: 18, lineHeight: 1 }}>×</button>
+                    </div>
+                  )}
+                  {phoneClientModal?.mode === "new" && (
+                    <NewClientModal onClose={() => setPhoneClientModal(null)} onSave={(c) => { setClients((prev) => [{ ...c, id: Date.now() }, ...(prev || [])]); setPhoneClientModal(null); }} />
+                  )}
+                  {phoneClientModal?.mode === "edit" && phoneClientModal.client && (
+                    <EditClientModal client={phoneClientModal.client} onClose={() => setPhoneClientModal(null)} onSave={(updated) => {
+                      setClients((prev) => (prev || []).map((c) => String(c.id) === String(phoneClientModal.client.id) ? { ...c, ...updated, id: c.id } : c));
+                      setPhoneClientModal(null);
+                    }} />
+                  )}
                   {/* Stripe Result Banner */}
                   {stripeResult === "success" && (
                     <div style={{ background: "#16A34A", color: "#fff", padding: "10px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 13, fontWeight: 600, flexShrink: 0, zIndex: 9999 }}>
@@ -36127,6 +36418,12 @@ const AppInner = () => {
                       onOpenEventDetail={openEventDetail}
                       onOpenNewEvent={openNewEvent}
                       onOpenNewLead={openNewLead}
+                      onOpenNewClient={() => setPhoneClientModal({ mode: "new" })}
+                      onOpenEditClient={(client) => setPhoneClientModal({ mode: "edit", client })}
+                      onToggleFavorite={(client) => {
+                        if (!client?.id) return;
+                        setClients((prev) => (prev || []).map((c) => String(c.id) === String(client.id) ? { ...c, favorite: !c.favorite } : c));
+                      }}
                       onSignOut={handleLogout}
                     >
                       {keptSections}

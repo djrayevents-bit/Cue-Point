@@ -5,6 +5,12 @@ const { isWardrobeStyleRequest, handleWardrobeStyle } = require("../_lib/wardrob
 const { isWardrobeImportRequest, handleWardrobeImport } = require("../_lib/wardrobeImport");
 const { isRateLimited } = require("../_lib/rateLimit");
 const { applyCors } = require("../_lib/cors");
+const {
+  minimizeEventForAi,
+  minimizeLeadForAi,
+  minimizeLeadsForAi,
+  minimizeProfileForAi,
+} = require("../_lib/cueAiContext");
 
 function isDisabledAnthropicProxy(req) {
   if (String(req.query?.anthropic || "") === "disabled") return true;
@@ -338,14 +344,14 @@ module.exports = async (req, res) => {
     if (!owned) {
       return res.status(403).json({ error: "Event not found for this account" });
     }
-    eventContext = JSON.stringify({
+    eventContext = JSON.stringify(minimizeEventForAi({
       ...owned,
       _dayOf: {
         nowIso: nowIso || new Date().toISOString(),
         serverNowIso: new Date().toISOString(),
         intent: DAYOF_INTENTS.has(intent) ? intent : undefined,
       },
-    }, null, 2);
+    }, { intent, message }), null, 2);
   } else if (event && typeof event === "object" && scope === "event" && intent !== "new_event") {
     return res.status(400).json({ error: "eventId required for event-scoped chat" });
   }
@@ -361,10 +367,17 @@ module.exports = async (req, res) => {
       .in("key", ["djProfile", "pricingPackages", "pricingAddOns", "leads"]);
     for (const r of bizRows || []) serverBiz[r.key] = r.value;
     businessText = stringifyCtx({
-      server: serverBiz,
+      server: {
+        djProfile: minimizeProfileForAi(serverBiz.djProfile, { intent, message }),
+        pricingPackages: serverBiz.pricingPackages || [],
+        pricingAddOns: serverBiz.pricingAddOns || [],
+        leads: minimizeLeadsForAi(serverBiz.leads, { intent, message }),
+      },
       clientHint: typeof businessContext === "string"
         ? businessContext.slice(0, 1500)
-        : null,
+        : (businessContext && typeof businessContext === "object"
+          ? businessContext
+          : null),
     });
   }
 
@@ -385,9 +398,18 @@ module.exports = async (req, res) => {
   let leadCtx = null;
   if (lead && typeof lead === "object") {
     const leadId = lead.id != null ? String(lead.id) : null;
+    if (!Array.isArray(serverBiz.leads)) {
+      const { data: leadRow } = await supabase
+        .from("user_data")
+        .select("value")
+        .eq("user_id", user.id)
+        .eq("key", "leads")
+        .maybeSingle();
+      serverBiz.leads = leadRow?.value;
+    }
     const leads = Array.isArray(serverBiz.leads) ? serverBiz.leads : [];
     const ownedLead = leadId ? leads.find((l) => String(l?.id) === leadId) : null;
-    leadCtx = ownedLead ? stringifyCtx(ownedLead).slice(0, 4000) : null;
+    leadCtx = ownedLead ? stringifyCtx(minimizeLeadForAi(ownedLead, { intent, message })).slice(0, 4000) : null;
   }
   let questionnaireCtx = null;
   if (requestedEventId) {
