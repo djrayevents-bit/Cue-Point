@@ -27960,21 +27960,21 @@ const AvailabilityChecker = ({ initialTab, setSection }) => {
                 {showHolidays ? "Holidays On" : "Holidays Off"}
               </button>
               <button onClick={() => { setRangeMode(r => !r); setRangeStart(null); }}
-                style={{ background: rangeMode ? C.accent+"20" : C.surfaceAlt, border: `1.5px solid ${rangeMode ? C.accent : C.border}`, borderRadius: 8, padding: "5px 12px", color: rangeMode ? C.accent : C.muted, fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
-                {rangeMode ? (rangeStart ? "Click end date..." : "Click start date...") : "Block Range"}
+                style={{ background: rangeMode ? C.accent+"20" : C.surfaceAlt, border: `1.5px solid ${rangeMode ? C.accent : C.border}`, borderRadius: 8, padding: "5px 12px", color: rangeMode ? C.accent : C.muted, fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>
+                {rangeMode ? (rangeStart ? "End date" : "Start date") : "Block Range"}
               </button>
             </div>
           </div>
 
           {/* Day headers */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", marginBottom: 6 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", marginBottom: 6 }}>
             {["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(d => (
               <div key={d} style={{ textAlign: "center", fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.05em", padding: "4px 0" }}>{d}</div>
             ))}
           </div>
 
           {/* Grid */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 4 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 4 }}>
             {cells.map((d, i) => {
               if (!d) return <div key={i} />;
               const evs      = eventOn(d);
@@ -27998,7 +27998,7 @@ const AvailabilityChecker = ({ initialTab, setSection }) => {
               const chipCount = evs.length + rents.length + meets.length;
               return (
                 <div key={i} onClick={() => handleDayClick(d)}
-                  style={{ minHeight: 64, padding: "6px 7px", borderRadius: 8, cursor: past ? "default" : "pointer", background: bg, border: `1.5px solid ${border}`, transition: "all 0.1s", position: "relative" }}
+                  style={{ minHeight: 64, minWidth: 0, padding: "6px 4px", borderRadius: 8, cursor: past ? "default" : "pointer", background: bg, border: `1.5px solid ${border}`, transition: "all 0.1s", position: "relative", overflow: "hidden" }}
                   onMouseEnter={e => { if (!past) e.currentTarget.style.opacity = "0.8"; }}
                   onMouseLeave={e => { e.currentTarget.style.opacity = "1"; }}>
                   <div style={{ fontSize: 13, fontWeight: isToday ? 900 : 600, color: isToday ? C.accent : color, marginBottom: 3 }}>{d.getDate()}</div>

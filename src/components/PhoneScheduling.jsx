@@ -1241,9 +1241,11 @@ export default function PhoneScheduling({
               <option value="unavailable">Block entire day</option>
               <option value="custom">Custom hours</option>
             </select>
+            <div style={{ fontSize: 11, fontWeight: 800, color: C.muted, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>Applies to</div>
             <select
               value={overrideDraft.businessId || "biz_dj_ray"}
               onChange={(e) => setOverrideDraft((f) => ({ ...f, businessId: e.target.value }))}
+              aria-label="Applies to"
               style={{
                 width: "100%", boxSizing: "border-box", marginBottom: 10, padding: "12px",
                 borderRadius: 12, border: `1px solid ${C.border}`, fontFamily: BRAND_FONT, fontSize: 14,
