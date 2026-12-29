@@ -2,6 +2,7 @@ import {
   isPartnerUser,
   ownerEventFromPartnerRequest,
   partnerRequestBusinessId,
+  snapshotFromOwnerEvent,
   userRole,
 } from "./partnerAccess.js";
 
@@ -24,5 +25,23 @@ assert(rentalEvent.id === "evt_partner_abc", "converted id is stable");
 
 const wedding = ownerEventFromPartnerRequest({ id: "def", event_name: "Smith", event_type: "Wedding" });
 assert(wedding.businessId === "biz_dj_ray", "converted wedding uses DJ Ray Events");
+
+const ownerEvent = {
+  id: 44,
+  name: "Chen Wedding",
+  client: "Ava Chen",
+  clientEmail: "ava@example.com",
+  clientPhone: "4015550100",
+  notes: "Do not share this",
+  date: "2026-08-15",
+};
+const hidden = snapshotFromOwnerEvent(ownerEvent);
+assert(hidden.client_email === "", "partner snapshot hides client email by default");
+assert(hidden.client_phone === "", "partner snapshot hides client phone by default");
+assert(hidden.notes === "", "partner snapshot hides internal notes by default");
+assert(hidden.client_name === "Ava Chen", "partner snapshot still includes client name");
+const shared = snapshotFromOwnerEvent(ownerEvent, { shareClientEmail: true, shareClientPhone: true, shareInternalNotes: true });
+assert(shared.client_email === "ava@example.com", "owner can opt in to share email");
+assert(shared.notes === "Do not share this", "owner can opt in to share notes");
 
 console.log("partnerAccess tests passed");

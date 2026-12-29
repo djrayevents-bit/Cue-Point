@@ -48,6 +48,7 @@ import {
 } from "../phoneNotifications";
 import { queueOpenEventPanel, queueOpenGearPack, queueOpenLead, queueOpenRental } from "../eventNav";
 import { eventSearchFields, filterByQuery } from "../listSearch";
+import { isArchivedClient, phoneDigitsMatch } from "../contactPrivacy";
 import { listPartnerRequests } from "../partnerEventsApi";
 import { PHONE_MORE_ITEMS, phoneLeadOpenTarget, phoneMoreGroups } from "../phoneLayout";
 import { ListSearchField } from "./ListSearchField";
@@ -1542,8 +1543,11 @@ function PhoneContactDetail({
   onBack,
   onOpenEventDetail,
   onOpenFull,
+  onToggleFavorite,
+  onEditClient,
 }) {
   const [favorited, setFavorited] = useState(!!client?.favorite);
+  useEffect(() => { setFavorited(!!client?.favorite); }, [client?.favorite, client?.id]);
   const name = clientDisplayName(client);
   const initials = clientInitials(client);
   const avatarColor = avatarColorFor(client?.id || name);
@@ -1684,7 +1688,10 @@ function PhoneContactDetail({
           <button
             type="button"
             aria-label={favorited ? "Unfavorite" : "Favorite"}
-            onClick={() => setFavorited((v) => !v)}
+            onClick={() => {
+              setFavorited((v) => !v);
+              onToggleFavorite?.(client);
+            }}
             style={{
               background: "none", border: "none", cursor: "pointer", padding: 8,
               color: favorited ? "#EF4444" : C.muted, fontSize: 20, lineHeight: 1,
@@ -1695,7 +1702,7 @@ function PhoneContactDetail({
           <button
             type="button"
             aria-label="More actions"
-            onClick={onOpenFull}
+            onClick={() => (onEditClient ? onEditClient(client) : onOpenFull?.())}
             style={{
               background: "none", border: "none", cursor: "pointer", padding: 8,
               color: C.muted, fontSize: 20, lineHeight: 1, fontWeight: 800,
@@ -1922,15 +1929,17 @@ function PhoneContactDetail({
   );
 }
 
-function PhoneClients({ C, clients, events, onOpenFull, onSelectClient }) {
+function PhoneClients({ C, clients, events, onOpenFull, onSelectClient, onAddClient }) {
   const [q, setQ] = useState("");
   const filtered = (clients || []).filter((c) => {
+    if (isArchivedClient(c)) return false;
     if (!q.trim()) return true;
     const needle = q.toLowerCase().trim();
     const name = clientDisplayName(c).toLowerCase();
     return name.includes(needle)
       || (c.business || "").toLowerCase().includes(needle)
-      || (c.email || "").toLowerCase().includes(needle);
+      || (c.email || "").toLowerCase().includes(needle)
+      || phoneDigitsMatch(q, c.phone);
   });
 
   const eventCount = (c) => (events || []).filter((e) => eventBelongsToClientPhone(e, c)).length;
@@ -1944,7 +1953,7 @@ function PhoneClients({ C, clients, events, onOpenFull, onSelectClient }) {
         </div>
         <button
           type="button"
-          onClick={onOpenFull}
+          onClick={() => (onAddClient ? onAddClient() : onOpenFull?.())}
           style={{
             background: BRAND_ACCENT, color: "#fff", border: "none", borderRadius: 999,
             padding: "9px 14px", fontWeight: 800, fontSize: 13, fontFamily: BRAND_FONT, cursor: "pointer",
@@ -1956,7 +1965,8 @@ function PhoneClients({ C, clients, events, onOpenFull, onSelectClient }) {
       <input
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        placeholder="Search clients..."
+        placeholder="Search name, email, or phone..."
+        type="search"
         style={{
           width: "100%", boxSizing: "border-box", marginBottom: 14,
           background: "#fff", border: `1px solid ${C.border}`, borderRadius: 14,
@@ -1980,7 +1990,7 @@ function PhoneClients({ C, clients, events, onOpenFull, onSelectClient }) {
             </div>
             <button
               type="button"
-              onClick={onOpenFull}
+              onClick={() => ((clients || []).length === 0 && onAddClient ? onAddClient() : onOpenFull?.())}
               style={{
                 background: BRAND_ACCENT, color: "#fff", border: "none", borderRadius: 999,
                 padding: "10px 16px", fontWeight: 800, fontFamily: BRAND_FONT, cursor: "pointer",
@@ -2147,6 +2157,9 @@ export function PhoneApp({
   onOpenEventDetail,
   onOpenNewEvent,
   onOpenNewLead,
+  onOpenNewClient,
+  onOpenEditClient,
+  onToggleFavorite,
   onSignOut,
   children,
 }) {
@@ -2425,6 +2438,11 @@ export function PhoneApp({
                 onBack={() => setSelectedClient(null)}
                 onOpenEventDetail={openEventFromPhone}
                 onOpenFull={() => setClientsDrill(true)}
+                onToggleFavorite={(c) => {
+                  onToggleFavorite?.(c);
+                  setSelectedClient((prev) => (prev ? { ...prev, favorite: !prev.favorite } : prev));
+                }}
+                onEditClient={onOpenEditClient}
               />
             ) : (
               <>
@@ -2444,6 +2462,7 @@ export function PhoneApp({
                   events={events}
                   onOpenFull={() => setClientsDrill(true)}
                   onSelectClient={setSelectedClient}
+                  onAddClient={onOpenNewClient}
                 />
               </>
             )}

@@ -48,6 +48,8 @@ jobs:
           node _lib/wardrobeStyle.test.js
           node _lib/wardrobeImport.test.js
           node _lib/rentalHandoff.test.js
+          node _lib/contactPrivacy.test.js
+          node _lib/cueAiContext.test.js
       - name: Hobby function cap (≤12)
         run: |
           count=$(find . -type f -name '*.js' ! -path './_lib/*' ! -path './node_modules/*' ! -name '*.test.js' | wc -l)
@@ -99,6 +101,7 @@ jobs:
           node src/cueInboxApi.test.js
           node src/wardrobeHarmony.test.js
           node src/rentalHandoff.test.js
+          node src/contactPrivacy.test.js
       - name: Build
         run: npm run build
         env:

@@ -138,4 +138,18 @@ const addon = publicBookingAddOn({ id: "ao1", name: "Extra Hour", price: 200, ma
 assert.strictEqual(addon.maxQty, 1);
 assert.strictEqual(addon.cost, undefined);
 
+const portalContacts = publicPortalEvent({
+  id: 13,
+  name: "Contact visibility",
+  contacts: [
+    { first: "Ada", last: "Client", email: "ada@example.com", phone: "4015550100" },
+    { first: "Pat", last: "Planner", email: "pat@example.com", phone: "4015550199" },
+    { first: "Sam", last: "Shown", email: "sam@example.com", phone: "4015550111", showOnPortal: true },
+  ],
+});
+assert.strictEqual(portalContacts.contacts[0].email, "ada@example.com", "main client stays visible");
+assert.strictEqual(portalContacts.contacts[1].email, "", "additional contacts hide email by default");
+assert.strictEqual(portalContacts.contacts[1].phone, "", "additional contacts hide phone by default");
+assert.strictEqual(portalContacts.contacts[2].email, "sam@example.com", "owner can show an additional contact");
+
 console.log("publicProfile.test.js: all passed");

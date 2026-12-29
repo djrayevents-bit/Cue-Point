@@ -77,8 +77,6 @@ export const buildBusinessContextSnapshot = ({
 
   const clientList = (clients || []).slice(0, 15).map((c) => ({
     name: clientLabel(c),
-    email: c.email || null,
-    phone: c.phone || null,
   }));
 
   const activeLeads = (leads || [])
@@ -135,8 +133,6 @@ export const buildBusinessContextSnapshot = ({
     profile: {
       businessName: profile.businessName || null,
       djName: profile.djName || null,
-      email: profile.email || null,
-      phone: profile.phone || null,
       website: profile.website || null,
     },
     year: thisYear,
@@ -170,13 +166,40 @@ export const buildBusinessContextSnapshot = ({
   };
 };
 
-/** Attach authoritative financials for event-scoped CUE calls. */
+const cueContactPreview = (contact) => {
+  if (!contact || typeof contact !== "object") return null;
+  return {
+    first: contact.first || "",
+    last: contact.last || "",
+    relationship: contact.relationship || contact.role || "",
+  };
+};
+
+/** Attach authoritative financials for event-scoped CUE calls. Emails/phones stay off unless a later task asks. */
 export const enrichEventForCue = (ev, invoices) => {
   if (!ev || typeof ev !== "object") return null;
   return {
-    ...ev,
+    id: ev.id,
+    name: ev.name || "",
     client: eventClientName(ev) || ev.client || null,
     clientName: eventClientName(ev) || ev.clientName || null,
+    date: ev.date || "",
+    endDate: ev.endDate || "",
+    type: ev.type || ev.eventType || "",
+    venue: ev.venue || ev.venueFull?.name || "",
+    startTime: ev.startTime || "",
+    endTime: ev.endTime || "",
+    setupTime: ev.setupTime || "",
+    guests: ev.guests || "",
+    status: ev.status || "",
+    package: ev.package || "",
+    notes: ev.notes || "",
+    doNotPlay: ev.doNotPlay || ev.music?.doNotPlay || "",
+    music: ev.music && typeof ev.music === "object"
+      ? { mustPlay: ev.music.mustPlay || "", doNotPlay: ev.music.doNotPlay || "", genres: ev.music.genres || [] }
+      : undefined,
+    contacts: Array.isArray(ev.contacts) ? ev.contacts.map(cueContactPreview).filter(Boolean) : [],
+    businessId: ev.businessId || "",
     _computed: buildEventFinancialComputed(ev, invoices),
   };
 };

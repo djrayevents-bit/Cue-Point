@@ -655,7 +655,7 @@ export function AutomationsPage({
   automationRuns, setAutomationRuns,
   automationRunLog, setAutomationRunLog,
   automationSettings, setAutomationSettings,
-  events, leads, contracts, invoices, questionnaireInstances,
+  events, leads, contracts, invoices, questionnaireInstances, clients, rentals,
   portalTokens, setPortalTokens, setDashboardTodos, setEvents, setLeads, setEmailSendLog,
   profile, sendClientEmail, getEventPortalShareUrl,
   Btn, Card, Modal, ModalFooter,
@@ -710,7 +710,7 @@ export function AutomationsPage({
         sendClientEmail,
         setEmailSendLog,
         profile,
-        events, leads, contracts, invoices, questionnaireInstances,
+        events, leads, contracts, invoices, questionnaireInstances, clients, rentals,
         portalTokens, setPortalTokens, getEventPortalShareUrl,
         pausedAll,
       });

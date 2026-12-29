@@ -44,21 +44,46 @@ export function partnerWaitingCount(rows) {
   return (rows || []).filter((r) => r.status === "pending_partner_approval").length;
 }
 
-export function snapshotFromOwnerEvent(ev) {
+export const DEFAULT_PARTNER_SHARE = {
+  shareClientEmail: false,
+  shareClientPhone: false,
+  shareInternalNotes: false,
+};
+
+export function snapshotFromOwnerEvent(ev, share = DEFAULT_PARTNER_SHARE) {
   if (!ev) return null;
+  const opts = { ...DEFAULT_PARTNER_SHARE, ...(share || {}) };
   return {
     owner_event_id: ev.id != null ? String(ev.id) : null,
     event_name: ev.name || ev.eventName || "Untitled event",
     client_name: ev.client || "",
-    client_email: ev.clientEmail || ev.email || "",
-    client_phone: ev.clientPhone || ev.phone || "",
+    client_email: opts.shareClientEmail ? (ev.clientEmail || ev.email || "") : "",
+    client_phone: opts.shareClientPhone ? (ev.clientPhone || ev.phone || "") : "",
     event_date: ev.date || null,
     start_time: ev.startTime || "",
     end_time: ev.endTime || "",
     venue: ev.venue || ev.venueFull?.name || "",
     event_type: ev.type || ev.eventType || "",
     guest_count: Number(ev.guests) || null,
-    notes: ev.notes || ev.eventNotes || "",
+    notes: opts.shareInternalNotes ? (ev.notes || ev.eventNotes || "") : "",
+  };
+}
+
+export function partnerSharePreview(ev, share = DEFAULT_PARTNER_SHARE) {
+  const snap = snapshotFromOwnerEvent(ev, share);
+  if (!snap) return null;
+  return {
+    event_name: snap.event_name,
+    client_name: snap.client_name,
+    client_email: snap.client_email,
+    client_phone: snap.client_phone,
+    event_date: snap.event_date,
+    start_time: snap.start_time,
+    end_time: snap.end_time,
+    venue: snap.venue,
+    event_type: snap.event_type,
+    guest_count: snap.guest_count,
+    notes: snap.notes,
   };
 }
 

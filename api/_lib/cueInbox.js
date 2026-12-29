@@ -21,6 +21,12 @@ const {
   sanitizeDraftBody,
   isValidEmail,
 } = require("./cueEmail");
+const {
+  isEmailOptedOutInStore,
+  isStopOrUnsubscribeReply,
+  applyEmailOptOutToLists,
+  normEmail,
+} = require("./contactPrivacy");
 
 const DATA_KEYS = [
   "leads",
@@ -341,7 +347,7 @@ async function handleCueInbox(req, res, { user, supabase }) {
   }
 
   const action = String(req.body?.cueAction || req.body?.action || "list").trim();
-  const allowed = new Set(["list", "generate", "approve", "dismiss", "edit", "settings", "saveSettings", "count"]);
+  const allowed = new Set(["list", "generate", "approve", "dismiss", "edit", "settings", "saveSettings", "count", "ingestReply"]);
   if (!allowed.has(action)) {
     return res.status(400).json({ error: "Unknown Cue action" });
   }
@@ -351,6 +357,33 @@ async function handleCueInbox(req, res, { user, supabase }) {
   }
 
   try {
+    if (action === "ingestReply") {
+      const fromEmail = normEmail(req.body?.fromEmail || req.body?.email);
+      const replyText = String(req.body?.body || req.body?.text || "");
+      if (!fromEmail || !fromEmail.includes("@")) {
+        return res.status(400).json({ error: "Reply sender email is required" });
+      }
+      if (!isStopOrUnsubscribeReply(replyText)) {
+        return res.status(400).json({ error: "That reply is not a STOP or unsubscribe request." });
+      }
+      const blobs = await loadUserBlobs(supabase, user.id);
+      const patched = applyEmailOptOutToLists(blobs, fromEmail, "reply_stop");
+      const now = new Date().toISOString();
+      for (const key of ["clients", "leads", "events", "rentals"]) {
+        const { error } = await supabase.from("user_data").upsert(
+          { user_id: user.id, key, value: patched[key] || [], updated_at: now },
+          { onConflict: "user_id,key" }
+        );
+        if (error) return res.status(500).json({ error: "Could not save the opt-out." });
+      }
+      return res.status(200).json({
+        ok: true,
+        optedOut: true,
+        email: fromEmail,
+        note: "This contact opted out of email. CuePoint will not send them messages.",
+      });
+    }
+
     if (action === "settings" || action === "saveSettings") {
       if (action === "saveSettings") {
         const next = normalizeSettings(req.body?.settings);
@@ -487,6 +520,12 @@ async function handleCueInbox(req, res, { user, supabase }) {
       const allowed = collectContactEmails(ctx);
       if (!allowed.has(to)) {
         return res.status(403).json({ error: "Recipient is not a lead, client, or event contact on your account." });
+      }
+      if (isEmailOptedOutInStore(to, ctx)) {
+        return res.status(403).json({
+          error: "This contact opted out of email. CuePoint will not send them messages.",
+          code: "EMAIL_OPT_OUT",
+        });
       }
 
       const brand = brandingProfileForRecord(ctx.profile, ctx.businesses, {

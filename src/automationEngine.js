@@ -3,6 +3,8 @@
  * Client-side scan + idempotent sends via /api/send-email.
  */
 
+import { isEmailOptedOutInStore, optedOutNote } from "./contactPrivacy.js";
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const mergeAutomationText = (text, vars = {}) => {
@@ -380,7 +382,10 @@ export async function runAutomationScan({
   setPortalTokens,
   getEventPortalShareUrl,
   pausedAll,
+  clients,
+  rentals,
 }) {
+
   const summary = { ran: 0, sent: 0, skipped: 0, failed: 0, logs: [] };
   if (pausedAll) return summary;
 
@@ -472,6 +477,24 @@ export async function runAutomationScan({
 
       try {
         if (action === "send_email") {
+          if (to && isEmailOptedOutInStore(to, { clients, leads, events, rentals, contracts, invoices })) {
+            summary.skipped += 1;
+            appendLog({
+              id: `arl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+              automationId: auto.id,
+              automationName: auto.name,
+              trigger: auto.trigger,
+              action,
+              entityType: cand.entityType,
+              entityId: cand.entityId,
+              to,
+              subject,
+              status: "skipped",
+              error: optedOutNote(to),
+              timestamp: nowIso,
+            });
+            continue;
+          }
           if (!to || !to.includes("@")) {
             summary.skipped += 1;
             appendLog({

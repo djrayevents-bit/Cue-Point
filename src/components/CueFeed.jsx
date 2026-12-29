@@ -212,6 +212,46 @@ function SuggestionCard({ item, busy, onApprove, onDismiss, onSaveEdit }) {
   );
 }
 
+function CueOptOutReply({ onDone, onError }) {
+  const [email, setEmail] = useState("");
+  const [body, setBody] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  return (
+    <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: BRAND_RADIUS.card, padding: 16, marginTop: 18 }}>
+      <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 6 }}>Record a STOP or unsubscribe reply</div>
+      <div style={{ fontSize: 12, color: C.muted, marginBottom: 10, lineHeight: 1.45 }}>
+        If a contact replies STOP or unsubscribe, paste it here. CuePoint will stop emailing them.
+      </div>
+      <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="Contact email" style={{ width: "100%", boxSizing: "border-box", marginBottom: 8, border: `1px solid ${C.border}`, borderRadius: 10, padding: "10px 12px", fontFamily: BRAND_FONT }} />
+      <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={2} placeholder="STOP or unsubscribe" style={{ width: "100%", boxSizing: "border-box", marginBottom: 8, border: `1px solid ${C.border}`, borderRadius: 10, padding: "10px 12px", fontFamily: BRAND_FONT, resize: "vertical" }} />
+      {note ? <div style={{ fontSize: 12, fontWeight: 700, color: "#15803D", marginBottom: 8 }}>{note}</div> : null}
+      <button
+        type="button"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setNote("");
+          try {
+            const data = await cueInboxRequest({ cueAction: "ingestReply", fromEmail: email, body });
+            setNote(data.note || "Contact opted out.");
+            setEmail("");
+            setBody("");
+            onDone?.();
+          } catch (err) {
+            onError?.(err.message || "Could not save that opt-out");
+          } finally {
+            setBusy(false);
+          }
+        }}
+        style={btn("primary")}
+      >
+        {busy ? "Saving…" : "Mark opted out"}
+      </button>
+    </div>
+  );
+}
+
 export default function CueFeed() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState("");
@@ -342,6 +382,7 @@ export default function CueFeed() {
           {pendingCount > 0 && (
             <div style={{ fontSize: 12, color: C.muted, marginTop: 8 }}>{pendingCount} waiting for you</div>
           )}
+          <CueOptOutReply onDone={() => load(false, { silent: true })} onError={setError} />
         </>
       )}
     </div>
