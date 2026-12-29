@@ -75,6 +75,7 @@ jobs:
           node src/equipmentScanSession.test.js
           node src/equipmentPublicContact.test.js
           node src/businesses.test.js
+          node src/availability.test.js
           node src/eventMoney.test.js
           node src/portalMessages.test.js
           node src/partnerAccess.test.js

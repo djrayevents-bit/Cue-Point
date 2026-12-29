@@ -12,6 +12,13 @@ import {
   formatInZone,
 } from "../meetingTime";
 import {
+  BOTH_BUSINESSES_ID,
+  businessLabelForAvailability,
+  isDateBlockedForBusiness,
+  overrideForDate,
+} from "../availability";
+import { DJ_RAY_BUSINESS_ID } from "../businesses";
+import {
   DEFAULT_WEEKLY_HOURS,
   DEFAULT_MEETING_SETTINGS,
   FORM_FIELD_TYPES,
@@ -136,15 +143,15 @@ const dateStr = (d) => {
   return `${y}-${mo}-${da}`;
 };
 
-const isBlockedDate = (blockedDates, ds) =>
-  (blockedDates || []).some((b) => (typeof b === "string" ? b : b.date) === ds);
+const isBlockedDate = (blockedDates, ds, businessId = DJ_RAY_BUSINESS_ID) =>
+  isDateBlockedForBusiness(blockedDates, ds, businessId);
 
-const getDateOverride = (settings, ds) =>
-  (settings?.dateOverrides || []).find((o) => o && o.date === ds) || null;
+const getDateOverride = (settings, ds, businessId = DJ_RAY_BUSINESS_ID) =>
+  overrideForDate(settings?.dateOverrides, ds, businessId);
 
 /** Resolve bookable windows for a date (weekly hours + date overrides). */
 const getWindowsForDate = (settings, ds) => {
-  const override = getDateOverride(settings, ds);
+  const override = getDateOverride(settings, ds, settings?.availabilityBusinessId || DJ_RAY_BUSINESS_ID);
   if (override) {
     if (override.type === "unavailable") return [];
     if (override.type === "custom") return Array.isArray(override.hours) ? override.hours : [];
@@ -229,8 +236,11 @@ export function MeetingSchedule({
   onOpenEventDetail,
   blockedDates = [],
   setBlockedDates,
+  businesses = [],
+  activeBusinessId = DJ_RAY_BUSINESS_ID,
 }) {
-  const settings = { ...DEFAULT_MEETING_SETTINGS, ...(meetingSettings || {}) };
+  const settingsBusinessId = !activeBusinessId || activeBusinessId === "all" ? DJ_RAY_BUSINESS_ID : activeBusinessId;
+  const settings = { ...DEFAULT_MEETING_SETTINGS, ...(meetingSettings || {}), availabilityBusinessId: settingsBusinessId };
   const meetingTypes = useMemo(() => normalizeMeetingTypes(settings), [meetingSettings]);
   const hasUpcomingMeetings = useMemo(() => {
     const today = dateStr(new Date());
@@ -248,6 +258,7 @@ export function MeetingSchedule({
     type: "unavailable",
     hours: [{ start: "10:00", end: "12:00" }],
     note: "",
+    businessId: DJ_RAY_BUSINESS_ID,
   });
   const handle = scheduleHandleFromProfile(profile);
 
@@ -458,25 +469,27 @@ export function MeetingSchedule({
   const dateOverrides = useMemo(() => {
     return [...(settings.dateOverrides || [])]
       .filter((o) => o?.date)
+      .filter((o) => settingsBusinessId === "all" || !activeBusinessId || activeBusinessId === "all" || (o.businessId || DJ_RAY_BUSINESS_ID) === settingsBusinessId || o.businessId === BOTH_BUSINESSES_ID)
       .sort((a, b) => a.date.localeCompare(b.date));
-  }, [settings.dateOverrides]);
+  }, [settings.dateOverrides, settingsBusinessId, activeBusinessId]);
 
   const upcomingOverrides = useMemo(() => {
     const today = dateStr(new Date());
     const fromSettings = dateOverrides.filter((o) => o.date >= today);
     const covered = new Set(fromSettings.map((o) => o.date));
     const fromCalendar = (blockedDates || [])
-      .map((b) => (typeof b === "string" ? { date: b, note: "" } : b))
-      .filter((b) => b?.date && b.date >= today && (!b.recurrence || b.recurrence === "none") && !covered.has(b.date))
+      .map((b) => (typeof b === "string" ? { date: b, note: "", businessId: DJ_RAY_BUSINESS_ID } : b))
+      .filter((b) => b?.date && b.date >= today && (!b.recurrence || b.recurrence === "none") && isDateBlockedForBusiness([b], b.date, settingsBusinessId) && !covered.has(`${b.date}|${b.businessId || DJ_RAY_BUSINESS_ID}`))
       .map((b) => ({
         date: b.date,
         type: "unavailable",
         hours: [],
         note: b.note || "Blocked on calendar",
+        businessId: b.businessId || DJ_RAY_BUSINESS_ID,
         fromCalendar: true,
       }));
     return [...fromSettings, ...fromCalendar].sort((a, b) => a.date.localeCompare(b.date));
-  }, [dateOverrides, blockedDates]);
+  }, [dateOverrides, blockedDates, settingsBusinessId]);
 
   const upcoming = useMemo(() => {
     const today = dateStr(new Date());
@@ -518,7 +531,7 @@ export function MeetingSchedule({
         const e = typeof b === "string" ? { date: b } : b;
         return e.date === ds && (!e.recurrence || e.recurrence === "none");
       })) return prev;
-      return [...withoutExact, note ? { date: ds, note } : ds];
+      return [...withoutExact, { date: ds, businessId: overrideForm.businessId || settingsBusinessId, ...(note ? { note } : {}) }];
     });
   };
 
@@ -542,9 +555,10 @@ export function MeetingSchedule({
         ? (overrideForm.hours || []).filter((h) => h.start && h.end)
         : [],
       note: (overrideForm.note || "").trim(),
+      businessId: overrideForm.businessId || settingsBusinessId,
     };
     const prev = settings.dateOverrides || [];
-    const next = [...prev.filter((o) => o.date !== ds), entry].sort((a, b) => a.date.localeCompare(b.date));
+    const next = [...prev.filter((o) => !(o.date === ds && (o.businessId || DJ_RAY_BUSINESS_ID) === entry.businessId)), entry].sort((a, b) => a.date.localeCompare(b.date));
     setSetting("dateOverrides", next);
     if (entry.type === "unavailable") syncBlockedFromOverride(ds, entry.note);
     else syncBlockedFromOverride(ds, "", true);
@@ -558,13 +572,14 @@ export function MeetingSchedule({
       type: o.type === "custom" ? "custom" : "unavailable",
       hours: o.hours?.length ? o.hours.map((h) => ({ ...h })) : [{ start: "10:00", end: "12:00" }],
       note: o.note || "",
+      businessId: o.businessId || DJ_RAY_BUSINESS_ID,
     });
     setTab("Date Overrides");
   };
 
   const removeDateOverride = (ds) => {
     const existing = (settings.dateOverrides || []).find((o) => o.date === ds);
-    setSetting("dateOverrides", (settings.dateOverrides || []).filter((o) => o.date !== ds));
+    setSetting("dateOverrides", (settings.dateOverrides || []).filter((o) => !(o.date === ds && (o.businessId || DJ_RAY_BUSINESS_ID) === (existing?.businessId || DJ_RAY_BUSINESS_ID))));
     if (!existing || existing.type === "unavailable") syncBlockedFromOverride(ds, "", true);
     setToast("Override removed");
   };
@@ -1282,7 +1297,7 @@ export function MeetingSchedule({
           <Card>
             <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 6 }}>Date overrides</div>
             <div style={{ fontSize: 12, color: C.muted, marginBottom: 16, lineHeight: 1.55 }}>
-              Block a special day or set custom hours. Days blocked on the Calendar also show here and stay in sync.
+              Block a special day or set custom hours for one business, or both. Days blocked on the Calendar also show here and stay in sync. DJ Ray Events can be off while Rentals & Productions stays open.
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12, marginBottom: 12 }}>
@@ -1305,6 +1320,17 @@ export function MeetingSchedule({
                 >
                   <option value="unavailable">Block entire day</option>
                   <option value="custom">Custom hours</option>
+                </select>
+              </div>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>Applies to</div>
+                <select
+                  value={overrideForm.businessId || DJ_RAY_BUSINESS_ID}
+                  onChange={(e) => setOverrideForm((f) => ({ ...f, businessId: e.target.value }))}
+                  style={inputStyle}
+                >
+                  {(businesses || []).map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
+                  <option value={BOTH_BUSINESSES_ID}>Both businesses</option>
                 </select>
               </div>
             </div>
@@ -1412,6 +1438,7 @@ export function MeetingSchedule({
                           {o.type === "unavailable"
                             ? "Blocked — no bookings"
                             : `Custom hours: ${(o.hours || []).map((h) => `${formatDisplayTime(h.start, timeFormat)}–${formatDisplayTime(h.end, timeFormat)}`).join(", ") || "—"}`}
+                          {` · ${businessLabelForAvailability(o.businessId, businesses)}`}
                           {o.note ? ` · ${o.note}` : ""}
                         </div>
                       </div>
@@ -1732,7 +1759,7 @@ export function StandaloneMeetingSchedulePage({ handle, typeSlug: typeSlugProp =
       const d = new Date(start);
       d.setDate(start.getDate() + i);
       const ds = dateStr(d);
-      if (isBlockedDate(data.blockedDates, ds)) continue;
+      if (isBlockedDate(data.blockedDates, ds, DJ_RAY_BUSINESS_ID)) continue;
       const slots = slotsForDate(ds, settingsForType(settings, selectedType), data.meetings, data.bookedEventDates, durationMins);
       for (const s of slots) out.push({ date: ds, ...s });
     }
@@ -2427,7 +2454,7 @@ export function StandaloneMeetingJoinPage({ meetingId, token }) {
       const d = new Date(start);
       d.setDate(start.getDate() + i);
       const ds = dateStr(d);
-      if (isBlockedDate(schedData.blockedDates, ds)) continue;
+      if (isBlockedDate(schedData.blockedDates, ds, DJ_RAY_BUSINESS_ID)) continue;
       const slots = slotsForDate(
         ds,
         settingsForType(

@@ -70,6 +70,14 @@ import {
   isAllBusinesses, mergeScopedBusinessWrite, migrateBusinessStore, stampRecordBusiness,
 } from './businesses';
 import {
+  AVAILABILITY_BUSINESS_OPTIONS, BOTH_BUSINESSES_ID,
+  businessColorForRecord, businessLabelForAvailability, calendarBlockState,
+  defaultBlockBusinessId, findBlockedEntryForDate as findBlockedEntryForBusinessDate,
+  isDateBlockedByEntry, isDateBlockedForBusiness, leadAvailabilityCheck,
+  migrateAvailabilityStore, normalizeBlockedEntry, overrideForDate,
+  sameBusinessDateConflicts,
+} from './availability';
+import {
   flushAllLocalStorageWrites, flushLocalStorageKey, hydrateLatestStorageValue,
   isUserTypingRecently, readLatestStorageValue, scheduleLocalStorageWrite,
   storageFingerprint as persistFingerprint,
@@ -374,6 +382,7 @@ const ALL_SYNC_STORAGE_KEYS = [
   "emailSendLog", "automationRuns", "automationRunLog", "automationSettings",
   "notifications",
   "businesses", "activeBusinessId", "businessMigration", "businessMigrationBackup",
+  "availabilityMigration",
 ];
 
 const storageSyncEventName = (key) => `cuepoint-sync:${key}`;
@@ -889,6 +898,8 @@ const useScopedApp = () => {
     contracts: filterRecordsByBusiness(app.contracts, activeId),
     rentals: filterRecordsByBusiness(app.rentals, activeId, RENTALS_BUSINESS_ID),
     proposals: filterRecordsByBusiness(app.proposals, activeId),
+    meetings: filterRecordsByBusiness(app.meetings, activeId, DJ_RAY_BUSINESS_ID),
+    allMeetings: app.meetings,
     equipment: (app.equipment || []).filter((item) => equipmentVisibleForBusiness(item, activeId, app.businesses)),
   };
 };
@@ -955,38 +966,8 @@ const BLOCK_RECURRENCE_OPTIONS = [
 ];
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-const normalizeBlockedEntry = (b) => {
-  if (typeof b === "string") return { date: b, recurrence: "none" };
-  const recurrence = b.recurrence || (b.recurring ? "annual" : "none");
-  return { ...b, recurrence };
-};
-
-const isDateBlockedByEntry = (b, d) => {
-  const entry = normalizeBlockedEntry(b);
-  const ds = typeof d === "string" ? d : d.toISOString().split("T")[0];
-  if (entry.date === ds) return true;
-  if (!entry.recurrence || entry.recurrence === "none") return false;
-  const anchor = new Date(entry.date + "T00:00:00");
-  const target = new Date(ds + "T00:00:00");
-  if (target < anchor && entry.recurrence === "daily") return false;
-  switch (entry.recurrence) {
-    case "annual":
-      return anchor.getMonth() === target.getMonth() && anchor.getDate() === target.getDate();
-    case "monthly":
-      return anchor.getDate() === target.getDate();
-    case "weekly": {
-      const days = entry.weekDays?.length ? entry.weekDays : [anchor.getDay()];
-      return days.includes(target.getDay());
-    }
-    case "daily":
-      return true;
-    default:
-      return false;
-  }
-};
-
-const findBlockedEntryForDate = (blockedDates, d) =>
-  (blockedDates || []).find(b => isDateBlockedByEntry(b, d));
+const findBlockedEntryForDate = (blockedDates, d, businessId) =>
+  findBlockedEntryForBusinessDate(blockedDates, d, businessId);
 
 const formatAddressParts = (street, city, state, zip) => {
   if (!street && !city && !state && !zip) return "";
@@ -1257,6 +1238,7 @@ const AppProvider = ({ children }) => {
   const [activeBusinessId, setActiveBusinessId] = useLocalStorage("activeBusinessId", ALL_BUSINESSES_ID);
   const [businessMigration, setBusinessMigration] = useLocalStorage("businessMigration", null);
   const [businessMigrationBackup, setBusinessMigrationBackup] = useLocalStorage("businessMigrationBackup", null);
+  const [availabilityMigration, setAvailabilityMigration] = useLocalStorage("availabilityMigration", null);
 
   // Soft upgrade: CuePoint DJ Service Invoice defaults for stock + blank rental-era seeds.
   React.useEffect(() => {
@@ -1306,6 +1288,17 @@ const AppProvider = ({ children }) => {
     if (migrated.rentals !== rentals) setRentals(migrated.rentals);
     if (migrated.equipment !== equipment) setEquipment(migrated.equipment);
   }, [events, clients, leads, invoices, contracts, proposals, rentals, equipment, businesses, businessMigration, businessMigrationBackup]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  React.useEffect(() => {
+    const migrated = migrateAvailabilityStore({
+      blockedDates, meetings, meetingSettings, availabilityMigration,
+    });
+    if (!migrated.changed) return;
+    if (migrated.blockedDates !== blockedDates) setBlockedDates(migrated.blockedDates);
+    if (migrated.meetings !== meetings) setMeetings(migrated.meetings);
+    if (migrated.meetingSettings && migrated.meetingSettings !== meetingSettings) setMeetingSettings(migrated.meetingSettings);
+    setAvailabilityMigration(migrated.availabilityMigration);
+  }, [blockedDates, meetings, meetingSettings, availabilityMigration]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const createId = createBusinessIdForSelection(activeBusinessId);
   const rentalCreateId = createBusinessIdForSelection(activeBusinessId, { rentals: true });
@@ -1360,6 +1353,7 @@ const AppProvider = ({ children }) => {
   const setRentalsOwned = React.useMemo(() => wrapStamp(setRentals, rentalCreateIdRef), [wrapStamp, setRentals]);
   const setInvoicesOwned = React.useMemo(() => wrapStamp(setInvoices, createIdRef, inheritFromEventOrRental), [wrapStamp, setInvoices, inheritFromEventOrRental]);
   const setContractsOwned = React.useMemo(() => wrapStamp(setContracts, createIdRef, inheritFromEventOrRental), [wrapStamp, setContracts, inheritFromEventOrRental]);
+  const setMeetingsOwned = React.useMemo(() => wrapStamp(setMeetings, createIdRef), [wrapStamp, setMeetings]);
   const setActiveBusinessIdSafe = React.useCallback((next) => {
     flushLocalUserEdits();
     flushPendingStoragePersists();
@@ -1419,7 +1413,7 @@ const AppProvider = ({ children }) => {
       paymentMethods, setPaymentMethods,
       rentalReturnPickupOptions, setRentalReturnPickupOptions,
       defaultRentalReturnPickupOption, setDefaultRentalReturnPickupOption,
-      meetings, setMeetings,
+      meetings, setMeetings: setMeetingsOwned,
       notifications, setNotifications,
       meetingSettings, setMeetingSettings,
       timeFormat, setTimeFormat,
@@ -1453,7 +1447,7 @@ const AppProvider = ({ children }) => {
       staffRoles, setStaffRoles, wardrobeCategories, setWardrobeCategories,
       quickTextCategories, setQuickTextCategories, leadSources, setLeadSources,
       paymentMethods, setPaymentMethods, rentalReturnPickupOptions, setRentalReturnPickupOptions,
-      defaultRentalReturnPickupOption, setDefaultRentalReturnPickupOption, meetings, setMeetings,
+      defaultRentalReturnPickupOption, setDefaultRentalReturnPickupOption, meetings, setMeetingsOwned,
       notifications, setNotifications, meetingSettings, setMeetingSettings, timeFormat, setTimeFormat,
       taskAlertColors, setTaskAlertColors, portalTokens, setPortalTokens,
       rentalQuestionnaireTokens, setRentalQuestionnaireTokens, emailSendLog, setEmailSendLog,
@@ -3064,7 +3058,42 @@ const Sidebar = ({ active, setActive, setView, currentUser, onOpenCue }) => {
 };
 
 // --- DASHBOARD CALENDAR -----------------------------------
-const DashboardCalendar = ({ events = [], meetings = [], leads = [], rentals = [], wardrobe = [], blockedDates = [], taskReminders = [], taskAlertColors, setSection, typeColor, onEventClick }) => {
+const BusinessDot = ({ color, title }) => (
+  <span title={title || ""} style={{ width: 6, height: 6, borderRadius: "50%", background: color || C.accent, display: "inline-block", flexShrink: 0 }} />
+);
+
+const DateAvailabilityNote = ({ date, businessId, blockedDates, events, rentals, meetings, excludeEventId, excludeRentalId }) => {
+  if (!date) return null;
+  const check = leadAvailabilityCheck({ date, businessId, blockedDates, events, rentals, meetings });
+  const conflicts = sameBusinessDateConflicts({ date, businessId, events, rentals, meetings, excludeEventId, excludeRentalId });
+  if (check.available && !conflicts.length) return null;
+  const reasons = [];
+  if (check.blocked) reasons.push("This business is blocked on that date.");
+  if (conflicts.length) reasons.push(`This business already has ${conflicts.map((row) => row.label).join(", ")} on that date.`);
+  if (!reasons.length) return null;
+  return (
+    <div style={{ fontSize: 12, color: C.orange, fontWeight: 600, marginTop: 6, lineHeight: 1.45 }}>
+      {reasons.join(" ")} The other business can still book this day.
+    </div>
+  );
+};
+
+const AvailabilityBusinessSelect = ({ value, onChange, businesses = [] }) => {
+  const options = [
+    ...((businesses || []).length ? businesses.map((row) => ({ id: row.id, label: row.name })) : AVAILABILITY_BUSINESS_OPTIONS.filter((row) => row.id !== BOTH_BUSINESSES_ID)),
+    { id: BOTH_BUSINESSES_ID, label: "Both businesses" },
+  ];
+  return (
+    <div style={{ marginBottom: 14 }}>
+      <label style={{ fontSize: 11, color: C.muted, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 5, display: "block" }}>Applies to</label>
+      <select value={value || BOTH_BUSINESSES_ID} onChange={(e) => onChange?.(e.target.value)} style={{ width: "100%", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 8, padding: "9px 12px", color: C.text, fontSize: 13, fontFamily: "inherit", outline: "none", boxSizing: "border-box" }}>
+        {options.map((row) => <option key={row.id} value={row.id}>{row.label}</option>)}
+      </select>
+    </div>
+  );
+};
+
+const DashboardCalendar = ({ events = [], meetings = [], leads = [], rentals = [], wardrobe = [], blockedDates = [], taskReminders = [], taskAlertColors, setSection, typeColor, onEventClick, businesses = [], activeBusinessId = ALL_BUSINESSES_ID }) => {
   const calendarColors = resolveTaskAlertColors(taskAlertColors);
   const today = new Date();
   const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
@@ -3301,12 +3330,13 @@ const DashboardCalendar = ({ events = [], meetings = [], leads = [], rentals = [
                         fontSize: 9.5, fontWeight: 700, padding: "2px 5px", borderRadius: 4,
                         background: C.accent + "28", color: C.accent,
                         overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-                        lineHeight: 1.3, cursor: "pointer",
+                        lineHeight: 1.3, cursor: "pointer", display: "flex", alignItems: "center", gap: 4,
                       }}>
+                      {isAllBusinesses(activeBusinessId) && <BusinessDot color={businessColorForRecord(m, businesses)} title={businessLabelForAvailability(m.businessId, businesses)} />}
                       {m.startTime ? `${m.startTime} ` : ""}{m.meetingTypeTitle || m.title || m.clientName || "Meeting"}
                     </div>
                   ))}
-                  {dayEvents.slice(0, dayTaskReminders.length > 0 || dayMeetings.length > 0 || dayRentals.length > 0 ? 1 : 2).map((ev, ei) => {
+                  {dayEvents.slice(0, isAllBusinesses(activeBusinessId) ? 2 : (dayTaskReminders.length > 0 || dayMeetings.length > 0 || dayRentals.length > 0 ? 1 : 2)).map((ev, ei) => {
                     const evColor = getEventCalendarColor(ev, taskAlertColors);
                     return (
                     <div key={ei} onClick={(e) => openEvent(ev, e)}
@@ -3316,7 +3346,9 @@ const DashboardCalendar = ({ events = [], meetings = [], leads = [], rentals = [
                         color: evColor,
                         overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
                         lineHeight: 1.3, cursor: onEventClick ? "pointer" : "default",
+                        display: "flex", alignItems: "center", gap: 4,
                       }}>
+                      {isAllBusinesses(activeBusinessId) && <BusinessDot color={businessColorForRecord(ev, businesses)} title={businessLabelForAvailability(ev.businessId, businesses)} />}
                       {ev.name || ev.client}
                     </div>
                     );
@@ -3327,8 +3359,9 @@ const DashboardCalendar = ({ events = [], meetings = [], leads = [], rentals = [
                         fontSize: 9.5, fontWeight: 700, padding: "2px 5px", borderRadius: 4,
                         background: RENTAL_CAL_COLOR + "28", color: RENTAL_CAL_COLOR,
                         overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-                        lineHeight: 1.3, cursor: "pointer",
+                        lineHeight: 1.3, cursor: "pointer", display: "flex", alignItems: "center", gap: 4,
                       }}>
+                      {isAllBusinesses(activeBusinessId) && <BusinessDot color={businessColorForRecord(rental, businesses, RENTALS_BUSINESS_ID)} title={businessLabelForAvailability(rental.businessId || RENTALS_BUSINESS_ID, businesses)} />}
                       {rentalCalendarLabel(rental)}
                     </div>
                   ))}
@@ -3348,11 +3381,14 @@ const DashboardCalendar = ({ events = [], meetings = [], leads = [], rentals = [
                   ))}
                   {(() => {
                     const ds = `${cell.date.getFullYear()}-${String(cell.date.getMonth()+1).padStart(2,"0")}-${String(cell.date.getDate()).padStart(2,"0")}`;
-                    const blockedEntry = findBlockedEntryForDate(blockedDates, new Date(ds + "T00:00:00"));
-                    if (!blockedEntry) return null;
-                    const isVac = isVacationBlock(blockedEntry);
+                    const blockState = calendarBlockState(blockedDates, ds, activeBusinessId, businesses);
+                    if (!blockState.blocked && !blockState.partial) return null;
+                    const blockedEntry = blockState.entry;
+                    const isVac = blockedEntry ? isVacationBlock(blockedEntry) : false;
                     const blockColor = isVac ? calendarColors.vacation : calendarColors.blocked;
-                    const blockLabel = isVac ? "Vacation" : "Blocked";
+                    const blockLabel = blockState.partial
+                      ? `${businessLabelForAvailability(blockState.blockedBusinessIds[0], businesses)} off`
+                      : (isVac ? "Vacation" : "Blocked");
                     return (
                       <div style={{ fontSize: 9, fontWeight: 800, padding: "1px 4px", borderRadius: 3, background: blockColor + "22", color: blockColor, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {blockLabel}
@@ -3387,14 +3423,14 @@ const DashboardCalendar = ({ events = [], meetings = [], leads = [], rentals = [
                 </div>
               ))}
               {selectedEvents.map((ev, i) => (
-                <div key={i} onClick={(e) => openEvent(ev, e)} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 0", borderBottom: i < selectedEvents.length - 1 || selectedRentals.length > 0 || selectedWardrobe.length > 0 ? `1px solid ${C.border}` : "none", cursor: onEventClick ? "pointer" : "default" }}> <div style={{ width: 8, height: 8, borderRadius: "50%", background: getEventCalendarColor(ev, taskAlertColors), flexShrink: 0 }} /> <div style={{ flex: 1 }}> <div style={{ fontSize: 12, fontWeight: 600 }}>{ev.name}</div> </div> <Badge color={ev.status === "Confirmed" ? C.green : ev.status === "Pending" ? C.yellow : C.muted}>{ev.status}</Badge> </div>
+                <div key={i} onClick={(e) => openEvent(ev, e)} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 0", borderBottom: i < selectedEvents.length - 1 || selectedRentals.length > 0 || selectedWardrobe.length > 0 ? `1px solid ${C.border}` : "none", cursor: onEventClick ? "pointer" : "default" }}> <div style={{ width: 8, height: 8, borderRadius: "50%", background: businessColorForRecord(ev, businesses), flexShrink: 0 }} /> <div style={{ flex: 1 }}> <div style={{ fontSize: 12, fontWeight: 600 }}>{ev.name}</div> {isAllBusinesses(activeBusinessId) && <div style={{ fontSize: 11, color: C.muted }}>{businessLabelForAvailability(ev.businessId, businesses)}</div>} </div> <Badge color={ev.status === "Confirmed" ? C.green : ev.status === "Pending" ? C.yellow : C.muted}>{ev.status}</Badge> </div>
               ))}
               {selectedRentals.map((rental, i) => (
                 <div key={"rent"+i} onClick={() => setSection("rentals")} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 0", borderBottom: i < selectedRentals.length - 1 || selectedWardrobe.length > 0 ? `1px solid ${C.border}` : "none", cursor: "pointer" }}>
-                  <div style={{ width: 8, height: 8, borderRadius: "50%", background: RENTAL_CAL_COLOR, flexShrink: 0 }} />
+                  <div style={{ width: 8, height: 8, borderRadius: "50%", background: businessColorForRecord(rental, businesses, RENTALS_BUSINESS_ID), flexShrink: 0 }} />
                   <div style={{ flex: 1 }}>
                     <div style={{ fontSize: 12, fontWeight: 600 }}>{rentalCalendarLabel(rental)}</div>
-                    <div style={{ fontSize: 11, color: C.muted }}>{[rental.startDate, rental.endDate].filter(Boolean).join(" → ")}</div>
+                    <div style={{ fontSize: 11, color: C.muted }}>{[rental.startDate, rental.endDate].filter(Boolean).join(" → ")}{isAllBusinesses(activeBusinessId) ? ` · ${businessLabelForAvailability(rental.businessId || RENTALS_BUSINESS_ID, businesses)}` : ""}</div>
                   </div>
                   <Badge color={RENTAL_CAL_COLOR}>{rental.status || "Draft"}</Badge>
                 </div>
@@ -4359,6 +4395,7 @@ const Dashboard = ({ setSection, onOpenCue, onOpenEventDetail, onOpenNewEvent, o
     events, allEvents, meetings, contracts, invoices, leads, clients, equipment, allEquipment, setEquipment, debriefs, wardrobe, setWardrobe,
     blockedDates, pricingPackages, timelines, questionnaireInstances, timeFormat, taskAlertColors, rentals,
     dashboardTodos, setDashboardTodos, taskCompletions, setTaskCompletions, showTasksOnCalendar, setShowTasksOnCalendar,
+    businesses, activeBusinessId,
   } = useScopedApp();
   const [todoModalOpen, setTodoModalOpen] = useState(false);
   const [editingTodo, setEditingTodo] = useState(null);
@@ -4516,6 +4553,8 @@ const Dashboard = ({ setSection, onOpenCue, onOpenEventDetail, onOpenNewEvent, o
               setSection={setSection}
               typeColor={typeColor}
               onEventClick={openEvent}
+              businesses={businesses}
+              activeBusinessId={activeBusinessId}
             />
             <div style={{ marginLeft: 8, minWidth: 0, display: "flex", flexDirection: "column", alignSelf: "stretch" }}>
               <DashboardTasksPanel
@@ -5076,7 +5115,7 @@ const EditClientModal = ({ client, onClose, onSave }) => {
 
 // --- NEW LEAD MODAL --------------------------------------
 const NewLeadModal = ({ onClose, onSave }) => {
-  const { customEventTypes, leadSources: customLeadSources, businesses, activeBusinessId } = useApp();
+  const { customEventTypes, leadSources: customLeadSources, businesses, activeBusinessId, events, rentals, meetings, blockedDates } = useApp();
   const typeList = (customEventTypes || DEFAULT_EVENT_TYPES).map(t => t.id || t);
   const sourceList = customLeadSources || DEFAULT_LEAD_SOURCES;
   const [form, setForm] = useState({ name: "", email: "", phone: "", event: typeList[0] || "Wedding", date: "", budget: "", source: "Instagram", status: "Hot", stage: "New Inquiry", note: "", venue: "", startTime: "", endTime: "", selectedPackage: "", businessId: createBusinessIdForSelection(activeBusinessId) });
@@ -5086,7 +5125,7 @@ const NewLeadModal = ({ onClose, onSave }) => {
   return (
     <Modal title="New Lead" subtitle="Add a potential client to your pipeline" onClose={onClose}> <BusinessSelect businesses={businesses} value={form.businessId} onChange={v => set("businessId", v)} /> <Input label="Name / Business" value={form.name} onChange={v => set("name", v)} placeholder="Emily Chang" /> <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 0 }}> <Input label="Email" value={form.email} onChange={v => set("email", v)} placeholder="emily@email.com" type="email" /> <Input label="Phone" value={form.phone} onChange={v => set("phone", v)} placeholder="(555) 000-0000" /> </div> <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}> <div> <label style={lStyle}>Event Type</label> <select value={form.event} onChange={e => set("event", e.target.value)} style={iStyle}>
             {typeList.map(t => <option key={t}>{t}</option>)}
-          </select> </div> <Input label="Event Date" value={form.date} onChange={v => set("date", v)} type="date" /> </div> <Input label="Venue (optional)" value={form.venue} onChange={v => set("venue", v)} placeholder="The Grand Ballroom" /> <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}> <Input label="Start time (optional)" value={form.startTime} onChange={v => set("startTime", v)} placeholder="17:00" /> <Input label="End time (optional)" value={form.endTime} onChange={v => set("endTime", v)} placeholder="22:00" /> </div> <Input label="Package (optional)" value={form.selectedPackage} onChange={v => set("selectedPackage", v)} placeholder="Gold Package" /> <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}> <Input label="Budget ($)" value={form.budget} onChange={v => set("budget", v)} placeholder="2500" type="number" /> <div> <label style={lStyle}>Lead Source</label> <select value={form.source} onChange={e => set("source", e.target.value)} style={iStyle}>
+          </select> </div> <div><Input label="Event Date" value={form.date} onChange={v => set("date", v)} type="date" /><DateAvailabilityNote date={form.date} businessId={form.businessId} blockedDates={blockedDates} events={events} rentals={rentals} meetings={meetings} /></div> </div> <Input label="Venue (optional)" value={form.venue} onChange={v => set("venue", v)} placeholder="The Grand Ballroom" /> <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}> <Input label="Start time (optional)" value={form.startTime} onChange={v => set("startTime", v)} placeholder="17:00" /> <Input label="End time (optional)" value={form.endTime} onChange={v => set("endTime", v)} placeholder="22:00" /> </div> <Input label="Package (optional)" value={form.selectedPackage} onChange={v => set("selectedPackage", v)} placeholder="Gold Package" /> <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}> <Input label="Budget ($)" value={form.budget} onChange={v => set("budget", v)} placeholder="2500" type="number" /> <div> <label style={lStyle}>Lead Source</label> <select value={form.source} onChange={e => set("source", e.target.value)} style={iStyle}>
             {sourceList.map(s => <option key={s}>{s}</option>)}
           </select> </div> </div> <div style={{ marginBottom: 16 }}> <label style={lStyle}>Lead Temperature</label> <div style={{ display: "flex", gap: 10 }}>
           {[["Hot", C.red, ""], ["Warm", C.yellow, ""], ["Cold", C.muted, ""]].map(([val, color, icon]) => (
@@ -14450,7 +14489,7 @@ const EntityLookup = ({ items, placeholder, getLabel, getSub, onPick, emptyHint,
 const NewEventModal = ({ onClose, onSave, initialData = null, onDraftWithCue }) => {
   const isEdit = !!initialData;
   const isPhone = useIsPhoneViewport(768);
-  const { clients, venues, events, rentals, pricingPackages: pkgsCtx, addOns: addOnsCtx, customEventTypes, customQuestionnaires, questionnaireAnswers, setQuestionnaireAnswers, timelines, setTimelines, staff: staffList, staffRoles, timeFormat, businesses, activeBusinessId } = useApp();
+  const { clients, venues, events, rentals, meetings, blockedDates, pricingPackages: pkgsCtx, addOns: addOnsCtx, customEventTypes, customQuestionnaires, questionnaireAnswers, setQuestionnaireAnswers, timelines, setTimelines, staff: staffList, staffRoles, timeFormat, businesses, activeBusinessId } = useApp();
   const { profile: cueProfile } = useProfile();
   const packages = pkgsCtx || [];
   const addOns = addOnsCtx || [];
@@ -14976,6 +15015,7 @@ const NEW_EVENT_STAGE_HEADERS = EVENT_WIZARD_HEADERS;
                   {reqLabel("Event Date", true)}
                   <input value={form.date || ""} onChange={e => { set("date", e.target.value); setErrors(p => ({...p, date:""})); }} type="date" style={{ ...inputStyle, borderColor: errors.date ? C.red : C.border }} />
                   {errors.date && <div style={{ fontSize:11, color:C.red, marginTop:3 }}>{errors.date}</div>}
+                  <DateAvailabilityNote date={form.date} businessId={form.businessId} blockedDates={blockedDates} events={events} rentals={rentals} meetings={meetings} excludeEventId={initialData?.id} />
                 </div>
                 <div>
                   {reqLabel("Event Type", true)}
@@ -19125,8 +19165,8 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                       onToggle={togglePackItem}
                       onAddItem={() => setShowGearPicker(true)}
                       event={ev}
-                      events={events}
-                      rentals={rentals}
+                      events={allEvents || events}
+                      rentals={allRentals || rentals}
                       equipment={allEquipment || equipment}
                       onApplyScan={(item, opts) => {
                         setEvents((prev) => prev.map((row) => String(row.id) === String(ev.id) ? applyScanToEvent(row, item.id, packLeg, opts) : row));
@@ -19204,7 +19244,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                   {group.items.map(g => {
                     const isOn = assignedGearIds.some(gid => eqIdMatch(gid, g.id));
                     const reservedQty = eventReservedQty(g, ev.id) || 1;
-                    const snap = availabilityOnDate(g, ev.date, { events, rentals, excludeEventId: ev.id });
+                    const snap = availabilityOnDate(g, ev.date, { events: allEvents || events, rentals: allRentals || rentals, excludeEventId: ev.id });
                     const warn = isOn ? overbookMessage(g, reservedQty, snap.free) : "";
                     return (
                       <div key={g.id} style={{ padding: "11px 0", borderBottom: "1px solid " + C.border + "40" }}>
@@ -19601,7 +19641,7 @@ const Events = ({ setSection, onOpenCue, onCueEventContext, initialDetailEventId
   const [statusFilter, setStatusFilter] = useState("All");
   const [typeFilter, setTypeFilter] = useState("All");
 
-  const { events, allEvents, setEvents, clients, setClients, venues, setVenues, setQuestionnaireAnswers, setTimelines, setContracts, setInvoices, invoices, setRequests, setQuestionnaireInstances, setEquipment, setWardrobe, equipment, allEquipment, pricingPackages, timeFormat, portalTokens, setPortalTokens, activeBusinessId, setActiveBusinessId } = useScopedApp();
+  const { events, allEvents, allRentals, setEvents, clients, setClients, venues, setVenues, setQuestionnaireAnswers, setTimelines, setContracts, setInvoices, invoices, setRequests, setQuestionnaireInstances, setEquipment, setWardrobe, equipment, allEquipment, pricingPackages, timeFormat, portalTokens, setPortalTokens, activeBusinessId, setActiveBusinessId } = useScopedApp();
   const detailEvent = detailEventId != null ? (events||[]).find(e => String(e.id) === String(detailEventId)) || null : null;
 
   const notifyPhoneIdle = () => {
@@ -22239,6 +22279,8 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
     const {
     events,
     rentals,
+    meetings,
+    blockedDates,
     staff: staffList,
     rentalReturnPickupOptions,
     defaultRentalReturnPickupOption,
@@ -22749,6 +22791,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
                       style={{ ...iStyle, borderColor: errors.startDate ? C.red : C.border }}
                     />
                     {errors.startDate && <div style={{ fontSize: 11, color: C.red, marginTop: 3 }}>{errors.startDate}</div>}
+                    <DateAvailabilityNote date={form.startDate} businessId={form.businessId} blockedDates={blockedDates} events={events} rentals={rentals} meetings={meetings} excludeRentalId={initialData?.id} />
                   </div>
                   <div>
                     <label style={lStyle}>{outLabel} time</label>
@@ -27093,10 +27136,11 @@ const BlockedDateRow = ({ ds, note, d, recurrenceLabel, onUnblock, onEdit }) => 
 const MEETING_CAL_COLOR = "#0EA5E9";
 const HOURS_CAL_COLOR = "#7F1D1D"; // dark red — custom booking-hours overrides on Calendar
 
-const BlockDateModal = ({ date, blocked, bookedEvent, bookedRentals = [], dayMeetings = [], dayOverride = null, currentNote, currentRecurrence, currentWeekDays, onClose, onBlock, onUnblock, onEdit, onOpenRentals, onOpenMeetings }) => {
+const BlockDateModal = ({ date, blocked, bookedEvent, bookedRentals = [], dayMeetings = [], dayOverride = null, currentNote, currentRecurrence, currentWeekDays, currentBusinessId, businesses = [], defaultBusinessId, onClose, onBlock, onUnblock, onEdit, onOpenRentals, onOpenMeetings }) => {
   const [note, setNote] = useState("");
   const [recurrence, setRecurrence] = useState("none");
   const [weekDays, setWeekDays] = useState([]);
+  const [blockBusinessId, setBlockBusinessId] = useState(defaultBusinessId || BOTH_BUSINESSES_ID);
   const [editNote, setEditNote] = useState(currentNote || "");
   const [editing, setEditing] = useState(false);
   const iStyle = { width: "100%", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 8, padding: "9px 12px", color: C.text, fontSize: 13, fontFamily: "inherit", outline: "none", boxSizing: "border-box" };
@@ -27183,6 +27227,11 @@ const BlockDateModal = ({ date, blocked, bookedEvent, bookedRentals = [], dayMee
                 Repeats: {blockedRecurrenceLabel({ recurrence: currentRecurrence, weekDays: currentWeekDays })}
               </div>
             )}
+            {currentBusinessId && !editing && (
+              <div style={{ fontSize: 11, color: C.muted, marginBottom: 8 }}>
+                Applies to: {businessLabelForAvailability(currentBusinessId, businesses)}
+              </div>
+            )}
             {!editing ? (
               <>
                 {currentNote ? (
@@ -27229,6 +27278,7 @@ const BlockDateModal = ({ date, blocked, bookedEvent, bookedRentals = [], dayMee
             <label style={{ fontSize: 11, color: C.muted, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 5, display: "block" }}>Reason (optional)</label>
             <input value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. Vacation, Personal day, Holiday..." style={iStyle} autoFocus />
           </div>
+          <AvailabilityBusinessSelect value={blockBusinessId} onChange={setBlockBusinessId} businesses={businesses} />
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 11, color: C.muted, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 6, display: "block" }}>Repeat</label>
             <select value={recurrence} onChange={e => {
@@ -27255,7 +27305,7 @@ const BlockDateModal = ({ date, blocked, bookedEvent, bookedRentals = [], dayMee
           <div style={{ fontSize: 12, color: C.muted, marginBottom: 16, lineHeight: 1.6 }}>Blocking this date marks you as unavailable. It will show on your embedded widget and iCal export.</div>
           <div style={{ display: "flex", gap: 10 }}>
             <Btn variant="ghost" onClick={onClose} style={{ flex: 1, justifyContent: "center" }}>Cancel</Btn>
-            <Btn onClick={() => { onBlock(note, { recurrence, weekDays: recurrence === "weekly" ? weekDays : undefined }); onClose(); }} style={{ flex: 1, justifyContent: "center" }}>Block Date</Btn>
+            <Btn onClick={() => { onBlock(note, { recurrence, weekDays: recurrence === "weekly" ? weekDays : undefined, businessId: blockBusinessId }); onClose(); }} style={{ flex: 1, justifyContent: "center" }}>Block Date</Btn>
           </div>
         </>
       )}
@@ -27263,8 +27313,9 @@ const BlockDateModal = ({ date, blocked, bookedEvent, bookedRentals = [], dayMee
   );
 };
 
-const BlockRangeModal = ({ start, end, bookedCount, onClose, onBlock }) => {
+const BlockRangeModal = ({ start, end, bookedCount, businesses = [], defaultBusinessId, onClose, onBlock }) => {
   const [note, setNote] = useState("");
+  const [blockBusinessId, setBlockBusinessId] = useState(defaultBusinessId || BOTH_BUSINESSES_ID);
   const iStyle = { width: "100%", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 8, padding: "9px 12px", color: C.text, fontSize: 13, fontFamily: "inherit", outline: "none", boxSizing: "border-box" };
   const fmt = (d) => d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
   const [s, e] = start <= end ? [start, end] : [end, start];
@@ -27278,6 +27329,7 @@ const BlockRangeModal = ({ start, end, bookedCount, onClose, onBlock }) => {
         </div>
         <span style={{ fontSize: 24 }}></span>
       </div>
+      <AvailabilityBusinessSelect value={blockBusinessId} onChange={setBlockBusinessId} businesses={businesses} />
       <div style={{ marginBottom: 16 }}>
         <label style={{ fontSize: 11, color: C.muted, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 6, display: "block" }}>Reason (shows in Google / Apple Calendar)</label>
         <input value={note} onChange={ev => setNote(ev.target.value)} placeholder="e.g. Vacation, Holiday, Personal days..." style={iStyle} autoFocus />
@@ -27287,7 +27339,7 @@ const BlockRangeModal = ({ start, end, bookedCount, onClose, onBlock }) => {
       </div>
       <div style={{ display: "flex", gap: 10 }}>
         <Btn variant="ghost" onClick={onClose} style={{ flex: 1, justifyContent: "center" }}>Cancel</Btn>
-        <Btn onClick={() => { onBlock(note); onClose(); }} style={{ flex: 1, justifyContent: "center" }}>Block {dayCount} Day{dayCount !== 1 ? "s" : ""}</Btn>
+        <Btn onClick={() => { onBlock(note, blockBusinessId); onClose(); }} style={{ flex: 1, justifyContent: "center" }}>Block {dayCount} Day{dayCount !== 1 ? "s" : ""}</Btn>
       </div>
     </Modal>
   );
@@ -27445,7 +27497,9 @@ const generateICS = (events, leads, blockedDates, timeFormat = DEFAULT_TIME_FORM
 };
 
 const AvailabilityChecker = ({ initialTab, setSection }) => {
-  const { events, leads, blockedDates, setBlockedDates, timeFormat, meetings, rentals, meetingSettings, setMeetingSettings } = useScopedApp();
+  const { events, leads, blockedDates, setBlockedDates, timeFormat, meetings, rentals, meetingSettings, setMeetingSettings, businesses, activeBusinessId, allEvents, allRentals, allMeetings } = useScopedApp();
+  const viewBusinessId = isAllBusinesses(activeBusinessId) ? ALL_BUSINESSES_ID : activeBusinessId;
+  const defaultBlockBiz = defaultBlockBusinessId(activeBusinessId);
   const [viewDate, setViewDate]   = useState(new Date());
   const [toast, setToast]         = useState(null);
   // ── US Holidays ───────────────────────────────────────────────────────────
@@ -27638,53 +27692,61 @@ const AvailabilityChecker = ({ initialTab, setSection }) => {
   const leadsOn  = (d) => (leads  || []).filter(l => (l.eventDate || l.date) === dateStr(d) && l.status !== "Booked" && l.status !== "Lost");
   const rentalsOn = (d) => (rentals || []).filter((r) => rentalCoversDateStr(r, dateStr(d)));
   const meetingsOn = (d) => (meetings || []).filter((m) => m && m.date === dateStr(d) && m.status !== "cancelled");
-  const overrideOn = (d) => (meetingSettings?.dateOverrides || []).find((o) => o?.date === dateStr(d)) || null;
+  const overrideOn = (d) => overrideForDate(meetingSettings?.dateOverrides, dateStr(d), isAllBusinesses(viewBusinessId) ? DJ_RAY_BUSINESS_ID : viewBusinessId);
   const isBooked = (d) => eventOn(d).length > 0 || rentalsOn(d).length > 0;
+  const blockStateOn = (d) => calendarBlockState(blockedDates, d, viewBusinessId, businesses);
   const isBlocked = (d) => {
-    if ((blockedDates || []).some(b => isDateBlockedByEntry(b, d))) return true;
-    const o = overrideOn(d);
-    return !!(o && o.type === "unavailable");
+    const state = blockStateOn(d);
+    if (state.blocked) return true;
+    if (!isAllBusinesses(viewBusinessId)) {
+      const o = overrideOn(d);
+      return !!(o && o.type === "unavailable");
+    }
+    return false;
   };
   const getNote  = (d) => {
-    const b = findBlockedEntryForDate(blockedDates, d);
+    const b = findBlockedEntryForDate(blockedDates, d, viewBusinessId);
     if (b && typeof b === "object" && b.note) return b.note;
     const o = overrideOn(d);
     return o?.note || "";
   };
   const getRecurrenceForDay = (d) => {
-    const b = findBlockedEntryForDate(blockedDates, d);
-    if (!b || typeof b !== "object") return { recurrence: "none", weekDays: [] };
+    const b = findBlockedEntryForDate(blockedDates, d, viewBusinessId);
+    if (!b || typeof b !== "object") return { recurrence: "none", weekDays: [], businessId: defaultBlockBiz };
     const e = normalizeBlockedEntry(b);
-    return { recurrence: e.recurrence || "none", weekDays: e.weekDays || [] };
+    return { recurrence: e.recurrence || "none", weekDays: e.weekDays || [], businessId: e.businessId };
   };
   const isPast   = (d) => d < today;
 
-  const syncUnavailableOverride = (ds, note, remove = false) => {
+  const syncUnavailableOverride = (ds, note, remove = false, businessId = defaultBlockBiz) => {
     if (!setMeetingSettings) return;
+    const owner = businessId || defaultBlockBiz;
     setMeetingSettings((prev) => {
       const base = { ...DEFAULT_MEETING_SETTINGS, ...(prev || {}) };
       const list = [...(base.dateOverrides || [])];
-      const without = list.filter((o) => o.date !== ds);
+      const sameOwner = (o) => (o.businessId || DJ_RAY_BUSINESS_ID) === owner || owner === BOTH_BUSINESSES_ID && (!o.businessId || o.businessId === BOTH_BUSINESSES_ID);
       if (remove) {
-        const kept = list.filter((o) => !(o.date === ds && o.type !== "custom"));
+        const kept = list.filter((o) => !(o.date === ds && o.type !== "custom" && sameOwner(o)));
         return { ...base, dateOverrides: kept };
       }
-      const existing = list.find((o) => o.date === ds);
+      const existing = list.find((o) => o.date === ds && sameOwner(o));
       if (existing?.type === "custom") return prev;
-      const entry = { date: ds, type: "unavailable", hours: [], note: note || existing?.note || "" };
+      const without = list.filter((o) => !(o.date === ds && sameOwner(o)));
+      const entry = { date: ds, type: "unavailable", hours: [], note: note || existing?.note || "", businessId: owner };
       return { ...base, dateOverrides: [...without, entry].sort((a, b) => a.date.localeCompare(b.date)) };
     });
   };
 
   const blockDate = (d, note, recurrenceOpts) => {
-    const { recurrence = "none", weekDays } = recurrenceOpts || {};
+    const { recurrence = "none", weekDays, businessId } = recurrenceOpts || {};
+    const owner = businessId || defaultBlockBiz;
     const ds = dateStr(d);
     setBlockedDates(prev => {
       const cleaned = (prev || []).filter(b => {
         const e = normalizeBlockedEntry(b);
-        return e.date !== ds;
+        return !(e.date === ds && e.businessId === owner);
       });
-      const entry = { date: ds };
+      const entry = { date: ds, businessId: owner };
       if (note) entry.note = note;
       if (recurrence && recurrence !== "none") {
         entry.recurrence = recurrence;
@@ -27692,23 +27754,33 @@ const AvailabilityChecker = ({ initialTab, setSection }) => {
       }
       return [...cleaned, entry];
     });
-    if (!recurrence || recurrence === "none") syncUnavailableOverride(ds, note);
+    if (!recurrence || recurrence === "none") syncUnavailableOverride(ds, note, false, owner);
     const label = (BLOCK_RECURRENCE_OPTIONS.find(o => o.value === recurrence) || {}).label;
     setToast(recurrence && recurrence !== "none" ? `Date blocked — ${label}. ` : "Date blocked.");
   };
   const unblockDate = (d) => {
     const ds = dateStr(d);
-    setBlockedDates(prev => (prev || []).filter(b => !isDateBlockedByEntry(b, d)));
-    syncUnavailableOverride(ds, "", true);
+    const existing = findBlockedEntryForDate(blockedDates, d, viewBusinessId);
+    const owner = existing ? normalizeBlockedEntry(existing).businessId : defaultBlockBiz;
+    setBlockedDates(prev => (prev || []).filter(b => {
+      if (!isDateBlockedByEntry(b, d)) return true;
+      const e = normalizeBlockedEntry(b);
+      if (isAllBusinesses(viewBusinessId)) return e.businessId !== owner && e.date !== ds;
+      return e.businessId !== owner && e.businessId !== BOTH_BUSINESSES_ID;
+    }));
+    syncUnavailableOverride(ds, "", true, owner);
     setToast("Date unblocked.");
   };
   const editBlockedDate = (d, note) => {
-    const existing = findBlockedEntryForDate(blockedDates, d);
-    const e = existing ? normalizeBlockedEntry(existing) : { date: dateStr(d), recurrence: "none" };
+    const existing = findBlockedEntryForDate(blockedDates, d, viewBusinessId);
+    const e = existing ? normalizeBlockedEntry(existing) : { date: dateStr(d), recurrence: "none", businessId: defaultBlockBiz };
     const ds = e.date;
     setBlockedDates(prev => {
-      const cleaned = (prev || []).filter(b => normalizeBlockedEntry(b).date !== ds);
-      const entry = { date: ds, recurrence: e.recurrence || "none" };
+      const cleaned = (prev || []).filter(b => {
+        const row = normalizeBlockedEntry(b);
+        return !(row.date === ds && row.businessId === e.businessId);
+      });
+      const entry = { date: ds, recurrence: e.recurrence || "none", businessId: e.businessId };
       if (note) entry.note = note;
       if (entry.recurrence === "weekly" && e.weekDays?.length) entry.weekDays = e.weekDays;
       if (entry.recurrence === "none" && !note) return cleaned;
@@ -27717,23 +27789,31 @@ const AvailabilityChecker = ({ initialTab, setSection }) => {
     setToast("Reason updated.");
   };
 
-  const blockRange = (start, end, note) => {
+  const blockRange = (start, end, note, businessId) => {
+    const owner = businessId || defaultBlockBiz;
     const [s, e] = start <= end ? [start, end] : [end, start];
     const dates = [];
     const cur = new Date(s);
     while (cur <= e) {
       const ds = dateStr(cur);
-      if (!isBooked(cur)) dates.push(ds);
+      const bookedForOwner = owner === BOTH_BUSINESSES_ID
+        ? isBooked(cur)
+        : ((allEvents || events || []).some((ev) => ev.date === ds && ["Confirmed", "Pending"].includes(ev.status) && (ev.businessId || DJ_RAY_BUSINESS_ID) === owner)
+          || (allRentals || rentals || []).some((r) => rentalCoversDateStr(r, ds) && (r.businessId || RENTALS_BUSINESS_ID) === owner));
+      if (!bookedForOwner) dates.push(ds);
       cur.setDate(cur.getDate() + 1);
     }
     setBlockedDates(prev => {
-      const existing = (prev || []).map(b => typeof b === "string" ? b : b.date);
+      const existing = new Set((prev || []).map(b => {
+        const row = normalizeBlockedEntry(b);
+        return `${row.date}|${row.businessId}`;
+      }));
       const newEntries = dates
-        .filter(d => !existing.includes(d))
-        .map(d => note ? { date: d, note } : d);
+        .filter(d => !existing.has(`${d}|${owner}`))
+        .map(d => ({ date: d, businessId: owner, ...(note ? { note } : {}) }));
       return [...(prev || []), ...newEntries];
     });
-    dates.forEach((ds) => syncUnavailableOverride(ds, note));
+    dates.forEach((ds) => syncUnavailableOverride(ds, note, false, owner));
     setToast(`Blocked ${dates.length} date${dates.length !== 1 ? "s" : ""}${note ? ` — "${note}"` : ""}.`);
     setRangeStart(null);
     setRangeMode(false);
@@ -27808,6 +27888,9 @@ const AvailabilityChecker = ({ initialTab, setSection }) => {
           currentNote={getNote(selectedDay)}
           currentRecurrence={getRecurrenceForDay(selectedDay).recurrence}
           currentWeekDays={getRecurrenceForDay(selectedDay).weekDays}
+          currentBusinessId={getRecurrenceForDay(selectedDay).businessId}
+          businesses={businesses}
+          defaultBusinessId={defaultBlockBiz}
           onClose={() => setSelectedDay(null)}
           onBlock={(note, recurrenceOpts) => blockDate(selectedDay, note, recurrenceOpts)}
           onUnblock={() => unblockDate(selectedDay)}
@@ -27821,8 +27904,10 @@ const AvailabilityChecker = ({ initialTab, setSection }) => {
           start={pendingRange.start}
           end={pendingRange.end}
           bookedCount={countBookedInRange(pendingRange.start, pendingRange.end)}
+          businesses={businesses}
+          defaultBusinessId={defaultBlockBiz}
           onClose={() => { setPendingRange(null); setRangeStart(null); setRangeMode(false); }}
-          onBlock={(note) => { blockRange(pendingRange.start, pendingRange.end, note); setPendingRange(null); }}
+          onBlock={(note, businessId) => { blockRange(pendingRange.start, pendingRange.end, note, businessId); setPendingRange(null); }}
         />
       )}
 
@@ -27902,7 +27987,8 @@ const AvailabilityChecker = ({ initialTab, setSection }) => {
               const hasRental = !booked && rents.length > 0;
               const hasLead  = !booked && !hasRental && ldrs.length > 0;
               const blocked  = isBlocked(d);
-              const customHours = !blocked && ovr?.type === "custom";
+              const partialBlock = !blocked && blockStateOn(d).partial;
+              const customHours = !blocked && !partialBlock && ovr?.type === "custom";
               const past     = isPast(d);
               const isToday  = dateStr(d) === dateStr(today);
               const isRangeStart = rangeStart && dateStr(d) === dateStr(rangeStart);
@@ -27917,15 +28003,22 @@ const AvailabilityChecker = ({ initialTab, setSection }) => {
                   onMouseLeave={e => { e.currentTarget.style.opacity = "1"; }}>
                   <div style={{ fontSize: 13, fontWeight: isToday ? 900 : 600, color: isToday ? C.accent : color, marginBottom: 3 }}>{d.getDate()}</div>
                   {evs.map((ev, ei) => (
-                    <div key={ei} style={{ fontSize: 9, fontWeight: 700, color: C.red, lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginBottom: 1 }}>{ev.name || ev.client}</div>
+                    <div key={ei} style={{ fontSize: 9, fontWeight: 700, color: C.red, lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginBottom: 1, display: "flex", alignItems: "center", gap: 3 }}>
+                      {isAllBusinesses(activeBusinessId) && <BusinessDot color={businessColorForRecord(ev, businesses)} title={businessLabelForAvailability(ev.businessId, businesses)} />}
+                      {ev.name || ev.client}
+                    </div>
                   ))}
                   {meets.map((m, mi) => (
-                    <div key={"m"+mi} style={{ fontSize: 9, fontWeight: 700, color: MEETING_CAL_COLOR, lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginBottom: 1 }}>
+                    <div key={"m"+mi} style={{ fontSize: 9, fontWeight: 700, color: MEETING_CAL_COLOR, lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginBottom: 1, display: "flex", alignItems: "center", gap: 3 }}>
+                      {isAllBusinesses(activeBusinessId) && <BusinessDot color={businessColorForRecord(m, businesses)} title={businessLabelForAvailability(m.businessId, businesses)} />}
                       {m.startTime ? `${formatDisplayTime(m.startTime, timeFormat)} ` : ""}{m.clientName || m.meetingTypeTitle || "Meeting"}
                     </div>
                   ))}
                   {rents.map((rental, ri) => (
-                    <div key={"r"+ri} style={{ fontSize: 9, fontWeight: 700, color: RENTAL_CAL_COLOR, lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginBottom: 1 }}>{rentalCalendarLabel(rental)}</div>
+                    <div key={"r"+ri} style={{ fontSize: 9, fontWeight: 700, color: RENTAL_CAL_COLOR, lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginBottom: 1, display: "flex", alignItems: "center", gap: 3 }}>
+                      {isAllBusinesses(activeBusinessId) && <BusinessDot color={businessColorForRecord(rental, businesses, RENTALS_BUSINESS_ID)} title={businessLabelForAvailability(rental.businessId || RENTALS_BUSINESS_ID, businesses)} />}
+                      {rentalCalendarLabel(rental)}
+                    </div>
                   ))}
                   {hasLead && ldrs.map((l, li) => (
                     <div key={li} style={{ fontSize: 9, fontWeight: 700, color: C.yellow, lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginBottom: 1 }}>? {l.name || l.client}</div>
@@ -27935,12 +28028,17 @@ const AvailabilityChecker = ({ initialTab, setSection }) => {
                       BLOCKED{getNote(d) ? <div style={{ fontStyle: "normal", fontWeight: 400, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{getNote(d)}</div> : null}
                     </div>
                   )}
+                  {partialBlock && !booked && (
+                    <div style={{ fontSize: 9, fontWeight: 700, color: C.orange }}>
+                      {businessLabelForAvailability(blockStateOn(d).blockedBusinessIds[0], businesses)} off
+                    </div>
+                  )}
                   {customHours && !booked && !hasMeeting && (
                     <div style={{ fontSize: 9, fontWeight: 700, color: HOURS_CAL_COLOR }}>
                       HOURS{(ovr.hours || [])[0] ? <div style={{ fontWeight: 400, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ovr.hours[0].start}–{ovr.hours[0].end}</div> : null}
                     </div>
                   )}
-                  {!booked && !hasRental && !hasLead && !blocked && !hasMeeting && !customHours && !past && <div style={{ fontSize: 9, color: C.green, fontWeight: 600 }}>OPEN</div>}
+                  {!booked && !hasRental && !hasLead && !blocked && !partialBlock && !hasMeeting && !customHours && !past && <div style={{ fontSize: 9, color: C.green, fontWeight: 600 }}>OPEN</div>}
                   {showHolidays && (() => { const h = getUSHoliday(d); return h ? <div style={{ fontSize: 10, color: C.purple, fontWeight: 800, lineHeight: 1.3, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", letterSpacing: "-0.01em" }}>{h}</div> : null; })()}
                   {chipCount > 1 && <div style={{ position: "absolute", top: 4, right: 5, background: booked ? C.red : hasMeeting ? MEETING_CAL_COLOR : RENTAL_CAL_COLOR, color: "#fff", borderRadius: "50%", width: 14, height: 14, fontSize: 9, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{chipCount}</div>}
                 </div>
@@ -28125,19 +28223,20 @@ const AvailabilityChecker = ({ initialTab, setSection }) => {
           )}
 
           {/* Blocked dates list */}
-          {(blockedDates || []).filter(b => { const ds = typeof b === "string" ? b : b.date; return ds >= dateStr(today); }).length > 0 && (
+          {(blockedDates || []).filter(b => { const ds = typeof b === "string" ? b : b.date; return ds >= dateStr(today) && (isAllBusinesses(viewBusinessId) || isDateBlockedForBusiness([b], ds, viewBusinessId) || normalizeBlockedEntry(b).businessId === BOTH_BUSINESSES_ID || normalizeBlockedEntry(b).businessId === viewBusinessId); }).length > 0 && (
             <Card style={{ marginTop: 16 }}>
               <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 14 }}>Upcoming Blocked Dates</div>
               {(blockedDates || [])
-                .filter(b => { const ds = typeof b === "string" ? b : b.date; return ds >= dateStr(today); })
+                .filter(b => { const row = normalizeBlockedEntry(b); const ds = row.date; return ds >= dateStr(today) && (isAllBusinesses(viewBusinessId) || row.businessId === viewBusinessId || row.businessId === BOTH_BUSINESSES_ID); })
                 .sort((a, b) => { const da = typeof a === "string" ? a : a.date; const db = typeof b === "string" ? b : b.date; return da.localeCompare(db); })
                 .map((b, i) => {
                   const ds   = typeof b === "string" ? b : b.date;
                   const note = typeof b === "object" ? b.note : "";
                   const recurrenceLabel = blockedRecurrenceLabel(b);
+                  const ownerLabel = businessLabelForAvailability(normalizeBlockedEntry(b).businessId, businesses);
                   const d    = new Date(ds + "T00:00:00");
                   return (
-                    <BlockedDateRow key={ds + i} ds={ds} note={note} d={d} recurrenceLabel={recurrenceLabel}
+                    <BlockedDateRow key={ds + i} ds={ds} note={note ? `${ownerLabel} · ${note}` : ownerLabel} d={d} recurrenceLabel={recurrenceLabel}
                       onUnblock={() => unblockDate(d)}
                       onEdit={(newNote) => editBlockedDate(d, newNote)} />
                   );
@@ -30623,6 +30722,9 @@ const StandaloneBookingPage = ({ djHandle, presetEventType, modeOverride, previe
                       <div>
                         <label htmlFor="book-date" style={lStyle}>Event Date {isReq("date") && <span style={{ color: brandColor }}>*</span>}</label>
                         <input id="book-date" type="date" value={form.date} onChange={e => set("date", e.target.value)} style={iStyle} />
+                        {form.date && (djData?.availability?.unavailableDates || []).includes(form.date) && (
+                          <div style={{ fontSize: 12, color: C.orange, fontWeight: 600, marginTop: 6 }}>This date is not available. Please pick another day.</div>
+                        )}
                       </div>
                     )}
                     {showField("guestCount") && (
@@ -34750,7 +34852,7 @@ const Clients = () => {
 };
 
 const MeetingsSection = ({ onOpenEventDetail }) => {
-  const { meetings, setMeetings, meetingSettings, setMeetingSettings, timeFormat, events, blockedDates, setBlockedDates } = useApp();
+  const { meetings, setMeetings, meetingSettings, setMeetingSettings, timeFormat, events, blockedDates, setBlockedDates, businesses, activeBusinessId } = useApp();
   const { profile, setProfile } = useProfile();
   return (
     <MeetingSchedulePanel
@@ -34765,6 +34867,8 @@ const MeetingsSection = ({ onOpenEventDetail }) => {
       onOpenEventDetail={onOpenEventDetail}
       blockedDates={blockedDates}
       setBlockedDates={setBlockedDates}
+      businesses={businesses}
+      activeBusinessId={activeBusinessId}
     />
   );
 };

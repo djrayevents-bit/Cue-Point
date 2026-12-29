@@ -7,6 +7,7 @@ const { resolveUserIdByHandle, profileMatchesHandle, backfillHandleIndex } = req
 const { adminNotifyEmail } = require("./_lib/adminEmail");
 const { isRateLimited, clientIp } = require("./_lib/rateLimit");
 const { verifyTurnstile, turnstileTokenFromBody } = require("./_lib/turnstile");
+const { DJ_RAY_BUSINESS_ID, isPublicDateUnavailable } = require("./_lib/businesses");
 
 
 const WINDOW_MS = 15 * 60 * 1000;
@@ -283,6 +284,27 @@ module.exports = async (req, res) => {
 
     if (!matchedUserId) {
       return res.status(404).json({ error: "DJ not found" });
+    }
+
+    if (lead.date) {
+      const { data: availRows, error: availErr } = await supabase
+        .from("user_data")
+        .select("key, value")
+        .eq("user_id", matchedUserId)
+        .in("key", ["blockedDates", "meetingSettings", "events"]);
+      if (availErr) {
+        console.error("booking-submit availability read:", availErr.message);
+        return res.status(500).json({ error: "Submit failed" });
+      }
+      const avail = {};
+      for (const row of availRows || []) avail[row.key] = row.value;
+      if (isPublicDateUnavailable(lead.date, {
+        blockedDates: avail.blockedDates,
+        dateOverrides: avail.meetingSettings?.dateOverrides,
+        events: avail.events,
+      }, DJ_RAY_BUSINESS_ID)) {
+        return res.status(409).json({ error: "That date is not available. Please pick another day." });
+      }
     }
 
     const { data: leadsRow, error: leadsErr } = await supabase
