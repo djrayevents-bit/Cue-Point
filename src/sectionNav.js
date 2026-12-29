@@ -1,5 +1,21 @@
 /** Keep-alive section navigation: preserve UI state unless the active tab is tapped again. */
 
+/** Hash keys that may restore a section on reload or deep link. */
+export const APP_SECTION_HASHES = [
+  "dashboard", "clients", "events", "venues", "contracts", "financials", "djplanning",
+  "templates", "music", "questionnaires", "pricing", "analytics", "leads", "automations",
+  "quicktexts", "guestrequests", "availability", "meetings", "clientportal", "rentalportal",
+  "clientportals", "equipment", "rentals", "partner", "wardrobe", "staff", "settings",
+  "dayof", "debrief", "changelog", "preferences", "reports", "cue",
+];
+
+export function resolveInitialSection(hash, resolveSection = (section) => section) {
+  const raw = String(hash || "").replace(/^#/, "");
+  if (raw === "ai") return "dashboard";
+  if (!APP_SECTION_HASHES.includes(raw)) return "dashboard";
+  return resolveSection(raw);
+}
+
 export function resolveNavAction(currentSection, nextSection) {
   const current = currentSection || "dashboard";
   const next = nextSection || current;

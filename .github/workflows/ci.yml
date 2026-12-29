@@ -89,6 +89,8 @@ jobs:
           node src/storagePersist.test.js
           node src/draftCommit.test.js
           node src/sectionNav.test.js
+          node src/quickTextRecipient.test.js
+          node src/calendarTaskNav.test.js
           node src/createWizard.test.js
           node src/clientPortals.test.js
           node src/lib/turnstile.test.js
