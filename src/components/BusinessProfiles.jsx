@@ -148,6 +148,36 @@ export function BusinessProfiles({ businesses, setBusinesses, profile }) {
                       <option>Net 30</option>
                     </select>
                   </Field>
+                  <Field label="Sales tax">
+                    <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: C.text, marginBottom: 8 }}>
+                      <input
+                        type="checkbox"
+                        checked={biz.salesTaxEnabled === true}
+                        onChange={(e) => update(biz.id, { salesTaxEnabled: e.target.checked })}
+                      />
+                      Charge sales tax on taxable invoice lines
+                    </label>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                      <input
+                        aria-label={`${biz.name} sales tax rate`}
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={biz.salesTaxRate ?? 7}
+                        onChange={(e) => update(biz.id, { salesTaxRate: Number(e.target.value) || 0 })}
+                        style={fieldStyle}
+                      />
+                      <input
+                        aria-label={`${biz.name} sales tax label`}
+                        value={biz.salesTaxLabel || "Sales tax"}
+                        onChange={(e) => update(biz.id, { salesTaxLabel: e.target.value })}
+                        style={fieldStyle}
+                      />
+                    </div>
+                    <p style={{ margin: "8px 0 0", fontSize: 12, color: C.muted, lineHeight: 1.45 }}>
+                      Rhode Island generally charges 7% on equipment rentals. Confirm with your accountant.
+                    </p>
+                  </Field>
                 </div>
               )}
             </div>

@@ -205,36 +205,7 @@ function publicPortalContract(contract) {
   };
 }
 
-function publicPortalInvoice(inv) {
-  if (!inv || typeof inv !== "object") return null;
-  return {
-    id: inv.id,
-    status: inv.status || "Unpaid",
-    amount: Number(inv.amount) || 0,
-    depositAmount: Number(inv.depositAmount) || 0,
-    depositPaid: Number(inv.depositPaid) || 0,
-    balancePaid: Number(inv.balancePaid) || 0,
-    paid: Number(inv.paid) || 0,
-    due: inv.due || "",
-    issued: inv.issued || "",
-    paidDate: inv.paidDate || null,
-    depositPaidDate: inv.depositPaidDate || null,
-    balancePaidDate: inv.balancePaidDate || null,
-    depositPayMethod: inv.depositPayMethod || null,
-    balancePayMethod: inv.balancePayMethod || null,
-    event: inv.event || inv.eventName || "",
-    eventId: inv.eventId || null,
-    lineItems: Array.isArray(inv.lineItems)
-      ? inv.lineItems.map((li) => ({
-          description: li.description || "",
-          qty: li.qty || 1,
-          rate: li.rate,
-          amount: Number(li.amount ?? ((li.rate || 0) * (li.qty || 1))) || 0,
-          category: li.category || "",
-        }))
-      : [],
-  };
-}
+const { publicPortalInvoice } = require("./invoicePublic");
 
 function publicClientComment(comment) {
   if (!comment || typeof comment !== "object") return null;

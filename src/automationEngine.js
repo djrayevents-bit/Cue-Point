@@ -4,6 +4,7 @@
  */
 
 import { isEmailOptedOutInStore, optedOutNote } from "./contactPrivacy.js";
+import { invoiceBalanceDue } from "./invoiceCore.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -299,7 +300,8 @@ export const collectAutomationCandidates = (auto, ctx) => {
     const before = daysN || 14;
     (invoices || [])
       .filter((i) => {
-        if (i.status === "Paid" || i.status === "Draft") return false;
+        if (i.status === "Paid" || i.status === "Draft" || i.status === "Void") return false;
+        if (invoiceBalanceDue(i) <= 0) return false;
         const due = i.due || i.dueDate;
         return daysUntil(due) === before;
       })
@@ -307,7 +309,8 @@ export const collectAutomationCandidates = (auto, ctx) => {
   } else if (trigger === "invoice_overdue") {
     (invoices || [])
       .filter((i) => {
-        if (i.status === "Paid") return false;
+        if (i.status === "Paid" || i.status === "Draft" || i.status === "Void") return false;
+        if (invoiceBalanceDue(i) <= 0) return false;
         if (i.status === "Overdue") return true;
         const due = i.due || i.dueDate;
         const d = daysUntil(due);

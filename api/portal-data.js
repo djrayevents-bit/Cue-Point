@@ -46,6 +46,9 @@ const PUBLIC_DJ_PROFILE_FIELDS = [
   "phone",
   "email",
   "website",
+  "venmo",
+  "address",
+  "paymentTerms",
 ];
 
 function publicDjProfile(profile) {

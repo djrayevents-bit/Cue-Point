@@ -1,5 +1,12 @@
 /** Invoice ↔ event linking and paid totals — shared by App + CUE (Day 4 SoT). */
 
+import {
+  invoiceGrandTotal,
+  invoiceLineAmount as coreLineAmount,
+  invoicePaidAmount as corePaidAmount,
+  migrateInvoicePayments,
+} from "./invoiceCore.js";
+
 export const invoiceLinksToEvent = (i, ev) => {
   if (!i || !ev) return false;
   if (i.eventId != null && i.eventId !== "" && String(i.eventId) === String(ev.id)) return true;
@@ -10,41 +17,42 @@ export const invoiceLinksToEvent = (i, ev) => {
   return !!(nameMatch && clientMatch);
 };
 
-export const invoicePaidAmount = (inv) => {
-  const dep = Number(inv?.depositPaid) || 0;
-  const bal = Number(inv?.balancePaid) || 0;
-  if (dep || bal) return dep + bal;
-  return Number(inv?.paid) || 0;
-};
+export const invoicePaidAmount = (inv) => corePaidAmount(inv);
 
-export const invoiceLineAmount = (li) => {
-  if (li?.amount != null && li.amount !== "" && Number.isFinite(Number(li.amount))) {
-    return Number(li.amount) || 0;
-  }
-  return (Number(li?.qty) || 1) * (Number(li?.rate) || 0);
-};
+export const invoiceLineAmount = (li) => coreLineAmount(li);
 
-/** Prefer the stored invoice total (includes rental discounts) over qty × rate. */
+/** Prefer the stored invoice total (includes rental discounts and tax) over qty × rate. */
 export const invoiceTotalAmount = (inv) => {
-  if (inv?.amount != null && inv.amount !== "" && Number.isFinite(Number(inv.amount))) {
+  if (!inv) return 0;
+  if (inv.amount != null && inv.amount !== "" && Number.isFinite(Number(inv.amount))) {
     return Number(inv.amount) || 0;
   }
-  if (Array.isArray(inv?.lineItems) && inv.lineItems.length) {
-    return inv.lineItems.reduce((sum, li) => sum + invoiceLineAmount(li), 0);
-  }
-  return 0;
+  return invoiceGrandTotal(inv);
+};
+
+const paymentSplit = (inv) => {
+  const migrated = migrateInvoicePayments(inv);
+  return {
+    depositPaid: Number(migrated.depositPaid) || 0,
+    balancePaid: Number(migrated.balancePaid) || 0,
+    depositPaidDate: migrated.depositPaidDate || null,
+    balancePaidDate: migrated.balancePaidDate || null,
+    depositPayMethod: migrated.depositPayMethod || null,
+    balancePayMethod: migrated.balancePayMethod || null,
+    payments: migrated.payments || [],
+  };
 };
 
 /** Paid totals for an event — invoices (by eventId) are source of truth when present. */
 export const eventPaidTotals = (ev, invoices) => {
-  const linked = (invoices || []).filter(i => invoiceLinksToEvent(i, ev));
+  const linked = (invoices || []).filter(i => invoiceLinksToEvent(i, ev) && i.status !== "Void");
   if (linked.length > 0) {
-    const depositPaid = linked.reduce((s, i) => s + (Number(i.depositPaid) || 0), 0);
-    const balancePaid = linked.reduce((s, i) => s + (Number(i.balancePaid) || 0), 0);
-    // Prefer invoicePaidAmount so Paid invoices with `paid` (or dep+bal) count fully
+    const splits = linked.map(paymentSplit);
+    const depositPaid = splits.reduce((s, i) => s + i.depositPaid, 0);
+    const balancePaid = splits.reduce((s, i) => s + i.balancePaid, 0);
     const totalPaid = linked.reduce((s, i) => s + invoicePaidAmount(i), 0);
-    const latestDep = linked.find(i => i.depositPaidDate) || linked[0];
-    const latestBal = linked.find(i => i.balancePaidDate) || linked[0];
+    const latestDep = splits.find(i => i.depositPaidDate) || splits[0];
+    const latestBal = splits.find(i => i.balancePaidDate) || splits[0];
     return {
       depositPaid,
       balancePaid,

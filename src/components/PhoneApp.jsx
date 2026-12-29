@@ -7,6 +7,9 @@ import { createPortal } from "react-dom";
 import CuePointLogo from "./CuePointLogo";
 import PhoneScheduling from "./PhoneScheduling";
 import { ALL_BUSINESSES_ID, RENTALS_BUSINESS_ID, isAllBusinesses } from "../businesses";
+import { formatInvoiceNumber } from "../invoiceCore";
+import { buildInvoicePdfBlob } from "../invoicePdf";
+import { exportInvoicePdf } from "../invoiceShare";
 import { businessColorForRecord, businessLabelForAvailability, calendarBlockState } from "../availability";
 
 class PhoneHubBoundary extends Component {
@@ -1634,7 +1637,8 @@ function PhoneContactDetail({
     })),
     ...clientInvoices.slice(0, 6).map((inv) => ({
       id: `inv-${inv.id}`,
-      title: inv.event ? `Invoice — ${inv.event}` : `Invoice #${inv.id}`,
+      title: inv.event ? `Invoice — ${inv.event}` : `Invoice ${formatInvoiceNumber(inv)}`,
+      invoice: inv,
       sub: inv.status === "Paid"
         ? `Paid ${inv.balancePaidDate || inv.depositPaidDate || inv.issued || ""}`.trim()
         : `${inv.status || "Unpaid"}${inv.issued ? ` · ${inv.issued}` : ""}`,
@@ -1934,7 +1938,14 @@ function PhoneContactDetail({
               <button
                 key={doc.id}
                 type="button"
-                onClick={onOpenFull}
+                onClick={async () => {
+                  if (doc.invoice) {
+                    const blob = await buildInvoicePdfBlob({ invoice: doc.invoice, profile: {} });
+                    await exportInvoicePdf(blob, doc.invoice);
+                    return;
+                  }
+                  onOpenFull?.();
+                }}
                 style={{
                   width: "100%", display: "flex", alignItems: "center", gap: 12,
                   padding: "12px 16px", background: "#fff", border: "none", cursor: "pointer",

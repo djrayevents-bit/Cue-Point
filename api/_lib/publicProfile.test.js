@@ -85,6 +85,7 @@ const invoice = publicPortalInvoice({
 });
 assert.strictEqual(invoice.amount, 2500);
 assert.strictEqual(invoice.internalMemo, undefined);
+assert.strictEqual(publicPortalInvoice({ id: "draft", status: "Draft", amount: 10 }), null, "draft invoices stay off the portal");
 
 const timeline = publicPortalTimeline([{
   id: "m1",

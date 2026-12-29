@@ -6,7 +6,7 @@ const { isPartnerUser, rejectUnlessOwner } = require("./_lib/partnerAccess");
 const { isRateLimited } = require("./_lib/rateLimit");
 const { isEmailOptedOutInStore } = require("./_lib/contactPrivacy");
 
-const CONTACT_KEYS = ["leads", "clients", "events", "djProfile", "rentals"];
+const CONTACT_KEYS = ["leads", "clients", "events", "djProfile", "rentals", "invoices"];
 
 function normEmail(s) {
   return String(s || "").trim().toLowerCase();
@@ -48,6 +48,11 @@ function collectContactEmails(rows) {
       for (const rental of value) {
         addEmail(emails, rental?.email);
         for (const ct of rental?.contacts || []) addEmail(emails, ct?.email);
+      }
+    } else if (key === "invoices") {
+      for (const inv of value) {
+        addEmail(emails, inv?.email);
+        addEmail(emails, inv?.clientEmail);
       }
     }
   }
@@ -103,6 +108,43 @@ async function loadDjProfile(supabase, userId) {
     return data?.value && typeof data.value === "object" ? data.value : {};
   } catch {
     return {};
+  }
+}
+
+const MAX_PDF_BYTES = 2 * 1024 * 1024;
+
+function parsePdfAttachment(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const filename = String(raw.filename || "invoice.pdf").replace(/[^\w.\-]+/g, "_").slice(0, 80);
+  if (!/\.pdf$/i.test(filename)) return { error: "Attachments must be PDF files." };
+  const content = String(raw.content || "").replace(/\s+/g, "");
+  if (!content || content.length > Math.ceil(MAX_PDF_BYTES * 4 / 3) + 16) {
+    return { error: "PDF attachment is too large." };
+  }
+  let bytes;
+  try {
+    bytes = Buffer.from(content, "base64");
+  } catch {
+    return { error: "PDF attachment could not be read." };
+  }
+  if (!bytes.length || bytes.length > MAX_PDF_BYTES) return { error: "PDF attachment is too large." };
+  if (bytes.slice(0, 4).toString("utf8") !== "%PDF") return { error: "Attachment is not a PDF." };
+  return { filename: filename.toLowerCase().endsWith(".pdf") ? filename : `${filename}.pdf`, content };
+}
+
+async function loadBusinessSender(supabase, userId, businessId) {
+  if (!businessId) return null;
+  try {
+    const { data } = await supabase
+      .from("user_data")
+      .select("value")
+      .eq("user_id", userId)
+      .eq("key", "businesses")
+      .maybeSingle();
+    const list = Array.isArray(data?.value) ? data.value : [];
+    return list.find((row) => String(row?.id) === String(businessId)) || null;
+  } catch {
+    return null;
   }
 }
 
@@ -186,15 +228,24 @@ module.exports = async (req, res) => {
   }
 
   const profile = await loadDjProfile(supabase, user.id);
+  const business = await loadBusinessSender(supabase, user.id, body.businessId);
   const fromName = sanitizeFromName(
-    profile.djName || profile.businessName || profile.fullName || "CuePoint"
+    business?.documentBusinessName || business?.name || profile.djName || profile.businessName || profile.fullName || "CuePoint"
   );
+  const replySource = business?.email || profile.email;
   const replyTo =
-    normEmail(profile.email)?.includes("@")
-      ? String(profile.email).trim()
+    normEmail(replySource)?.includes("@")
+      ? String(replySource).trim()
       : normEmail(user.email)?.includes("@")
         ? String(user.email).trim()
         : "support@cuepointplanning.com";
+
+  let attachment = null;
+  if (body.attachment) {
+    const parsed = parsePdfAttachment(body.attachment);
+    if (parsed?.error) return res.status(400).json({ error: parsed.error });
+    attachment = parsed;
+  }
 
   try {
     const response = await fetch("https://api.resend.com/emails", {
@@ -210,6 +261,7 @@ module.exports = async (req, res) => {
         subject: String(subject),
         html: htmlBody,
         ...(body.text ? { text: String(body.text) } : {}),
+        ...(attachment ? { attachments: [{ filename: attachment.filename, content: attachment.content }] } : {}),
       }),
     });
     const data = await response.json().catch(() => ({}));

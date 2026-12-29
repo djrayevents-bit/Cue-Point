@@ -3,6 +3,9 @@ import { BRAND_FONT, BRAND_RADIUS, TYPE } from "../brand";
 import { CueMark } from "./CuePointLogo";
 import { formatDisplayTime } from "../timeFormat";
 import { invoicePaidAmount } from "../eventMoney";
+import { formatInvoiceNumber } from "../invoiceCore";
+import { buildInvoicePdfBlob } from "../invoicePdf";
+import { exportInvoicePdf } from "../invoiceShare";
 import { EsignConsent, FormConsent, PrivacyTermsNotice, PublicLegalFooter, useDocumentTitle, useSessionConsent } from "./PublicLegal";
 import SignaturePad from "./SignaturePad";
 import { HANDOFF_CONDITION_LABEL, formatHandoffStamp } from "../rentalHandoff";
@@ -159,9 +162,10 @@ export default function ClientRentalPortalUI({
   const qAnswered = questionnaire?.answeredCount || 0;
   const qLeft = Math.max(0, qTotal - qAnswered);
   const contract = contracts[0] || null;
-  const invoice = invoices[0] || null;
-  const invoiceTotal = Number(invoice?.amount) || 0;
-  const paid = invoicePaidAmount(invoice);
+  const visibleInvoices = (invoices || []).filter((inv) => inv && inv.status !== "Draft");
+  const invoice = visibleInvoices[0] || null;
+  const invoiceTotal = visibleInvoices.reduce((s, inv) => s + (Number(inv?.amount) || 0), 0);
+  const paid = visibleInvoices.reduce((s, inv) => s + invoicePaidAmount(inv), 0);
   const due = Math.max(0, invoiceTotal - paid);
   const gearItems = rental?.items || [];
 
@@ -200,7 +204,7 @@ export default function ClientRentalPortalUI({
     qTotal > 0 && { id: "questionnaire", label: "Form", icon: ICONS.questionnaire, badge: qLeft || null },
     { id: "documents", label: "Documents", icon: ICONS.documents, badge: contract && contract.status !== "Signed" ? 1 : null },
     (handoffs?.checkout || handoffs?.checkin) && { id: "handoff", label: "Handoff", icon: ICONS.check, badge: ((handoffs?.checkout && !handoffs.checkout.signed) || (handoffs?.checkin && !handoffs.checkin.signed)) ? 1 : null },
-    invoices.length > 0 && { id: "payment", label: "Payments", icon: ICONS.payments, badge: due > 0 ? 1 : null },
+    visibleInvoices.length > 0 && { id: "payment", label: "Payments", icon: ICONS.payments, badge: due > 0 ? 1 : null },
     { id: "messages", label: "Messages", icon: ICONS.documents },
   ].filter(Boolean).filter((item) => !focusedPage || item.id === focusedPage);
 
@@ -668,28 +672,41 @@ export default function ClientRentalPortalUI({
     <div>
       <h2 style={{ margin: "0 0 6px", fontSize: 22, fontWeight: 900 }}>Payments</h2>
       <p style={{ margin: "0 0 16px", fontSize: 13, color: "#6B6B76" }}>Invoice summary for this rental. Online pay may be arranged by your DJ separately.</p>
-      {!invoice ? (
+      {!visibleInvoices.length ? (
         <Card><div style={{ fontSize: 13, color: "#6B6B76" }}>No invoice yet.</div></Card>
-      ) : (
-        <Card>
+      ) : visibleInvoices.map((inv) => {
+        const invTotal = Number(inv.amount) || 0;
+        const invPaid = invoicePaidAmount(inv);
+        const invDue = Math.max(0, invTotal - invPaid);
+        return (
+        <Card key={inv.id} style={{ marginBottom: 12 }}>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 12, marginBottom: 14 }}>
             <div>
-              <div style={{ fontWeight: 800, fontSize: 16 }}>Invoice {invoice.id}</div>
-              <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 4 }}>{invoice.status}</div>
+              <div style={{ fontWeight: 800, fontSize: 16 }}>Invoice {formatInvoiceNumber(inv)}</div>
+              <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 4 }}>{inv.status}</div>
             </div>
             <div style={{ textAlign: "right" }}>
-              <div style={{ fontWeight: 900, fontSize: 20 }}>{dollars(invoiceTotal)}</div>
-              <div style={{ fontSize: 12, color: due > 0 ? "#EA580C" : "#16A34A", fontWeight: 700 }}>{due > 0 ? `${dollars(due)} due` : "Paid"}</div>
+              <div style={{ fontWeight: 900, fontSize: 20 }}>{dollars(invTotal)}</div>
+              <div style={{ fontSize: 12, color: invDue > 0 ? "#EA580C" : "#16A34A", fontWeight: 700 }}>{invDue > 0 ? `${dollars(invDue)} due` : "Paid"}</div>
             </div>
           </div>
-          {(invoice.lineItems || []).map((li, i) => (
+          {(inv.lineItems || []).map((li, i) => (
             <div key={i} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderTop: "1px solid #EEEEF2", fontSize: 13 }}>
               <span>{li.description} × {li.qty}</span>
               <span style={{ fontWeight: 700 }}>{dollars(li.amount)}</span>
             </div>
           ))}
+          <button
+            type="button"
+            onClick={async () => {
+              const blob = await buildInvoicePdfBlob({ invoice: inv, profile });
+              await exportInvoicePdf(blob, inv);
+            }}
+            style={{ marginTop: 12, border: "none", borderRadius: 10, background: brand, color: "#fff", fontWeight: 800, padding: "8px 12px", cursor: "pointer", fontFamily: FONT }}
+          >Download PDF</button>
         </Card>
-      )}
+        );
+      })}
     </div>
   );
 

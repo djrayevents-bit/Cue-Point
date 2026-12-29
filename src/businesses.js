@@ -33,6 +33,9 @@ export function emptyBusiness(overrides = {}) {
     venmo: "",
     instagram: "",
     kind: "custom",
+    salesTaxEnabled: false,
+    salesTaxRate: 7,
+    salesTaxLabel: "Sales tax",
     ...overrides,
   };
 }
@@ -101,6 +104,9 @@ export function normalizeBusiness(row, fallback = {}) {
     venmo: String(src.venmo || fallback.venmo || ""),
     instagram: String(src.instagram || fallback.instagram || ""),
     kind: src.kind || fallback.kind || "custom",
+    salesTaxEnabled: src.salesTaxEnabled === true,
+    salesTaxRate: Number.isFinite(Number(src.salesTaxRate)) ? Number(src.salesTaxRate) : (fallback.salesTaxRate ?? 7),
+    salesTaxLabel: String(src.salesTaxLabel || fallback.salesTaxLabel || "Sales tax"),
   });
 }
 
@@ -255,6 +261,11 @@ export function brandingProfileForBusiness(profile = {}, business) {
     addressSource: business.documentAddress ? "business" : (base.addressSource || "business"),
     paymentTerms: business.paymentTerms || "Due on Receipt",
     businessId: business.id,
+    salesTaxEnabled: business.salesTaxEnabled === true,
+    salesTaxRate: Number(business.salesTaxRate) || 0,
+    salesTaxLabel: business.salesTaxLabel || "Sales tax",
+    documentBusinessName: business.documentBusinessName || name,
+    documentAddress: business.documentAddress || "",
   };
 }
 
