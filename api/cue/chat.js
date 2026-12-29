@@ -1,5 +1,6 @@
 const { createClient } = require("@supabase/supabase-js");
 const { handleCueImportTimeline, isImportTimelineRequest } = require("../_lib/cueImportTimeline");
+const { isCueInboxRequest, handleCueInbox } = require("../_lib/cueInbox");
 const { isRateLimited } = require("../_lib/rateLimit");
 const { applyCors } = require("../_lib/cors");
 
@@ -260,6 +261,10 @@ module.exports = async (req, res) => {
   const { data: { user }, error: authError } = await supabase.auth.getUser(token);
   if (authError || !user) return res.status(401).json({ error: "Invalid session" });
   if (require("../_lib/partnerAccess").rejectUnlessOwner(res, user)) return;
+
+  if (isCueInboxRequest(req)) {
+    return handleCueInbox(req, res, { user, supabase });
+  }
 
   if (await isRateLimited(`cue-chat:${user.id}`, { limit: MAX_REQUESTS, windowMs: WINDOW_MS })) {
     return res.status(429).json({ error: "Too many requests. Please wait a moment." });

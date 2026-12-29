@@ -21,6 +21,7 @@ const assert = (cond, msg) => {
 
 const labels = PHONE_MORE_ITEMS.map((item) => item.label);
 assert(!labels.includes("Contracts"), "duplicate Contracts row is removed");
+assert(labels.includes("Cue"), "Cue inbox is reachable from More");
 assert(labels.includes("Leads"), "Leads is reachable from More");
 assert(labels.includes("Rentals"), "Rentals is reachable from More");
 assert(labels.includes("Calendar"), "Calendar is reachable from More");

@@ -182,7 +182,16 @@ async function runMeetingReminders(req, res) {
     }
   }
 
-  return res.status(200).json({ ok: true, scanned, reminded });
+  let cue = null;
+  try {
+    const { runCueDaily } = require("./cueDaily");
+    cue = await runCueDaily({ supabase });
+  } catch (err) {
+    console.error("cue daily sweep:", err.message);
+    cue = { error: "cue_daily_failed" };
+  }
+
+  return res.status(200).json({ ok: true, scanned, reminded, cue });
 }
 
 module.exports = { runMeetingReminders, remindersAuthorized };

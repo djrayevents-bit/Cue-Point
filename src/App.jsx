@@ -3,6 +3,8 @@ import { supabase } from './supabase';
 import { subscribePostgresChanges } from './realtimeChannel';
 import DayOfModeShell from './components/DayOfMode';
 import CueAssistant from './components/CueAssistant';
+import CueFeed, { CueDashboardCard } from './components/CueFeed';
+import CueSettingsCard from './components/CueSettingsCard';
 import TimelineImportModal from './components/TimelineImportModal';
 import CueIntentModal from './components/CueIntentModal';
 import { LoginPage as OtpLoginPage, SignupPage as OtpSignupPage, PhoneLoginSetup } from './components/AuthOtpPages';
@@ -2761,6 +2763,7 @@ const NavIcon = ({ name, size = 15 }) => {
   const s = size;
   const icons = {
     dashboard:      <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><rect x="1" y="1" width="6" height="6" rx="1.5" fill="currentColor"/><rect x="9" y="1" width="6" height="6" rx="1.5" fill="currentColor" opacity="0.65"/><rect x="1" y="9" width="6" height="6" rx="1.5" fill="currentColor" opacity="0.65"/><rect x="9" y="9" width="6" height="6" rx="1.5" fill="currentColor" opacity="0.4"/></svg>,
+    cue:            <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><path d="M8 1l1.5 4.5L14 7l-4.5 1.5L8 13l-1.5-4.5L2 7l4.5-1.5L8 1z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/></svg>,
     events:         <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><rect x="1" y="3" width="14" height="12" rx="2" stroke="currentColor" strokeWidth="1.5"/><path d="M1 7h14" stroke="currentColor" strokeWidth="1.5"/><path d="M5 1v4M11 1v4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/><circle cx="8" cy="11" r="1.5" fill="currentColor"/></svg>,
     availability:   <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><rect x="1" y="3" width="14" height="12" rx="2" stroke="currentColor" strokeWidth="1.5"/><path d="M1 7h14" stroke="currentColor" strokeWidth="1.5"/><path d="M5 1v4M11 1v4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/><path d="M5 10.5l2 2 4-3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>,
     meetings:       <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><rect x="1" y="3" width="14" height="12" rx="2" stroke="currentColor" strokeWidth="1.5"/><path d="M1 7h14" stroke="currentColor" strokeWidth="1.5"/><path d="M5 1v4M11 1v4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/><circle cx="8" cy="11" r="1.5" fill="currentColor"/></svg>,
@@ -2810,6 +2813,7 @@ const PrefIcon = ({ name, size = 18 }) => {
 const NAV_GROUPS = [
   { label: "Home", key: "home", color: BRAND_ACCENT, items: [
       { label: "Dashboard", section: "dashboard" },
+      { label: "Cue", section: "cue" },
   ]},
   { label: "Events", key: "events", color: BRAND_ACCENT, items: [
       { label: "Events", section: "events" },
@@ -4484,6 +4488,8 @@ const Dashboard = ({ setSection, onOpenCue, onOpenEventDetail, onOpenNewEvent, o
               <Btn size="sm" onClick={() => (onOpenNewEvent ? onOpenNewEvent() : setSection("events"))}>New event</Btn>
             </div>
           </div>
+
+          <CueDashboardCard setSection={setSection} />
 
           {/* Stat cards */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, marginBottom: 20 }}>
@@ -13385,6 +13391,7 @@ const Settings = () => {
   const toggleNotif = (key) => setNotifPrefs(p => ({ ...p, [key]: !p[key] }));
 
   return (
+    <>
     <div> <div style={{ marginBottom: 24 }}> <h2 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", marginBottom: 4 }}>Account & Brand</h2> <p style={{ color: C.muted, fontSize: 13 }}>Your identity, colors, and how clients see you</p> </div>
     <BusinessProfiles businesses={businesses} setBusinesses={setBusinesses} profile={profile} />
     {saved && (
@@ -13511,9 +13518,11 @@ const Settings = () => {
                   {profile?.logoPhoto ? "Change logo" : "Upload logo"}
                 </span> </label>
               {profile?.logoPhoto && <button onClick={() => set("logoPhoto", "")} style={{ background: "none", border: "none", color: C.muted, fontSize: 12, cursor: "pointer", fontFamily: "inherit", marginLeft: 12 }}>Remove</button>}
-            </div> </div> </div> <Input label="Portal Subdomain" value={profile?.subdomain || ""} onChange={v => set("subdomain", v)} placeholder="yourdjname" /> <Btn size="sm" onClick={handleSave}>Save Branding</Btn> </Card>
+            </div> </div> </div>         <Input label="Portal Subdomain" value={profile?.subdomain || ""} onChange={v => set("subdomain", v)} placeholder="yourdjname" /> <Btn size="sm" onClick={handleSave}>Save Branding</Btn> </Card>
 
       </div> </div>
+    <CueSettingsCard />
+    </>
   );
 };
 
@@ -35120,6 +35129,7 @@ const SECTION_COMPONENTS = {
   dayof: DayOfMode,
   debrief: PostEventDebrief,
   dashboard: Dashboard,
+  cue: CueFeed,
   clients: Clients,
   events: Events,
   venues: Venues,

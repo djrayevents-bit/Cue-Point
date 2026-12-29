@@ -49,6 +49,7 @@ import { eventSearchFields, filterByQuery } from "../listSearch";
 import { listPartnerRequests } from "../partnerEventsApi";
 import { PHONE_MORE_ITEMS, phoneLeadOpenTarget, phoneMoreGroups } from "../phoneLayout";
 import { ListSearchField } from "./ListSearchField";
+import { CueDashboardCard } from "./CueFeed";
 
 export { PHONE_MORE_ITEMS };
 
@@ -739,6 +740,8 @@ function PhoneHome({
           ? (daysUntil === 0 ? "You have a gig today." : daysUntil === 1 ? "Next gig is tomorrow." : `Next gig in ${daysUntil} days.`)
           : "Your month at a glance."}
       </div>
+
+      <CueDashboardCard setSection={setSection} />
 
       <PhoneMonthCalendar
         C={C}
