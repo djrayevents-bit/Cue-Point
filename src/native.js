@@ -169,3 +169,27 @@ export function isNativeApp() {
     return false;
   }
 }
+
+/**
+ * iPhone/Android contact picker. Uses the system picker only — CuePoint does
+ * not read the full address book. On the website this returns null.
+ * The iOS app must be rebuilt after adding @capacitor/contacts.
+ */
+export async function pickNativeContact() {
+  if (!isNativeApp()) return null;
+  const { Contacts } = await import("@capacitor/contacts");
+  const contact = await Contacts.pickContact();
+  if (!contact) return null;
+  const name = contact.displayName
+    || contact.name?.formatted
+    || [contact.name?.givenName, contact.name?.familyName].filter(Boolean).join(" ");
+  return {
+    name: String(name || "").trim(),
+    firstName: String(contact.name?.givenName || "").trim(),
+    lastName: String(contact.name?.familyName || "").trim(),
+    email: String(contact.emails?.[0]?.value || "").trim(),
+    phone: String(contact.phoneNumbers?.[0]?.value || "").trim(),
+    business: String(contact.organizations?.[0]?.name || "").trim(),
+    notes: "",
+  };
+}

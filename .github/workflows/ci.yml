@@ -102,6 +102,7 @@ jobs:
           node src/wardrobeHarmony.test.js
           node src/rentalHandoff.test.js
           node src/contactPrivacy.test.js
+          node src/clientDirectory.test.js
       - name: Build
         run: npm run build
         env:

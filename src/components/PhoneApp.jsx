@@ -49,6 +49,7 @@ import {
 import { queueOpenEventPanel, queueOpenGearPack, queueOpenLead, queueOpenRental } from "../eventNav";
 import { eventSearchFields, filterByQuery } from "../listSearch";
 import { isArchivedClient, phoneDigitsMatch } from "../contactPrivacy";
+import { buildClientTimeline } from "../clientDirectory";
 import { listPartnerRequests } from "../partnerEventsApi";
 import { PHONE_MORE_ITEMS, phoneLeadOpenTarget, phoneMoreGroups } from "../phoneLayout";
 import { ListSearchField } from "./ListSearchField";
@@ -1540,6 +1541,10 @@ function PhoneContactDetail({
   invoices,
   contracts,
   questionnaireInstances,
+  rentals,
+  meetings,
+  emailSendLog,
+  businesses,
   onBack,
   onOpenEventDetail,
   onOpenFull,
@@ -1752,6 +1757,20 @@ function PhoneContactDetail({
         )}
       </div>
 
+      <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new CustomEvent("cuepoint-phone-client-privacy", { detail: client?.id }))}
+          style={{
+            flex: 1, background: "#fff", border: `1px solid ${C.border}`, borderRadius: 16,
+            padding: "12px 8px", cursor: "pointer", fontFamily: BRAND_FONT, fontWeight: 800,
+            fontSize: 12, color: BRAND_ACCENT,
+          }}
+        >
+          Export / privacy
+        </button>
+      </div>
+
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 22 }}>
         {[
           { label: "BOOKED", value: money(booked), color: C.text },
@@ -1813,6 +1832,31 @@ function PhoneContactDetail({
             })}
           </div>
         )}
+      </div>
+
+      <div style={{ marginBottom: 22 }}>
+        <div style={sectionLabelStyle(C)}>TIMELINE</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {buildClientTimeline(client, {
+            events,
+            rentals,
+            meetings,
+            invoices,
+            contracts,
+            emailSendLog,
+          }, businesses).slice(0, 20).map((item) => (
+            <div key={item.id} style={{ ...cardShell(C), padding: "12px 14px", display: "flex", gap: 10, alignItems: "flex-start" }}>
+              <span title={item.businessName} style={{ width: 10, height: 10, borderRadius: "50%", background: item.color, marginTop: 5, flexShrink: 0 }} />
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 800, fontSize: 14, color: C.text }}>{item.title}</div>
+                <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{[item.date ? String(item.date).slice(0, 10) : "", item.kind, item.businessName, item.detail].filter(Boolean).join(" · ")}</div>
+              </div>
+            </div>
+          ))}
+          {buildClientTimeline(client, { events, rentals, meetings, invoices, contracts, emailSendLog }, businesses).length === 0 ? (
+            <div style={{ ...cardShell(C), padding: "16px 14px", fontSize: 13, color: C.muted }}>No history across either business yet.</div>
+          ) : null}
+        </div>
       </div>
 
       <div style={{ marginBottom: 22 }}>
@@ -1929,7 +1973,7 @@ function PhoneContactDetail({
   );
 }
 
-function PhoneClients({ C, clients, events, onOpenFull, onSelectClient, onAddClient }) {
+function PhoneClients({ C, clients, events, onOpenFull, onSelectClient, onAddClient, onImport, onFindDuplicates }) {
   const [q, setQ] = useState("");
   const filtered = (clients || []).filter((c) => {
     if (isArchivedClient(c)) return false;
@@ -1961,6 +2005,10 @@ function PhoneClients({ C, clients, events, onOpenFull, onSelectClient, onAddCli
         >
           + Add
         </button>
+      </div>
+      <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
+        <button type="button" onClick={() => onImport?.()} style={{ background: "#fff", border: `1px solid ${C.border}`, borderRadius: 999, padding: "8px 12px", fontWeight: 800, fontSize: 12, fontFamily: BRAND_FONT, cursor: "pointer" }}>Import</button>
+        <button type="button" onClick={() => onFindDuplicates?.()} style={{ background: "#fff", border: `1px solid ${C.border}`, borderRadius: 999, padding: "8px 12px", fontWeight: 800, fontSize: 12, fontFamily: BRAND_FONT, cursor: "pointer" }}>Find duplicates</button>
       </div>
       <input
         value={q}
@@ -2147,6 +2195,12 @@ export function PhoneApp({
   questionnaireInstances,
   requests,
   rentals,
+  timelineEvents,
+  timelineRentals,
+  timelineMeetings,
+  timelineInvoices,
+  timelineContracts,
+  emailSendLog,
   notifLog,
   onNotifLogChange,
   taskAlerts,
@@ -2431,9 +2485,13 @@ export function PhoneApp({
               <PhoneContactDetail
                 C={C}
                 client={selectedClient}
-                events={events}
-                invoices={invoices}
-                contracts={contracts}
+                events={timelineEvents || events}
+                invoices={timelineInvoices || invoices}
+                contracts={timelineContracts || contracts}
+                rentals={timelineRentals || rentals}
+                meetings={timelineMeetings || meetings}
+                emailSendLog={emailSendLog}
+                businesses={businesses}
                 questionnaireInstances={questionnaireInstances}
                 onBack={() => setSelectedClient(null)}
                 onOpenEventDetail={openEventFromPhone}
@@ -2463,6 +2521,8 @@ export function PhoneApp({
                   onOpenFull={() => setClientsDrill(true)}
                   onSelectClient={setSelectedClient}
                   onAddClient={onOpenNewClient}
+                  onImport={() => window.dispatchEvent(new Event("cuepoint-phone-client-import"))}
+                  onFindDuplicates={() => window.dispatchEvent(new Event("cuepoint-phone-client-dupes"))}
                 />
               </>
             )}

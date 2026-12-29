@@ -24,5 +24,13 @@ assert(
   defaultQuickTextRecipient({ contacts: [{ email: "pat@example.com" }] }, options) === "pat@example.com",
   "first event contact email can prefill",
 );
+assert(
+  defaultQuickTextRecipient(
+    { clientId: 1, clientEmail: "old@example.com", date: "2099-01-01", status: "Confirmed" },
+    [{ email: "new@example.com", label: "Ava Chen" }],
+    [{ id: 1, email: "new@example.com" }],
+  ) === "new@example.com",
+  "upcoming events prefer the live client email",
+);
 
 console.log("quickTextRecipient tests passed");

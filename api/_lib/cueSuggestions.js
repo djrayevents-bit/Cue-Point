@@ -89,10 +89,25 @@ function leadEmail(lead) {
   return normEmail(lead?.email || lead?.clientEmail);
 }
 
+function liveClientEmail(record, clients) {
+  if (!record || record.clientId == null) return "";
+  const client = (clients || []).find((c) => String(c.id) === String(record.clientId));
+  return normEmail(client?.email);
+}
+
 function invoiceEmail(inv, events, clients) {
+  const unpaid = inv?.status !== "Paid";
+  if (unpaid) {
+    const live = liveClientEmail(inv, clients);
+    if (live) return live;
+  }
   const direct = normEmail(inv?.email || inv?.clientEmail);
   if (direct) return direct;
   const ev = (events || []).find((e) => String(e.id) === String(inv?.eventId || inv?.linkedEventId));
+  if (unpaid) {
+    const liveEvent = liveClientEmail(ev, clients);
+    if (liveEvent) return liveEvent;
+  }
   const fromEvent = normEmail(ev?.clientEmail);
   if (fromEvent) return fromEvent;
   const client = (clients || []).find(
@@ -388,7 +403,7 @@ function generateCueSuggestions(input = {}) {
         ymdFromLoose(ev.depositDue, timeZone) ||
         ymdFromLoose(ev.date, timeZone);
       if (!dueYmd || daysBetweenYmd(dueYmd, today) <= 0) continue;
-      const email = normEmail(ev.clientEmail);
+      const email = liveClientEmail(ev, clients) || normEmail(ev.clientEmail);
       if (!email) continue;
       if (emailBlocked(email) || ev.emailOptOut) continue;
       const brand = brandingFor(businesses, profile, ev.businessId);
