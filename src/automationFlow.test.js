@@ -20,5 +20,11 @@ const map = eventAutomationMap({
   event: { id: 5 },
 });
 assert(map[0].state === "sent", "sent automations show as sent");
+const objectRuns = eventAutomationMap({
+  automations: [{ id: "a1", name: "Balance reminder", enabled: true }],
+  runs: { once: { automationId: "a1", eventId: 5, status: "waiting" } },
+  event: { id: 5 },
+});
+assert(objectRuns[0].state === "waiting", "object-shaped automation runs do not crash");
 
 console.log("automationFlow.test.js: all passed");

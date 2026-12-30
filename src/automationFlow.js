@@ -61,12 +61,20 @@ export function automationFlowNodes(automation = {}) {
   return nodes;
 }
 
+function asList(value) {
+  if (Array.isArray(value)) return value;
+  if (value && typeof value === "object") return Object.values(value);
+  return [];
+}
+
 export function eventAutomationMap({ automations = [], runs = [], runLog = [], event } = {}) {
   const eventId = event?.id;
   const rows = [];
+  const runList = asList(runs);
+  const logList = asList(runLog);
   for (const auto of automations || []) {
-    const relatedRuns = (runs || []).filter((run) => String(run.automationId) === String(auto.id) && (eventId == null || String(run.entityId) === String(eventId) || String(run.eventId) === String(eventId)));
-    const logs = (runLog || []).filter((entry) => String(entry.automationId) === String(auto.id) && (eventId == null || String(entry.entityId) === String(eventId) || String(entry.eventId) === String(eventId)));
+    const relatedRuns = runList.filter((run) => String(run.automationId) === String(auto.id) && (eventId == null || String(run.entityId) === String(eventId) || String(run.eventId) === String(eventId)));
+    const logs = logList.filter((entry) => String(entry.automationId) === String(auto.id) && (eventId == null || String(entry.entityId) === String(eventId) || String(entry.eventId) === String(eventId)));
     const last = logs[0] || relatedRuns[0] || null;
     let state = "coming";
     if (auto.enabled === false) state = "paused";
