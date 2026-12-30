@@ -114,6 +114,7 @@ jobs:
           node src/crewCore.test.js
           node src/crewPdf.test.js
           node src/crewTokens.test.js
+          node src/crewVisibility.test.js
       - name: Build
         run: npm run build
         env:

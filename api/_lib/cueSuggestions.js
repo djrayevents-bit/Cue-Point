@@ -269,6 +269,7 @@ function generateCueSuggestions(input = {}) {
   const staff = Array.isArray(input.staff) ? input.staff : [];
   const crewAvailability = input.crewAvailability && typeof input.crewAvailability === "object" ? input.crewAvailability : {};
   const crewConfirmations = input.crewConfirmations && typeof input.crewConfirmations === "object" ? input.crewConfirmations : {};
+  const crewRequests = Array.isArray(input.crewRequests) ? input.crewRequests : [];
   const optOutStore = { leads, invoices, events, rentals, clients };
   const emailBlocked = (email) => isEmailOptedOutInStore(email, optOutStore);
   const out = [];
@@ -598,6 +599,23 @@ function generateCueSuggestions(input = {}) {
         })
       );
     }
+  }
+
+  for (const req of crewRequests) {
+    if (!req || req.status !== "pending") continue;
+    const kind = req.type === "pickup" ? "crew_pickup" : "crew_swap";
+    push(
+      makeSuggestion({
+        dedupeKey: `${kind}:${req.id}`,
+        kind,
+        title: `${staffName(req.staffId)} requested a ${req.type || "crew change"}`,
+        prompt: `Approve or deny this ${req.type || "request"} for ${req.jobKey || "a job"}? Nothing is assigned until you approve.`,
+        entityType: req.kind === "rental" ? "rental" : "event",
+        entityId: req.jobId,
+        sendsClientEmail: false,
+        payload: { requestId: req.id, staffId: req.staffId, jobKey: req.jobKey, type: req.type },
+      })
+    );
   }
 
   return out;

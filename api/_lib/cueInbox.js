@@ -44,6 +44,7 @@ const DATA_KEYS = [
   "staff",
   "crewAvailability",
   "crewConfirmations",
+  "crewRequests",
 ];
 
 const UUID_RE =
@@ -87,6 +88,7 @@ function blobsToContext(blobs) {
     staff: Array.isArray(blobs.staff) ? blobs.staff : [],
     crewAvailability: blobs.crewAvailability && typeof blobs.crewAvailability === "object" ? blobs.crewAvailability : {},
     crewConfirmations: blobs.crewConfirmations && typeof blobs.crewConfirmations === "object" ? blobs.crewConfirmations : {},
+    crewRequests: Array.isArray(blobs.crewRequests) ? blobs.crewRequests : [],
   };
 }
 
@@ -486,6 +488,14 @@ async function handleCueInbox(req, res, { user, supabase }) {
           return res.status(500).json({ error: e.message || "Could not deny that time off" });
         }
       }
+      if (row.kind === "crew_pickup" || row.kind === "crew_swap") {
+        const { applyCrewRequestDecision } = require("./crewInboxActions");
+        try {
+          await applyCrewRequestDecision(supabase, user.id, row, { approve: false, note: req.body?.note });
+        } catch (e) {
+          return res.status(500).json({ error: e.message || "Could not deny that crew request" });
+        }
+      }
       const { error } = await supabase
         .from("cue_suggestions")
         .update({
@@ -515,6 +525,14 @@ async function handleCueInbox(req, res, { user, supabase }) {
           await applyCrewTimeOffDecision(supabase, user.id, row, { approve: true, note: req.body?.note });
         } catch (e) {
           return res.status(500).json({ error: e.message || "Could not approve that time off" });
+        }
+      }
+      if (row.kind === "crew_pickup" || row.kind === "crew_swap") {
+        const { applyCrewRequestDecision } = require("./crewInboxActions");
+        try {
+          await applyCrewRequestDecision(supabase, user.id, row, { approve: true, note: req.body?.note });
+        } catch (e) {
+          return res.status(500).json({ error: e.message || "Could not approve that crew request" });
         }
       }
 

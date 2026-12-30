@@ -158,9 +158,14 @@ function jobsForStaff({ staffId, staff = [], events = [], rentals = [], business
       id: ev.id,
       key: jobKey("event", ev.id),
       date: ymd(ev.date),
+      endDate: ymd(ev.endDate) || ymd(ev.date),
+      businessId: bizId,
       businessName: businessLabel(bizId, businesses),
+      name: ev.name || "Event",
       role: member?.role || "Staff",
+      venue: ev.venueFull?.name || ev.venue || "",
       callTime: staffCallTime(member, ev),
+      wrapTime: (member?.eventDetails?.[ev.id] || member?.eventDetails?.[String(ev.id)] || {}).endTime || ev.endTime || "",
     });
   }
   for (const rental of rentals || []) {
@@ -173,9 +178,14 @@ function jobsForStaff({ staffId, staff = [], events = [], rentals = [], business
       id: rental.id,
       key: jobKey("rental", rental.id),
       date: ymd(rental.startDate),
+      businessId: bizId,
       businessName: businessLabel(bizId, businesses),
+      name: rental.eventName || rental.name || "Rental",
       role: rentalDutyLabel(crewRow),
+      venue: rental.venueFull?.name || rental.venue || rental.venueName || "",
       callTime: rental.pickupTime || "",
+      wrapTime: rental.returnTime || "",
+      endDate: ymd(rental.endDate) || ymd(rental.startDate),
     });
   }
   return jobs.sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
@@ -199,6 +209,7 @@ function sheetSettingsFor(store, key) {
     shareClientContact: row.shareClientContact === true,
     shareCrewPhones: row.shareCrewPhones === true,
     showPay: row.showPay && typeof row.showPay === "object" ? row.showPay : {},
+    visibility: row.visibility && typeof row.visibility === "object" ? row.visibility : {},
   };
 }
 
@@ -304,6 +315,7 @@ function buildCrewSheetModel({
     musicNotes: isRental ? "" : musicNotesForJob(job),
     clientDayOfContact: shareClient ? { name: job.client || "", phone: job.clientPhone || job.phone || "", email: "" } : null,
     ownPay: showPay ? memberPayForJob({ payroll, staffMember, job: { kind: isRental ? "rental" : "event", id: job.id } }) : null,
+    ownerNote: det.crewNote || job.crewNote || "",
     crewFirstName: firstName(staffMember.name),
   };
 }
@@ -324,10 +336,16 @@ function publicCrewHomePayload({ staffMember, availabilityRow, jobs = [], confir
     jobs: (jobs || []).map((job) => ({
       key: job.key,
       kind: job.kind,
+      id: job.id,
       date: job.date,
+      endDate: job.endDate || job.date,
       business: job.businessName,
+      businessId: job.businessId,
+      name: job.name || "",
       role: job.role,
+      venue: job.venue || "",
       callTime: job.callTime || "",
+      wrapTime: job.wrapTime || "",
       confirmation: confirmationFor(confirmations, job.key, staffMember?.id),
     })),
   };

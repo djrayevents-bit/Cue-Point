@@ -14,6 +14,8 @@ const KIND_LABEL = {
   crew_timeoff: "Crew time off",
   crew_declined: "Crew declined",
   crew_unconfirmed: "Crew unconfirmed",
+  crew_pickup: "Crew pickup",
+  crew_swap: "Crew swap",
 };
 
 const btn = (variant) => ({

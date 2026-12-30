@@ -39,7 +39,13 @@ export default function CrewAvailabilityPage({
   setCrewAvailability,
   crewAccessTokens = {},
   setCrewAccessTokens,
+  crewInbox = {},
+  setCrewInbox,
+  staffList = staff,
 }) {
+  const [announceTitle, setAnnounceTitle] = useState("");
+  const [announceBody, setAnnounceBody] = useState("");
+  const [replyDrafts, setReplyDrafts] = useState({});
   const today = new Date();
   const [viewDate, setViewDate] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
   const [selectedId, setSelectedId] = useState(staff[0]?.id || null);
@@ -133,6 +139,46 @@ export default function CrewAvailabilityPage({
           <div style={{ fontWeight: 800, minWidth: 140, textAlign: "center", paddingTop: 8 }}>{monthLabel}</div>
           <button type="button" onClick={() => setViewDate(new Date(year, month + 1, 1))} style={ghostBtn()}>›</button>
         </div>
+      </div>
+
+      <div style={{ background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 16, padding: 16, marginBottom: 16 }}>
+        <div style={{ fontWeight: 800, marginBottom: 8 }}>Crew announcements</div>
+        <input value={announceTitle} onChange={(e) => setAnnounceTitle(e.target.value)} placeholder="Title" style={{ ...field(), marginBottom: 8 }} />
+        <textarea value={announceBody} onChange={(e) => setAnnounceBody(e.target.value)} placeholder="Message for crew" rows={2} style={{ ...field(), marginBottom: 8, resize: "vertical" }} />
+        <button type="button" onClick={() => {
+          if (!announceBody.trim()) return;
+          const next = {
+            ...(crewInbox || {}),
+            announcements: [{ id: `ann-${Date.now()}`, title: announceTitle || "Announcement", body: announceBody, at: new Date().toISOString(), readBy: [] }, ...((crewInbox && crewInbox.announcements) || [])],
+            threads: (crewInbox && crewInbox.threads) || {},
+          };
+          setCrewInbox?.(next);
+          setAnnounceTitle("");
+          setAnnounceBody("");
+          flash("Announcement posted");
+        }} style={primaryBtn()}>Post announcement</button>
+        {staffList.map((member) => {
+          const thread = (crewInbox?.threads && (crewInbox.threads[member.id] || crewInbox.threads[String(member.id)])) || [];
+          const unread = thread.filter((m) => m.from === "crew" && !m.read).length;
+          if (!thread.length) return null;
+          return (
+            <div key={member.id} style={{ marginTop: 12, borderTop: `1px solid ${C.border}`, paddingTop: 10 }}>
+              <div style={{ fontWeight: 700 }}>{member.name}{unread ? ` · ${unread} new` : ""}</div>
+              {thread.slice(-4).map((msg) => <div key={msg.id} style={{ fontSize: 13, color: C.muted }}>{msg.from === "crew" ? "Crew" : "You"}: {msg.body}</div>)}
+              <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                <input value={replyDrafts[member.id] || ""} onChange={(e) => setReplyDrafts((prev) => ({ ...prev, [member.id]: e.target.value }))} placeholder="Reply" style={field()} />
+                <button type="button" onClick={() => {
+                  const body = String(replyDrafts[member.id] || "").trim();
+                  if (!body) return;
+                  const threads = { ...((crewInbox && crewInbox.threads) || {}) };
+                  threads[String(member.id)] = [...(threads[String(member.id)] || threads[member.id] || []), { id: `msg-${Date.now()}`, from: "owner", body, at: new Date().toISOString(), read: false }];
+                  setCrewInbox?.({ ...(crewInbox || {}), announcements: (crewInbox && crewInbox.announcements) || [], threads });
+                  setReplyDrafts((prev) => ({ ...prev, [member.id]: "" }));
+                }} style={primaryBtn()}>Send</button>
+              </div>
+            </div>
+          );
+        })}
       </div>
 
       {pending.length > 0 && (

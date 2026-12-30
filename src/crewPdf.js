@@ -2,6 +2,7 @@
 
 import { brandingProfileForRecord } from "./businesses.js";
 import { buildCrewSheetModel, formatClock } from "./crewCore.js";
+import { applyCrewSheetVisibility, resolveCrewVisibility } from "./crewVisibility.js";
 import {
   createPdfDocument,
   pdfBlobFromBytes,
@@ -24,11 +25,19 @@ export async function buildCrewSheetPdfBytes({
   profile,
   payroll,
   settings,
+  crewVisibility,
 } = {}) {
   const branded = brandingProfileForRecord(profile, businesses, job);
-  const model = buildCrewSheetModel({
-    kind, job, staffMember, staff, equipment, timelines, businesses, profile: branded, payroll, settings,
-  });
+  const vis = resolveCrewVisibility({ globalVisibility: crewVisibility, staffMember, jobSettings: settings });
+  const model = applyCrewSheetVisibility(buildCrewSheetModel({
+    kind, job, staffMember, staff, equipment, timelines, businesses, profile: branded, payroll,
+    settings: {
+      ...settings,
+      shareClientContact: vis.clientDayOfContact,
+      shareCrewPhones: vis.otherCrewPhones,
+      showPay: { ...(settings?.showPay || {}), [staffMember?.id]: vis.ownPay },
+    },
+  }), vis);
   if (!model) throw new Error("Crew sheet is missing job or crew details.");
   const ctx = await createPdfDocument({ profile: branded || {}, pageNumbers: true });
   await ctx.drawHeader({
@@ -96,10 +105,18 @@ export async function buildCrewSheetPdfBytes({
     ctx.spacer(8);
   }
 
+  if (model.ownerNote) {
+    ctx.sectionTitle("Note from owner");
+    ctx.paragraph(model.ownerNote);
+  }
+
   if (model.ownPay != null && model.ownPay !== "") {
     ctx.sectionTitle("Your pay");
     ctx.paragraph(typeof model.ownPay === "number" ? `$${model.ownPay.toLocaleString()}` : String(model.ownPay));
   }
+
+  ctx.spacer(8);
+  ctx.paragraph("This sheet never includes client payments, contracts, or pricing.", { color: ctx.colors.muted, size: 9 });
 
   return { bytes: await ctx.finish(), model };
 }

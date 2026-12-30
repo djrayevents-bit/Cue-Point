@@ -38,6 +38,7 @@ export default function EventPdfMenu({
   compact = false,
   payroll = [],
   crewSheetSettings = {},
+  crewVisibility = {},
 }) {
   const [open, setOpen] = useState(false);
   const [audience, setAudience] = useState(audienceDefault);
@@ -64,6 +65,7 @@ export default function EventPdfMenu({
           profile,
           payroll,
           settings: sheetSettingsFor(crewSheetSettings, jobKey("event", event?.id)),
+          crewVisibility,
         });
         await exportPdfBlob(blob, filename, { dialogTitle: "Share crew sheet" });
         setOpen(false);

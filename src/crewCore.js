@@ -381,6 +381,7 @@ export function jobsForStaff({ staffId, staff = [], events = [], rentals = [], b
       businessId: bizId,
       businessName: businessLabel(bizId, businesses),
       role: member?.role || "Staff",
+      venue: ev.venueFull?.name || ev.venue || "",
       callTime: staffCallTime(member, ev),
       wrapTime: staffWrapTime(member, ev),
       startTime: ev.startTime || "",
@@ -404,6 +405,7 @@ export function jobsForStaff({ staffId, staff = [], events = [], rentals = [], b
       businessId: bizId,
       businessName: businessLabel(bizId, businesses),
       role: rentalDutyLabel(crewRow),
+      venue: rental.venueFull?.name || rental.venue || rental.venueName || "",
       callTime: rental.pickupTime || "",
       wrapTime: rental.returnTime || "",
       startTime: rental.pickupTime || "",
@@ -558,6 +560,7 @@ export function sheetSettingsFor(store, jobKeyValue) {
     shareClientContact: row.shareClientContact === true,
     shareCrewPhones: row.shareCrewPhones === true,
     showPay: row.showPay && typeof row.showPay === "object" ? row.showPay : {},
+    visibility: row.visibility && typeof row.visibility === "object" ? row.visibility : {},
   };
 }
 
@@ -728,6 +731,7 @@ export function buildCrewSheetModel({
     musicNotes: isRental ? "" : musicNotesForJob(job),
     clientDayOfContact: clientContact,
     ownPay: showPay ? memberPayForJob({ payroll, staffMember, job: { kind: isRental ? "rental" : "event", id: job.id } }) : null,
+    ownerNote: det.crewNote || job.crewNote || "",
     crewFirstName: firstName(staffMember.name),
   };
   return model;
@@ -801,10 +805,16 @@ export function publicCrewHomePayload({
     jobs: (jobs || []).map((job) => ({
       key: job.key,
       kind: job.kind,
+      id: job.id,
       date: job.date,
+      endDate: job.endDate || job.date,
       business: job.businessName,
+      businessId: job.businessId,
+      name: job.name || "",
       role: job.role,
+      venue: job.venue || "",
       callTime: job.callTime || "",
+      wrapTime: job.wrapTime || "",
       confirmation: confirmationFor(confirmations, job.key, staffMember?.id),
     })),
   };

@@ -16,6 +16,7 @@ import {
 import { buildCrewSheetPdfBlob } from "../crewPdf";
 import { exportPdfBlob } from "../pdfShare";
 import { emailOptedOut } from "../contactPrivacy";
+import { CREW_VISIBILITY_TOGGLES, resolveCrewVisibility } from "../crewVisibility";
 
 const C = LIGHT_THEME;
 
@@ -37,6 +38,11 @@ export default function CrewJobPanel({
   equipment = [],
   timelines = {},
   payroll = [],
+  crewVisibility = {},
+  crewOpenJobs = {},
+  setCrewOpenJobs,
+  crewNote = "",
+  setCrewNote,
 }) {
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState("");
@@ -45,6 +51,8 @@ export default function CrewJobPanel({
   const ids = kind === "rental" ? rentalCrewStaffIds(job) : eventAssignedStaffIds(job, staff);
   const members = ids.map((id) => (staff || []).find((s) => String(s.id) === String(id))).filter(Boolean);
   const settings = sheetSettingsFor(sheetSettings, key);
+  const vis = resolveCrewVisibility({ globalVisibility: crewVisibility, jobSettings: settings });
+  const openRow = crewOpenJobs?.[key] || {};
   const conflicts = jobCrewConflicts({ kind, job, staff, events, rentals, availability, businesses });
   const jobDate = kind === "rental" ? job.startDate : job.date;
 
@@ -127,10 +135,8 @@ export default function CrewJobPanel({
         businesses,
         profile,
         payroll,
-        settings: {
-          ...settings,
-          showPay: settings.showPay,
-        },
+        settings,
+        crewVisibility,
       });
       await exportPdfBlob(blob, filename, { dialogTitle: "Share crew sheet" });
     } catch (err) {
@@ -157,13 +163,26 @@ export default function CrewJobPanel({
         </div>
       )}
       <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, marginBottom: 8 }}>
-        <input type="checkbox" checked={settings.shareClientContact} onChange={(e) => patchSettings({ shareClientContact: e.target.checked })} />
-        Share a day-of client contact on crew sheets
+        <input type="checkbox" checked={openRow.open === true} onChange={(e) => setCrewOpenJobs?.({ ...(crewOpenJobs || {}), [key]: { ...(openRow || {}), open: e.target.checked } })} />
+        Open this job to crew
       </label>
-      <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, marginBottom: 12 }}>
-        <input type="checkbox" checked={settings.shareCrewPhones} onChange={(e) => patchSettings({ shareCrewPhones: e.target.checked })} />
-        Show other crew phones on sheets
-      </label>
+      <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: C.muted, marginBottom: 6 }}>Note from owner for crew</label>
+      <input value={crewNote || job.crewNote || ""} onChange={(e) => setCrewNote?.(e.target.value)} placeholder="Shown on the crew sheet if owner notes are on" style={{ width: "100%", boxSizing: "border-box", border: `1px solid ${C.border}`, borderRadius: 10, padding: "8px 10px", marginBottom: 10, fontFamily: BRAND_FONT }} />
+      <div style={{ fontSize: 12, fontWeight: 800, color: C.muted, marginBottom: 6 }}>What crew can see on this job</div>
+      {CREW_VISIBILITY_TOGGLES.filter((row) => row.group === "Job essentials" || row.key === "ownPay").map((row) => (
+        <label key={row.key} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13, marginBottom: 6 }}>
+          <span>{row.label}</span>
+          <input
+            type="checkbox"
+            checked={vis[row.key] === true}
+            onChange={(e) => patchSettings({
+              visibility: { ...(settings.visibility || {}), [row.key]: e.target.checked },
+              shareClientContact: row.key === "clientDayOfContact" ? e.target.checked : settings.shareClientContact,
+              shareCrewPhones: row.key === "otherCrewPhones" ? e.target.checked : settings.shareCrewPhones,
+            })}
+          />
+        </label>
+      ))}
       {members.length === 0 ? (
         <div style={{ fontSize: 13, color: C.muted }}>No staff assigned yet.</div>
       ) : members.map((member) => {

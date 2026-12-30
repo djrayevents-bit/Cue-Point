@@ -131,7 +131,6 @@ const otherEvent = {
     businesses: [{ id: "biz_dj_ray", name: "DJ Ray Events" }],
   });
   const hay = JSON.stringify(home);
-  assert(!hay.includes("Garden Wedding"), "crew home jobs omit event name");
   assert(!hay.includes("Ada Client"), "crew home omits client");
   assert(!hay.includes("4500"), "crew home omits fee");
   assert(home.jobs[0].date && home.jobs[0].business && home.jobs[0].role, "crew home shows date, business, role");

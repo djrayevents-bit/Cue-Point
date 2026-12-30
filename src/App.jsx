@@ -52,6 +52,7 @@ import CrewAvailabilityPage from './components/CrewAvailability';
 import CrewJobPanel from './components/CrewJobPanel';
 import CrewAssignHint, { confirmCrewOverride } from './components/CrewAssignHint';
 import { CrewAccessPage, CrewSheetPage } from './components/CrewPublicPages';
+import CrewVisibilitySettings, { CrewMemberVisibilityOverride } from './components/CrewVisibilitySettings';
 import { assignmentWarnings, dayConflicts, jobKey } from './crewCore';
 import { sendInvoiceEmail } from './invoiceSend';
 import { unreadClientPortalCount } from './portalMessages';
@@ -479,6 +480,7 @@ const ALL_SYNC_STORAGE_KEYS = [
   "businesses", "activeBusinessId", "businessMigration", "businessMigrationBackup",
   "availabilityMigration", "invoiceCounters", "rentalFormTokens",
   "crewAvailability", "crewAccessTokens", "crewConfirmations", "crewSheetSettings", "crewSheetTokens",
+  "crewVisibility", "crewOpenJobs", "crewRequests", "crewInbox",
 ];
 
 const storageSyncEventName = (key) => `cuepoint-sync:${key}`;
@@ -546,6 +548,7 @@ const MERGE_OBJECT_KEYS = new Set([
   "djTimelines", "portalTokens", "rentalQuestionnaireTokens", "rentalFormTokens", "invoiceCounters", "questionnaireAnswers", "dashboardTaskCompletions",
   "quickTextEdits", "loadoutSessions", "energyLogs", "debriefs", "announcementScripts",
   "crewAvailability", "crewAccessTokens", "crewConfirmations", "crewSheetSettings", "crewSheetTokens",
+  "crewVisibility", "crewOpenJobs", "crewRequests", "crewInbox",
 ]);
 
 const storageItemId = (item) => {
@@ -1360,6 +1363,10 @@ const AppProvider = ({ children }) => {
   const [crewConfirmations, setCrewConfirmations] = useLocalStorage("crewConfirmations", {});
   const [crewSheetSettings, setCrewSheetSettings] = useLocalStorage("crewSheetSettings", {});
   const [crewSheetTokens, setCrewSheetTokens] = useLocalStorage("crewSheetTokens", {});
+  const [crewVisibility, setCrewVisibility] = useLocalStorage("crewVisibility", {});
+  const [crewOpenJobs, setCrewOpenJobs] = useLocalStorage("crewOpenJobs", {});
+  const [crewRequests, setCrewRequests] = useLocalStorage("crewRequests", []);
+  const [crewInbox, setCrewInbox] = useLocalStorage("crewInbox", { announcements: [], threads: {} });
 
   // Soft upgrade: CuePoint DJ Service Invoice defaults for stock + blank rental-era seeds.
   React.useEffect(() => {
@@ -1595,6 +1602,8 @@ const AppProvider = ({ children }) => {
       crewConfirmations, setCrewConfirmations,
       crewSheetSettings, setCrewSheetSettings,
       crewSheetTokens, setCrewSheetTokens,
+      crewVisibility, setCrewVisibility, crewOpenJobs, setCrewOpenJobs,
+      crewRequests, setCrewRequests, crewInbox, setCrewInbox,
       requests, setRequests,
       proposals, setProposals: setProposalsOwned,
       businesses: businessList, setBusinesses,
@@ -1654,6 +1663,8 @@ const AppProvider = ({ children }) => {
       crewAvailability, setCrewAvailability, crewAccessTokens, setCrewAccessTokens,
       crewConfirmations, setCrewConfirmations, crewSheetSettings, setCrewSheetSettings,
       crewSheetTokens, setCrewSheetTokens,
+      crewVisibility, setCrewVisibility, crewOpenJobs, setCrewOpenJobs,
+      crewRequests, setCrewRequests, crewInbox, setCrewInbox,
       requests, setRequests, proposals, setProposalsOwned, businessList, setBusinesses,
       activeBusinessId, setActiveBusinessIdSafe, blockedDates, setBlockedDates, venues, setVenues,
       timelines, setTimelines, customQuestionnaires, setCustomQuestionnaires,
@@ -1678,6 +1689,8 @@ const AppProvider = ({ children }) => {
       crewAvailability, setCrewAvailability, crewAccessTokens, setCrewAccessTokens,
       crewConfirmations, setCrewConfirmations, crewSheetSettings, setCrewSheetSettings,
       crewSheetTokens, setCrewSheetTokens,
+      crewVisibility, setCrewVisibility, crewOpenJobs, setCrewOpenJobs,
+      crewRequests, setCrewRequests, crewInbox, setCrewInbox,
     ]);
 
   return (
@@ -3061,6 +3074,7 @@ const NavIcon = ({ name, size = 15 }) => {
     rentals:        <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><rect x="2" y="1" width="12" height="14" rx="2" stroke="currentColor" strokeWidth="1.5"/><path d="M5 5h6M5 8h6M5 11h3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>,
     wardrobe:       <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><path d="M8 2L5.5 5H2l3.5 2.5V14h5V7.5L14 5h-3.5L8 2z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/></svg>,
     staff:          <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><circle cx="6" cy="5" r="2.5" stroke="currentColor" strokeWidth="1.5"/><path d="M1 14c0-2.76 2.24-5 5-5s5 2.24 5 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/><path d="M12 7v4M10 9h4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>,
+    crew:           <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><rect x="1" y="3" width="14" height="12" rx="2" stroke="currentColor" strokeWidth="1.5"/><path d="M1 7h14" stroke="currentColor" strokeWidth="1.5"/><path d="M5 1v4M11 1v4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/><circle cx="5.5" cy="11" r="1.2" fill="currentColor"/><circle cx="10.5" cy="11" r="1.2" fill="currentColor"/></svg>,
     ai:             <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><path d="M8 1l1.5 4.5L14 7l-4.5 1.5L8 13l-1.5-4.5L2 7l4.5-1.5L8 1z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/></svg>,
     preferences:    <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/><circle cx="5" cy="4" r="1.5" fill="currentColor"/><circle cx="11" cy="8" r="1.5" fill="currentColor"/><circle cx="7" cy="12" r="1.5" fill="currentColor"/></svg>,
     settings:       <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="2.5" stroke="currentColor" strokeWidth="1.5"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3.05 3.05l1.06 1.06M11.89 11.89l1.06 1.06M3.05 12.95l1.06-1.06M11.89 4.11l1.06-1.06" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>,
@@ -13822,7 +13836,7 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
 // --- SETTINGS ---------------------------------------------
 const Settings = () => {
   const { profile, setProfile } = useProfile();
-  const { notifPrefs, setNotifPrefs, customEventTypes, setCustomEventTypes, businesses, setBusinesses } = useApp();
+  const { notifPrefs, setNotifPrefs, customEventTypes, setCustomEventTypes, businesses, setBusinesses, crewVisibility, setCrewVisibility, staff, setStaff, events, rentals, crewAvailability, crewConfirmations } = useApp();
   const eventTypes = customEventTypes || DEFAULT_EVENT_TYPES; // synced with Preferences
   const [newTypeName, setNewTypeName] = useState("");
   const [newTypeDesc, setNewTypeDesc] = useState("");
@@ -14022,6 +14036,17 @@ const Settings = () => {
 
       </div> </div>
     <CueSettingsCard />
+    <CrewVisibilitySettings
+      visibility={crewVisibility}
+      setVisibility={setCrewVisibility}
+      staff={staff}
+      setStaff={setStaff}
+      events={events}
+      rentals={rentals}
+      businesses={businesses}
+      crewAvailability={crewAvailability}
+      crewConfirmations={crewConfirmations}
+    />
     </>
   );
 };
@@ -16395,7 +16420,7 @@ const EventPackageEditorModal = ({ ev, onClose, onSave }) => {
 };
 
 const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTask }) => {
-  const { contracts, setContracts, invoices, setInvoices, staff, equipment, setEquipment, wardrobe, setWardrobe, requests, timelines, setTimelines, questionnaireAnswers, setQuestionnaireAnswers, questionnaireInstances, setQuestionnaireInstances, events, setEvents, rentals, customQuestionnaires, pricingPackages, addOns, timeFormat, portalTokens, setPortalTokens, dashboardTodos, timelineTemplates, businesses, announcementScripts, crewAvailability, crewConfirmations, setCrewConfirmations, crewSheetSettings, setCrewSheetSettings, crewSheetTokens, setCrewSheetTokens, payroll } = useApp();
+  const { contracts, setContracts, invoices, setInvoices, staff, equipment, setEquipment, wardrobe, setWardrobe, requests, timelines, setTimelines, questionnaireAnswers, setQuestionnaireAnswers, questionnaireInstances, setQuestionnaireInstances, events, setEvents, rentals, customQuestionnaires, pricingPackages, addOns, timeFormat, portalTokens, setPortalTokens, dashboardTodos, timelineTemplates, businesses, announcementScripts, crewAvailability, crewConfirmations, setCrewConfirmations, crewSheetSettings, setCrewSheetSettings, crewSheetTokens, setCrewSheetTokens, payroll, crewVisibility, crewOpenJobs, setCrewOpenJobs } = useApp();
   const { profile } = useProfile();
   const [portalInviteLog, setPortalInviteLog] = useLocalStorage("portalInviteLog", {});
   const isPhone = useIsPhoneViewport(768);
@@ -17284,6 +17309,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                 timeFormat={timeFormat}
                 payroll={payroll}
                 crewSheetSettings={crewSheetSettings}
+                crewVisibility={crewVisibility}
               />
               <Btn size="sm" onClick={() => onEdit(ev)}>Edit Event</Btn>
             </div>
@@ -18854,6 +18880,11 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                     equipment={equipment}
                     timelines={timelines}
                     payroll={payroll}
+                    crewVisibility={crewVisibility}
+                    crewOpenJobs={crewOpenJobs}
+                    setCrewOpenJobs={setCrewOpenJobs}
+                    crewNote={ev.crewNote || ""}
+                    setCrewNote={(value) => setEvents((prev) => (prev || []).map((row) => String(row.id) === String(ev.id) ? { ...row, crewNote: value } : row))}
                   />
                 )}
               </div>
@@ -20015,6 +20046,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
               timeFormat={timeFormat}
               payroll={payroll}
               crewSheetSettings={crewSheetSettings}
+              crewVisibility={crewVisibility}
               compact
               buttonLabel="Choose a PDF"
             />
@@ -24144,7 +24176,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
     invoices, contracts, invoiceTemplates, equipment, setRentals, events, rentals,
     customQuestionnaires, questionnaireInstances, setQuestionnaireInstances,
     rentalQuestionnaireTokens, setRentalQuestionnaireTokens, rentalFormTokens, setRentalFormTokens, setInvoices, setEmailSendLog, invoiceCounters, setInvoiceCounters, businesses, paymentMethods,
-    staff, crewAvailability, crewConfirmations, setCrewConfirmations, crewSheetSettings, setCrewSheetSettings, crewSheetTokens, setCrewSheetTokens, payroll, timelines,
+    staff, crewAvailability, crewConfirmations, setCrewConfirmations, crewSheetSettings, setCrewSheetSettings, crewSheetTokens, setCrewSheetTokens, payroll, timelines, crewVisibility, crewOpenJobs, setCrewOpenJobs,
   } = useApp();
   const { profile } = useProfile();
   const isPhone = useIsPhoneViewport(768);
@@ -24657,6 +24689,11 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
               equipment={equipment}
               timelines={timelines}
               payroll={payroll}
+              crewVisibility={crewVisibility}
+              crewOpenJobs={crewOpenJobs}
+              setCrewOpenJobs={setCrewOpenJobs}
+              crewNote={rental.crewNote || ""}
+              setCrewNote={(value) => setRentals((prev) => (prev || []).map((row) => String(row.id) === String(rental.id) ? { ...row, crewNote: value } : row))}
             />
             {(venueName || venueAddress) && (
               <EDCard title="Venue contact point">
@@ -26115,6 +26152,7 @@ const CrewAvailabilitySection = () => {
   const {
     staff, setStaff, events, rentals, businesses,
     crewAvailability, setCrewAvailability, crewAccessTokens, setCrewAccessTokens,
+    crewInbox, setCrewInbox,
   } = useApp();
   return (
     <CrewAvailabilityPage
@@ -26127,6 +26165,8 @@ const CrewAvailabilitySection = () => {
       setCrewAvailability={setCrewAvailability}
       crewAccessTokens={crewAccessTokens}
       setCrewAccessTokens={setCrewAccessTokens}
+      crewInbox={crewInbox}
+      setCrewInbox={setCrewInbox}
     />
   );
 };

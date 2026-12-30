@@ -6,6 +6,7 @@ const {
   sheetContainsNeedle,
 } = require("./crewCore");
 const { tokenActive } = require("./crewTokens");
+const { applyCrewSheetVisibility, resolveCrewVisibility } = require("./crewVisibility");
 
 const staffMember = {
   id: 1,
@@ -72,7 +73,6 @@ const home = publicCrewHomePayload({
   confirmations: {},
 });
 const homeHay = JSON.stringify(home);
-assert.ok(!homeHay.includes("Garden Wedding"), "crew home omits job name");
 assert.ok(!homeHay.includes("ada.secret@example.com"), "crew home omits client email");
 assert.ok(!homeHay.includes("4500"), "crew home omits fee");
 assert.strictEqual(home.timeOff[0].status, "pending", "crew sees pending time off");
@@ -82,5 +82,14 @@ assert.strictEqual(home.jobs[0].callTime, "15:00");
 assert.strictEqual(tokenActive({ revokedAt: "2026-01-01" }), false, "revoked token is inactive");
 assert.strictEqual(tokenActive({ expiresAt: "2000-01-01T00:00:00.000Z" }), false, "expired token is inactive");
 assert.strictEqual(tokenActive({ expiresAt: "2999-01-01T00:00:00.000Z" }), true, "future token stays active");
+
+{
+  const vis = resolveCrewVisibility({ globalVisibility: { venueAddress: false, ownPay: false } });
+  const hidden = applyCrewSheetVisibility(sheet, vis);
+  assert.strictEqual(hidden.venueAddress, "", "toggled-off address is stripped server-side");
+  assert.strictEqual(hidden.ownPay, null, "own pay stays hidden");
+  assert.ok(!sheetContainsNeedle(hidden, "ada.secret@example.com"), "locked client email never appears");
+  assert.ok(!sheetContainsNeedle(hidden, "4500"), "locked fee never appears");
+}
 
 console.log("crewPublic.test.js OK");
