@@ -3,7 +3,9 @@ const ALLOWED_ORIGINS = require("./_lib/allowedOrigins");
 const { adminNotifyEmail } = require("./_lib/adminEmail");
 const { resolveEmailHtml } = require("./_lib/emailHtml");
 const { isPartnerUser, rejectUnlessOwner } = require("./_lib/partnerAccess");
-const { isRateLimited } = require("./_lib/rateLimit");
+const { isRateLimited, clientIp } = require("./_lib/rateLimit");
+const { requestUserAgent, insertContractSignature } = require("./_lib/signature");
+const { ownerHasSigned } = require("./_lib/contractSigning");
 const { isEmailOptedOutInStore } = require("./_lib/contactPrivacy");
 
 const CONTACT_KEYS = ["leads", "clients", "events", "djProfile", "rentals", "invoices"];
@@ -180,11 +182,53 @@ module.exports = async (req, res) => {
   const { data: { user }, error: authError } = await supabase.auth.getUser(token);
   if (authError || !user) return res.status(401).json({ error: "Invalid session" });
 
+  const body = req.body || {};
+  if (body.action === "ownerSignMeta") {
+    if (isPartnerUser(user)) {
+      return res.status(403).json({ error: "This account cannot sign as the owner." });
+    }
+    if (rejectUnlessOwner(res, user)) return;
+    if (await isRateLimited(`owner-sign-meta:${user.id}`, { limit: 60, windowMs: 60 * 1000 })) {
+      return res.status(429).json({ error: "Too many requests. Please wait a moment." });
+    }
+    return res.status(200).json({
+      ok: true,
+      ip: clientIp(req),
+      userAgent: requestUserAgent(req),
+      signedAt: new Date().toISOString(),
+    });
+  }
+  if (body.action === "recordOwnerSignature") {
+    if (isPartnerUser(user)) {
+      return res.status(403).json({ error: "This account cannot sign as the owner." });
+    }
+    if (rejectUnlessOwner(res, user)) return;
+    const contractId = String(body.contractId || "").slice(0, 80);
+    const typedName = String(body.typedName || "").trim().slice(0, 200);
+    const snapshotHash = String(body.snapshotHash || "").trim().toLowerCase();
+    if (!contractId || !typedName || !/^[a-f0-9]{64}$/.test(snapshotHash)) {
+      return res.status(400).json({ error: "Missing signature audit fields" });
+    }
+    await insertContractSignature(supabase, {
+      user_id: user.id,
+      contract_id: contractId,
+      signer_role: "owner",
+      typed_name: typedName,
+      title: String(body.title || "").slice(0, 80) || null,
+      signed_at: body.signedAt || new Date().toISOString(),
+      ip: clientIp(req),
+      user_agent: requestUserAgent(req),
+      consent_text_version: String(body.consentTextVersion || "esign-ueta-v1").slice(0, 40),
+      snapshot_hash: snapshotHash,
+      event_id: body.eventId != null ? String(body.eventId) : null,
+      rental_id: body.rentalId != null ? String(body.rentalId) : null,
+    });
+    return res.status(200).json({ ok: true, ownerHasSigned: ownerHasSigned({ djSigned: true, ownerSignature: { typedName, snapshotHash } }) });
+  }
+
   if (await isRateLimited(`send-email:${user.id}`, { limit: 10, windowMs: 60 * 1000 })) {
     return res.status(429).json({ error: "Too many requests. Please wait a moment." });
   }
-
-  const body = req.body || {};
   const notifyAdmin = body.notifyAdmin === true;
   if (isPartnerUser(user) && !notifyAdmin) {
     return res.status(403).json({ error: "This account cannot send that email." });

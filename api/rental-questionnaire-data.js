@@ -12,7 +12,20 @@ const { isRateLimited, clientIp } = require("./_lib/rateLimit");
 const { applyCors } = require("./_lib/cors");
 const { brandingProfileForRecord } = require("./_lib/businesses");
 const { publicQuestionnaireTemplate, publicQuestionnaireInstance } = require("./_lib/publicProfile");
-const { sanitizeSignerName, sanitizeSignatureData, serverSignedAt } = require("./_lib/signature");
+const {
+  sanitizeSignatureData,
+  serverSignedAt,
+  requestUserAgent,
+  validateClientTypedSign,
+  applyClientSignature,
+  insertContractSignature,
+} = require("./_lib/signature");
+const {
+  canShowContractOnPortal,
+  publicSignatureAudit,
+  isLegacyClientSignature,
+  isLegacyOwnerSignature,
+} = require("./_lib/contractSigning");
 const { appendPortalMessage, publicPortalMessage, publicPortalMessages } = require("./_lib/portalMessages");
 const {
   applyPortalHandoffSignature,
@@ -101,19 +114,27 @@ function publicRental(rental) {
 
 function publicContract(c) {
   if (!c) return null;
+  if (!canShowContractOnPortal(c) && c.status !== "Signed" && !c.signedBy) return null;
+  const snap = c.signedSnapshot && typeof c.signedSnapshot === "object" ? c.signedSnapshot : null;
   return {
     id: c.id,
     name: c.name || "Rental agreement",
     status: c.status || "Draft",
     client: c.client || "",
     value: c.value ?? c.total ?? null,
-    filledBody: c.filledBody || "",
+    filledBody: snap?.filledBody || c.filledBody || "",
     signed: c.signed || null,
     signedBy: c.signedBy || null,
     signedAt: c.signedAt || c.signedDate || null,
     signatureData: c.signatureData || null,
     djSigned: !!c.djSigned,
     djSignedBy: c.djSignedBy || null,
+    djSignedDate: c.djSignedDate || null,
+    ownerSignature: publicSignatureAudit(snap?.ownerSignature || c.ownerSignature, { clientCopy: true }),
+    clientSignature: publicSignatureAudit(snap?.clientSignature || c.clientSignature, { clientCopy: true }),
+    legacyClientSignature: isLegacyClientSignature(c),
+    legacyOwnerSignature: isLegacyOwnerSignature(c),
+    snapshotHash: snap?.snapshotHash || c.ownerSignature?.snapshotHash || c.clientSignature?.snapshotHash || null,
     headerConfig: c.headerConfig || null,
     rentalId: c.rentalId || null,
   };
@@ -121,28 +142,6 @@ function publicContract(c) {
 
 function publicInvoice(inv) {
   return publicPortalInvoice(inv);
-}
-
-function applyClientSignature(contract, { signerName, signatureData, signedAt }) {
-  const when = signedAt || new Date().toLocaleDateString("en-US", {
-    month: "long", day: "numeric", year: "numeric",
-  });
-  const logEntry = {
-    time: new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
-    action: `Signed by ${signerName}`,
-    color: "#16A34A",
-  };
-  return {
-    ...contract,
-    status: "Signed",
-    signed: when,
-    signedDate: when,
-    signedAt: when,
-    signedBy: signerName,
-    signatureDrawn: true,
-    ...(signatureData != null ? { signatureData } : {}),
-    openLog: [...(Array.isArray(contract.openLog) ? contract.openLog : []), logEntry],
-  };
 }
 
 function sanitizeAnswers(raw) {
@@ -413,14 +412,13 @@ module.exports = async function handler(req, res) {
 
   if (action === "signContract") {
     const contractId = req.body?.contractId;
-    const signerName = sanitizeSignerName(req.body?.signerName);
     const signatureCheck = sanitizeSignatureData(req.body?.signatureData);
     if (!signatureCheck.ok) {
       return res.status(400).json({ error: signatureCheck.error });
     }
     const signatureData = signatureCheck.value;
     const signedAt = serverSignedAt();
-    if (!contractId || !signerName) {
+    if (!contractId) {
       return res.status(400).json({ error: "Missing contractId or signerName" });
     }
     const existing = arr(blob.contracts);
@@ -434,7 +432,20 @@ module.exports = async function handler(req, res) {
     if (current.status === "Signed" && current.signedBy) {
       return res.status(200).json({ ok: true, contract: publicContract(current), alreadySigned: true });
     }
-    const updated = applyClientSignature(current, { signerName, signatureData, signedAt });
+    const typed = validateClientTypedSign(current, req.body || {});
+    if (!typed.ok) return res.status(400).json({ error: typed.error, mismatch: !!typed.mismatch });
+    const signedAtIso = new Date().toISOString();
+    const updated = applyClientSignature(current, {
+      signerName: typed.typedName,
+      signatureData,
+      signedAt,
+      audit: {
+        ip,
+        userAgent: requestUserAgent(req),
+        signedAt: signedAtIso,
+        nameMismatchConfirmed: !!typed.mismatch,
+      },
+    });
     if (!updated.rentalId) updated.rentalId = id;
     const merged = existing.map((c, i) => (i === idx ? updated : c));
     const { error: writeErr } = await supabase.from("user_data").upsert(
@@ -442,6 +453,18 @@ module.exports = async function handler(req, res) {
       { onConflict: "user_id,key" }
     );
     if (writeErr) return res.status(500).json({ error: "Could not save" });
+    await insertContractSignature(supabase, {
+      user_id: djUserId,
+      contract_id: String(contractId),
+      signer_role: "client",
+      typed_name: typed.typedName,
+      signed_at: signedAtIso,
+      ip,
+      user_agent: requestUserAgent(req),
+      consent_text_version: updated.clientSignature.consentTextVersion,
+      snapshot_hash: updated.clientSignature.snapshotHash,
+      rental_id: id,
+    });
     return res.status(200).json({ ok: true, contract: publicContract(updated) });
   }
 
