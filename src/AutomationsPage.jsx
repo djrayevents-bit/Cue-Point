@@ -6,6 +6,7 @@ import {
   BRAND_FONT, BRAND_RADIUS, BRAND_ACCENT, BRAND_ACCENT_SOFT, TYPE, LIGHT_THEME,
 } from "./brand";
 import { mergeAutomationText, runAutomationScan, seedBaselineAutomationRuns } from "./automationEngine";
+import { AutomationFlowChart } from "./components/AutomationFlowChart";
 
 const C = LIGHT_THEME;
 
@@ -990,6 +991,9 @@ export function AutomationsPage({
                                 <div style={{ fontSize: 12, color: C.muted, marginTop: 6 }}>
                                   Ran {Number(auto.runCount) || 0} time{(Number(auto.runCount) || 0) === 1 ? "" : "s"}
                                   {ago ? ` · last ${ago}` : ""}
+                                </div>
+                                <div style={{ marginTop: 10 }}>
+                                  <AutomationFlowChart automation={auto} onEdit={() => setEditing(auto)} />
                                 </div>
                               </div>
                               <div style={{ display: "flex", gap: 12, alignItems: "center", flexShrink: 0 }}>

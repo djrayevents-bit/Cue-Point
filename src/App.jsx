@@ -188,6 +188,16 @@ import { defaultQuickTextRecipient } from './quickTextRecipient';
 import { calendarReminderOpenTarget } from './calendarTaskNav';
 import { BusinessSwitcher, BusinessSelect } from './components/BusinessSwitcher';
 import { BusinessProfiles } from './components/BusinessProfiles';
+import { QuestionnaireTimelineBanner } from './components/QuestionnaireTimelineBanner';
+import { PlanningChangeList } from './components/PlanningChangeList';
+import { ProgressPage } from './components/ProgressPage';
+import { EventAutomationMap } from './components/AutomationFlowChart';
+import { EventDetailsTemplateEditor } from './components/EventDetailsTemplateEditor';
+import { jumpTargetForChange, markChangesSeen } from './planningChanges';
+import { eventAutomationMap } from './automationFlow';
+import { templateForEvent, visibleTemplateSections } from './eventDetailsTemplates';
+import { EventDetailsOrdered } from './components/EventDetailsOrdered';
+import { emailOptedOut } from './contactPrivacy';
 import { TypedSignatureForm, SignatureAuditBlock } from './components/TypedSignatureForm';
 import { OwnerContractSign } from './components/OwnerContractSign';
 import {
@@ -517,6 +527,7 @@ const ALL_SYNC_STORAGE_KEYS = [
   "availabilityMigration", "invoiceCounters", "rentalFormTokens",
   "crewAvailability", "crewAccessTokens", "crewConfirmations", "crewSheetSettings", "crewSheetTokens",
   "crewVisibility", "crewOpenJobs", "crewRequests", "crewInbox",
+  "planningChanges", "progressViews", "eventDetailsTemplates",
 ];
 
 const storageSyncEventName = (key) => `cuepoint-sync:${key}`;
@@ -1348,6 +1359,9 @@ const AppProvider = ({ children }) => {
   const [debriefs, setDebriefs] = useLocalStorage("debriefs", {});
   const [announcementScripts, setAnnouncementScripts] = useLocalStorage("announcementScripts", {});
   const [automations, setAutomations] = useLocalStorage("automations", []);
+  const [planningChanges, setPlanningChanges] = useLocalStorage("planningChanges", {});
+  const [progressViews, setProgressViews] = useLocalStorage("progressViews", {});
+  const [eventDetailsTemplates, setEventDetailsTemplates] = useLocalStorage("eventDetailsTemplates", []);
   const [notifPrefs, setNotifPrefs] = useLocalStorage("notifPrefs", {
     newLead: true, contractSigned: true, invoicePaid: true,
     questionnaireSubmit: true, playlistUpdate: false,
@@ -1609,6 +1623,9 @@ const AppProvider = ({ children }) => {
       announcementScripts, setAnnouncementScripts,
       automations, setAutomations,
       notifPrefs, setNotifPrefs,
+      planningChanges, setPlanningChanges,
+      progressViews, setProgressViews,
+      eventDetailsTemplates, setEventDetailsTemplates,
       serviceInfoData, setServiceInfoData,
       pricingPackages, setPricingPackages,
       addOns, setAddOns,
@@ -1659,6 +1676,8 @@ const AppProvider = ({ children }) => {
       questionnaireAnswers, setQuestionnaireAnswers, questionnaireInstances, setQuestionnaireInstances,
       expenses, setExpenses, mileage, setMileage, payroll, setPayroll, debriefs, setDebriefs,
       announcementScripts, setAnnouncementScripts, automations, setAutomations, notifPrefs, setNotifPrefs,
+      planningChanges, setPlanningChanges, progressViews, setProgressViews,
+      eventDetailsTemplates, setEventDetailsTemplates,
       serviceInfoData, setServiceInfoData, pricingPackages, setPricingPackages, addOns, setAddOns,
       customEventTypes, setCustomEventTypes, inquiryFormConfig, setInquiryFormConfig,
       pricingSettings, setPricingSettings, clientRoles, setClientRoles, venueContactRoles, setVenueContactRoles,
@@ -1679,6 +1698,8 @@ const AppProvider = ({ children }) => {
       crewSheetTokens, setCrewSheetTokens,
       crewVisibility, setCrewVisibility, crewOpenJobs, setCrewOpenJobs,
       crewRequests, setCrewRequests, crewInbox, setCrewInbox,
+      planningChanges, setPlanningChanges, progressViews, setProgressViews,
+      eventDetailsTemplates, setEventDetailsTemplates,
     ]);
 
   return (
@@ -3087,6 +3108,7 @@ const PrefIcon = ({ name, size = 18 }) => {
 const NAV_GROUPS = [
   { label: "Home", key: "home", color: BRAND_ACCENT, items: [
       { label: "Dashboard", section: "dashboard" },
+      { label: "Progress", section: "progress" },
       { label: "Cue", section: "cue" },
   ]},
   { label: "Events", key: "events", color: BRAND_ACCENT, items: [
@@ -16390,7 +16412,7 @@ const EventPackageEditorModal = ({ ev, onClose, onSave }) => {
 };
 
 const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTask }) => {
-  const { contracts, setContracts, invoices, setInvoices, staff, equipment, setEquipment, wardrobe, setWardrobe, requests, timelines, setTimelines, questionnaireAnswers, setQuestionnaireAnswers, questionnaireInstances, setQuestionnaireInstances, events, setEvents, rentals, customQuestionnaires, pricingPackages, addOns, timeFormat, portalTokens, setPortalTokens, dashboardTodos, timelineTemplates, businesses, announcementScripts, crewAvailability, crewConfirmations, setCrewConfirmations, crewSheetSettings, setCrewSheetSettings, crewSheetTokens, setCrewSheetTokens, payroll, crewVisibility, crewOpenJobs, setCrewOpenJobs } = useApp();
+  const { contracts, setContracts, invoices, setInvoices, staff, equipment, setEquipment, wardrobe, setWardrobe, requests, timelines, setTimelines, questionnaireAnswers, setQuestionnaireAnswers, questionnaireInstances, setQuestionnaireInstances, events, setEvents, rentals, customQuestionnaires, pricingPackages, addOns, timeFormat, portalTokens, setPortalTokens, dashboardTodos, timelineTemplates, businesses, announcementScripts, crewAvailability, crewConfirmations, setCrewConfirmations, crewSheetSettings, setCrewSheetSettings, crewSheetTokens, setCrewSheetTokens, payroll, crewVisibility, crewOpenJobs, setCrewOpenJobs, clients, planningChanges, setPlanningChanges, automations, automationRuns, automationRunLog, eventDetailsTemplates } = useApp();
   const { profile } = useProfile();
   const [portalInviteLog, setPortalInviteLog] = useLocalStorage("portalInviteLog", {});
   const isPhone = useIsPhoneViewport(768);
@@ -16402,6 +16424,23 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
   const [timelineImportTab, setTimelineImportTab] = useState("pdf");
   const [showRunSheetTemplatePicker, setShowRunSheetTemplatePicker] = useState(false);
   const [detailToast, setDetailToast] = useState(null);
+  const [highlightChangeId, setHighlightChangeId] = useState(null);
+  const eventChanges = (planningChanges && (planningChanges[String(ev?.id)] || planningChanges[ev?.id])) || [];
+  React.useEffect(() => {
+    try {
+      const queued = sessionStorage.getItem("cuepoint_openEventChanges");
+      if (queued && String(queued) === String(ev?.id)) {
+        sessionStorage.removeItem("cuepoint_openEventChanges");
+        const first = (eventChanges || []).find((row) => !row.seen) || eventChanges[0];
+        if (first) {
+          const target = jumpTargetForChange(first);
+          setTab(target.tab);
+          if (target.panel) setPlanningPanel(target.panel);
+          setHighlightChangeId(first.id);
+        }
+      }
+    } catch { /* ignore */ }
+  }, [ev?.id]);
   const [showEventNewContract, setShowEventNewContract] = useState(false);
   const [businessPanel, setBusinessPanel] = useState(null); // null | "contract" | "financial" | "invoices"
   const [peoplePanel, setPeoplePanel] = useState(null); // null | "clients" | "vendors" | "staff"
@@ -17161,6 +17200,14 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
     background: "none", border: "none", color: C.accent, fontSize: 13, fontWeight: 700,
     cursor: "pointer", fontFamily: "inherit", padding: "10px 0 0", display: "block",
   };
+  const detailsTemplate = templateForEvent(eventDetailsTemplates, ev);
+  const detailsSections = visibleTemplateSections(detailsTemplate);
+  const musicSummary = [
+    music.firstDance ? `First dance: ${music.firstDance}` : null,
+    music.lastDance ? `Last dance: ${music.lastDance}` : null,
+    music.mustPlay ? `Must play: ${music.mustPlay}` : null,
+  ].filter(Boolean);
+  const staffSummary = (linked.staff || []).map((member) => member.name || `${member.firstName || ""} ${member.lastName || ""}`.trim()).filter(Boolean);
 
   return (
     <div style={isPhone ? {
@@ -17280,6 +17327,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                 payroll={payroll}
                 crewSheetSettings={crewSheetSettings}
                 crewVisibility={crewVisibility}
+                eventDetailsTemplates={eventDetailsTemplates}
               />
               <Btn size="sm" onClick={() => onEdit(ev)}>Edit Event</Btn>
             </div>
@@ -17580,108 +17628,166 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                 </div>
               </div>
 
-              {/* At a glance */}
-              <div style={phoneCard}>
-                <div style={phoneSectionLabel}>At a glance</div>
-                <EDDetailRow label="Event name" value={ev.name} />
-                <EDDetailRow label="Type" value={ev.type} />
-                <EDDetailRow label="Date" value={phoneShortDate} />
-                <EDDetailRow label="Set time" value={phoneTimeRange !== "TBD" ? phoneTimeRange : null} />
-                <EDDetailRow label="Guest count" value={ev.guests ? String(ev.guests) : null} />
-                <EDDetailRow label="Status" value={ev.status} color={statusColor[ev.status]} />
-              </div>
-
-              {/* Venue — tap opens Apple Maps on iPhone */}
-              {(ev.venueFull?.name || ev.venue) && (
-                <a
-                  href={mapsHref || undefined}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ ...phoneCard, textDecoration: "none", color: "inherit", display: "block", WebkitTapHighlightColor: "transparent" }}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                    <div style={{ ...phoneSectionLabel, marginBottom: 0 }}>Venue</div>
-                    {mapsHref && (
-                      <span style={{ fontSize: 12, fontWeight: 700, color: C.accent }}>Open in Maps →</span>
-                    )}
-                  </div>
-                  <EDDetailRow label="Venue" value={ev.venueFull?.name || ev.venue} />
-                  <EDDetailRow label="City" value={ev.venueFull?.city} />
-                  <EDDetailRow label="Address" value={venueAddress || ev.venueFull?.address} />
-                  <EDDetailRow label="Room" value={ev.venueFull?.room} />
-                  <EDDetailRow label="Indoor / Outdoor" value={ev.venueFull?.indoorOutdoor} />
-                </a>
-              )}
-
-              {/* Package */}
-              <div style={phoneCard}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                  <div style={{ ...phoneSectionLabel, marginBottom: 0 }}>Package</div>
-                  <button type="button" onClick={() => setShowPackageEditor(true)} style={{ ...phoneAddLink, margin: 0, padding: 0 }}>
-                    {eventPkg || ev.package ? "Edit" : "Add"}
-                  </button>
-                </div>
-                <div style={{ fontSize: 16, fontWeight: 800, color: C.text }}>
-                  {eventPkg?.name || ev.package || "No package assigned yet."}
-                </div>
-                {(pkgPrice || ev.totalFee) ? (
-                  <div style={{ fontSize: 14, fontWeight: 700, color: C.muted, marginTop: 4 }}>
-                    ${Number(pkgPrice || ev.totalFee).toLocaleString()}
-                  </div>
-                ) : null}
-                {eventPkg?.duration && (
-                  <div style={{ fontSize: 13, color: C.muted, marginTop: 4 }}>{eventPkg.duration}</div>
-                )}
-                {(() => {
-                  const includesList = pkgFeatures.filter(Boolean).map((f) => (typeof f === "string" ? f : (f.label || f.name))).filter(Boolean);
-                  if (!includesList.length) return null;
-                  return (
-                    <div style={{ marginTop: 12, borderTop: `1px solid ${C.border}`, paddingTop: 10 }}>
-                      <div style={{ fontSize: 10, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>What's included</div>
-                      {includesList.map((f, i) => (
-                        <div key={i} style={{ fontSize: 13, color: C.text, padding: "6px 0", borderBottom: i < includesList.length - 1 ? `1px solid ${C.border}` : "none" }}>
-                          {f}
-                        </div>
-                      ))}
+              <EventDetailsOrdered
+                sections={detailsSections}
+                largeNames={detailsTemplate.coupleNamesLarge}
+                names={ev.client || ev.name}
+                blocks={{
+                  event: (
+                    <div style={phoneCard}>
+                      <div style={phoneSectionLabel}>At a glance</div>
+                      <EDDetailRow label="Event name" value={ev.name} />
+                      <EDDetailRow label="Type" value={ev.type} />
+                      <EDDetailRow label="Date" value={phoneShortDate} />
+                      <EDDetailRow label="Set time" value={phoneTimeRange !== "TBD" ? phoneTimeRange : null} />
+                      <EDDetailRow label="Guest count" value={ev.guests ? String(ev.guests) : null} />
+                      <EDDetailRow label="Status" value={ev.status} color={statusColor[ev.status]} />
                     </div>
-                  );
-                })()}
-              </div>
-
-              {(includedAddons.length > 0 || chargedAddons.length > 0) && (
-                <div style={phoneCard}>
-                  <div style={{ ...phoneSectionLabel, marginBottom: 8 }}>Add-ons</div>
-                  {includedAddons.map((a, i) => {
-                    const price = Number(a.unitPrice ?? a.price) || 0;
-                    return (
-                      <div key={`inc-${i}`} style={{
-                        display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12,
-                        padding: "10px 0", borderBottom: `1px solid ${C.border}`, fontSize: 14,
-                      }}>
-                        <span style={{ color: C.text, fontWeight: 600 }}>{a.name}</span>
-                        <span style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-                          {price > 0 && <span style={{ color: C.muted, fontWeight: 700, fontSize: 13 }}>${price.toLocaleString()}</span>}
-                          <span style={{ color: C.muted, fontWeight: 600, fontSize: 12 }}>Included</span>
-                        </span>
+                  ),
+                  contacts: (
+                    <div style={phoneCard}>
+                      <div style={phoneSectionLabel}>Contacts</div>
+                      <div style={{ fontWeight: 800, fontSize: detailsTemplate.coupleNamesLarge ? 22 : 16 }}>{clientName || "No client"}</div>
+                      {primaryContact?.relationship ? <div style={{ fontSize: 13, color: C.muted, marginTop: 2 }}>{primaryContact.relationship}</div> : null}
+                    </div>
+                  ),
+                  venue: (ev.venueFull?.name || ev.venue) ? (
+                    <a
+                      href={mapsHref || undefined}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ ...phoneCard, textDecoration: "none", color: "inherit", display: "block", WebkitTapHighlightColor: "transparent" }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                        <div style={{ ...phoneSectionLabel, marginBottom: 0 }}>Venue</div>
+                        {mapsHref && (
+                          <span style={{ fontSize: 12, fontWeight: 700, color: C.accent }}>Open in Maps →</span>
+                        )}
                       </div>
-                    );
-                  })}
-                  {chargedAddons.map((a, i) => {
-                    const line = Number(a.lineTotal ?? ((a.unitPrice ?? a.price) || 0) * (a.qty || 1)) || 0;
-                    return (
-                      <div key={`chg-${i}`} style={{
-                        display: "flex", justifyContent: "space-between", alignItems: "center",
-                        padding: "10px 0", borderBottom: i < chargedAddons.length - 1 ? `1px solid ${C.border}` : "none", fontSize: 14,
-                      }}>
-                        <span style={{ color: C.text, fontWeight: 600 }}>{a.name}{a.qty > 1 ? ` ×${a.qty}` : ""}</span>
-                        <span style={{ color: C.accent, fontWeight: 700 }}>
-                          {line > 0 ? `+$${line.toLocaleString()}` : ""}
-                        </span>
+                      <EDDetailRow label="Venue" value={ev.venueFull?.name || ev.venue} />
+                      <EDDetailRow label="City" value={ev.venueFull?.city} />
+                      <EDDetailRow label="Address" value={venueAddress || ev.venueFull?.address} />
+                      <EDDetailRow label="Room" value={ev.venueFull?.room} />
+                      <EDDetailRow label="Indoor / Outdoor" value={ev.venueFull?.indoorOutdoor} />
+                    </a>
+                  ) : null,
+                  package: (
+                    <>
+                      <div style={phoneCard}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                          <div style={{ ...phoneSectionLabel, marginBottom: 0 }}>Package</div>
+                          <button type="button" onClick={() => setShowPackageEditor(true)} style={{ ...phoneAddLink, margin: 0, padding: 0 }}>
+                            {eventPkg || ev.package ? "Edit" : "Add"}
+                          </button>
+                        </div>
+                        <div style={{ fontSize: 16, fontWeight: 800, color: C.text }}>
+                          {eventPkg?.name || ev.package || "No package assigned yet."}
+                        </div>
+                        {(pkgPrice || ev.totalFee) ? (
+                          <div style={{ fontSize: 14, fontWeight: 700, color: C.muted, marginTop: 4 }}>
+                            ${Number(pkgPrice || ev.totalFee).toLocaleString()}
+                          </div>
+                        ) : null}
+                        {eventPkg?.duration && (
+                          <div style={{ fontSize: 13, color: C.muted, marginTop: 4 }}>{eventPkg.duration}</div>
+                        )}
+                        {(() => {
+                          const includesList = pkgFeatures.filter(Boolean).map((f) => (typeof f === "string" ? f : (f.label || f.name))).filter(Boolean);
+                          if (!includesList.length) return null;
+                          return (
+                            <div style={{ marginTop: 12, borderTop: `1px solid ${C.border}`, paddingTop: 10 }}>
+                              <div style={{ fontSize: 10, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 8 }}>What's included</div>
+                              {includesList.map((f, i) => (
+                                <div key={i} style={{ fontSize: 13, color: C.text, padding: "6px 0", borderBottom: i < includesList.length - 1 ? `1px solid ${C.border}` : "none" }}>
+                                  {f}
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        })()}
                       </div>
-                    );
-                  })}
-                </div>
-              )}
+                      {(includedAddons.length > 0 || chargedAddons.length > 0) && (
+                        <div style={phoneCard}>
+                          <div style={{ ...phoneSectionLabel, marginBottom: 8 }}>Add-ons</div>
+                          {includedAddons.map((a, i) => {
+                            const price = Number(a.unitPrice ?? a.price) || 0;
+                            return (
+                              <div key={`inc-${i}`} style={{
+                                display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12,
+                                padding: "10px 0", borderBottom: `1px solid ${C.border}`, fontSize: 14,
+                              }}>
+                                <span style={{ color: C.text, fontWeight: 600 }}>{a.name}</span>
+                                <span style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+                                  {price > 0 && <span style={{ color: C.muted, fontWeight: 700, fontSize: 13 }}>${price.toLocaleString()}</span>}
+                                  <span style={{ color: C.muted, fontWeight: 600, fontSize: 12 }}>Included</span>
+                                </span>
+                              </div>
+                            );
+                          })}
+                          {chargedAddons.map((a, i) => {
+                            const line = Number(a.lineTotal ?? ((a.unitPrice ?? a.price) || 0) * (a.qty || 1)) || 0;
+                            return (
+                              <div key={`chg-${i}`} style={{
+                                display: "flex", justifyContent: "space-between", alignItems: "center",
+                                padding: "10px 0", borderBottom: i < chargedAddons.length - 1 ? `1px solid ${C.border}` : "none", fontSize: 14,
+                              }}>
+                                <span style={{ color: C.text, fontWeight: 600 }}>{a.name}{a.qty > 1 ? ` ×${a.qty}` : ""}</span>
+                                <span style={{ color: C.accent, fontWeight: 700 }}>
+                                  {line > 0 ? `+$${line.toLocaleString()}` : ""}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </>
+                  ),
+                  music: (
+                    <div style={phoneCard}>
+                      <div style={phoneSectionLabel}>Music</div>
+                      {musicSummary.length ? musicSummary.map((line) => <div key={line} style={{ fontSize: 14, marginBottom: 6 }}>{line}</div>) : <div style={{ fontSize: 13, color: C.muted }}>No music details yet.</div>}
+                      <button type="button" onClick={() => { setTab("Planning"); setPlanningPanel("music"); }} style={phoneAddLink}>Open music</button>
+                    </div>
+                  ),
+                  timeline: (
+                    <div style={phoneCard}>
+                      <div style={phoneSectionLabel}>Timeline</div>
+                      {sortedTimelineItems.length ? sortedTimelineItems.slice(0, 6).map((item) => (
+                        <EDDetailRow key={item.id} label={item.time || "Time"} value={item.event || item.label || "Moment"} />
+                      )) : <div style={{ fontSize: 13, color: C.muted }}>No timeline items yet.</div>}
+                      <button type="button" onClick={() => { setTab("Planning"); setPlanningPanel("runsheet"); }} style={phoneAddLink}>Open timeline</button>
+                    </div>
+                  ),
+                  equipment: (
+                    <div style={phoneCard}>
+                      <div style={phoneSectionLabel}>Equipment</div>
+                      {assignedGear.length ? assignedGear.slice(0, 8).map((item) => (
+                        <EDDetailRow key={item.id} label={item.name} value={item.packQty > 1 ? `x${item.packQty}` : "Assigned"} />
+                      )) : <div style={{ fontSize: 13, color: C.muted }}>No gear assigned yet.</div>}
+                    </div>
+                  ),
+                  staff: (
+                    <div style={phoneCard}>
+                      <div style={phoneSectionLabel}>Staff and crew</div>
+                      {staffSummary.length ? staffSummary.map((name) => <div key={name} style={{ fontSize: 14, marginBottom: 6 }}>{name}</div>) : <div style={{ fontSize: 13, color: C.muted }}>No crew assigned yet.</div>}
+                    </div>
+                  ),
+                  notes: (
+                    <div style={phoneCard}>
+                      <div style={phoneSectionLabel}>Notes</div>
+                      <div style={{ fontSize: 13, color: C.muted, marginBottom: 8 }}>Not visible to clients</div>
+                      <DebouncedTextField
+                        as="textarea"
+                        value={ev.notes || ""}
+                        onCommit={val => saveEventField("notes", val)}
+                        rows={4}
+                        placeholder="Parking info, setup notes, vendor contacts, reminders..."
+                        style={{ ...iStyle, resize: "vertical", lineHeight: 1.6 }}
+                      />
+                    </div>
+                  ),
+                }}
+              />
 
               {/* Checklist */}
               <div style={phoneCard}>
@@ -17730,7 +17836,29 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
 
           {tab === "Overview" && !isPhone && (
             <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 20, alignItems: "start" }}>
-              <div>
+              <div style={{ display: "flex", flexDirection: "column" }}>
+                <div style={{ order: -3 }}>
+                <PlanningChangeList
+                  changes={eventChanges}
+                  highlightId={highlightChangeId}
+                  onOpenChange={(change) => {
+                    const target = jumpTargetForChange(change);
+                    setTab(target.tab);
+                    if (target.panel) setPlanningPanel(target.panel);
+                    setHighlightChangeId(change.id);
+                  }}
+                  onMarkSeen={(change) => setPlanningChanges((prev) => markChangesSeen(prev, ev.id, change.id))}
+                />
+                </div>
+                <div style={{ order: -2 }}>
+                <EDCard title="Automations">
+                  <EventAutomationMap rows={eventAutomationMap({ automations, runs: automationRuns, runLog: automationRunLog, event: ev })} />
+                </EDCard>
+                </div>
+                {detailsTemplate.coupleNamesLarge ? (
+                  <div style={{ fontSize: 28, fontWeight: 900, marginBottom: 10, order: -1 }}>{ev.client || ev.name}</div>
+                ) : null}
+                <div style={{ order: detailsSections.findIndex((row) => row.id === "event"), display: detailsSections.some((row) => row.id === "event") ? "block" : "none", fontSize: detailsSections.find((row) => row.id === "event")?.emphasis === "large" ? 16 : undefined }}>
                 <EDCard title="Event Details">
                   <EDDetailRow label="Event name" value={ev.name} />
                   <EDDetailRow label="Type" value={ev.type} />
@@ -17741,7 +17869,9 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                   <EDDetailRow label="Guests" value={ev.guests ? String(ev.guests) : null} />
                   <EDDetailRow label="Status" value={ev.status} color={statusColor[ev.status]} />
                 </EDCard>
+                </div>
 
+                <div style={{ order: detailsSections.findIndex((row) => row.id === "venue"), display: detailsSections.some((row) => row.id === "venue") ? "block" : "none" }}>
                 {(ev.venueFull?.name || ev.venue) && (
                   <EDCard title="Venue">
                     <div style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
@@ -17764,7 +17894,9 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                     </div>
                   </EDCard>
                 )}
+                </div>
 
+                <div style={{ order: detailsSections.findIndex((row) => row.id === "package"), display: detailsSections.some((row) => row.id === "package") ? "block" : "none" }}>
                 <div style={{ background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 14, padding: "18px 20px", marginBottom: 16, boxShadow: "0 1px 3px rgba(0,0,0,0.04)" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4, gap: 12 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
@@ -17855,6 +17987,9 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                   </div>
                 )}
 
+                </div>
+
+                <div style={{ order: detailsSections.findIndex((row) => row.id === "notes"), display: detailsSections.some((row) => row.id === "notes") ? "block" : "none" }}>
                 <EDCard title="Internal Notes">
                   <div style={{ fontSize: 11, color: C.muted, marginBottom: 8 }}>Not visible to clients</div>
                   <DebouncedTextField
@@ -17866,9 +18001,9 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                     style={{ ...iStyle, resize: "vertical", lineHeight: 1.6 }}
                   />
                 </EDCard>
-              </div>
+                </div>
 
-              <div>
+                <div style={{ order: detailsSections.findIndex((row) => row.id === "contacts"), display: detailsSections.some((row) => row.id === "contacts") ? "block" : "none" }}>
                 <EDCard title="Client">
                   <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 14 }}>
                     <div style={{ width: 48, height: 48, borderRadius: "50%", background: accentColor + "20", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 16, color: accentColor, flexShrink: 0 }}>{clientInitials}</div>
@@ -17922,7 +18057,35 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                     </div>
                   </div>
                 </EDCard>
+                </div>
 
+                <div style={{ order: detailsSections.findIndex((row) => row.id === "music"), display: detailsSections.some((row) => row.id === "music") ? "block" : "none" }}>
+                  <EDCard title="Music" action={<Btn size="sm" variant="ghost" onClick={() => { setTab("Planning"); setPlanningPanel("music"); }}>Open</Btn>}>
+                    {musicSummary.length ? musicSummary.map((line) => <div key={line} style={{ fontSize: 13, marginBottom: 6 }}>{line}</div>) : <div style={{ fontSize: 13, color: C.muted }}>No music details yet.</div>}
+                  </EDCard>
+                </div>
+                <div style={{ order: detailsSections.findIndex((row) => row.id === "timeline"), display: detailsSections.some((row) => row.id === "timeline") ? "block" : "none" }}>
+                  <EDCard title="Timeline" action={<Btn size="sm" variant="ghost" onClick={() => { setTab("Planning"); setPlanningPanel("runsheet"); }}>Open</Btn>}>
+                    {sortedTimelineItems.length ? sortedTimelineItems.slice(0, 8).map((item) => (
+                      <EDDetailRow key={item.id} label={item.time || "Time"} value={item.event || item.label || "Moment"} />
+                    )) : <div style={{ fontSize: 13, color: C.muted }}>No timeline items yet.</div>}
+                  </EDCard>
+                </div>
+                <div style={{ order: detailsSections.findIndex((row) => row.id === "equipment"), display: detailsSections.some((row) => row.id === "equipment") ? "block" : "none" }}>
+                  <EDCard title="Equipment">
+                    {assignedGear.length ? assignedGear.slice(0, 10).map((item) => (
+                      <EDDetailRow key={item.id} label={item.name} value={item.packQty > 1 ? `x${item.packQty}` : "Assigned"} />
+                    )) : <div style={{ fontSize: 13, color: C.muted }}>No gear assigned yet.</div>}
+                  </EDCard>
+                </div>
+                <div style={{ order: detailsSections.findIndex((row) => row.id === "staff"), display: detailsSections.some((row) => row.id === "staff") ? "block" : "none" }}>
+                  <EDCard title="Staff and crew">
+                    {staffSummary.length ? staffSummary.map((name) => <div key={name} style={{ fontSize: 13, marginBottom: 6 }}>{name}</div>) : <div style={{ fontSize: 13, color: C.muted }}>No crew assigned yet.</div>}
+                  </EDCard>
+                </div>
+              </div>
+
+              <div>
                 <EDCard title="Quick Actions">
                   <EDQuickAction icon="" label="Send contract" color={C.purple} onClick={() => { setTab("Business"); setBusinessPanel("contract"); }} />
                   <EDQuickAction icon="" label="Create invoice" color={C.green} onClick={() => setSection && setSection("financials")} />
@@ -18089,6 +18252,37 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                 </div>
               </div>
 
+              <QuestionnaireTimelineBanner
+                event={ev}
+                questions={activeQuestions}
+                answers={{ ...(qInstanceForTpl?.answers || {}), ...qAnswers }}
+                items={timelineItems}
+                onSaveItems={saveTimeline}
+                remindDisabledReason={emailOptedOut(ev) || emailOptedOut((clients || []).find((c) => String(c.id) === String(ev.clientId))) ? "This client opted out of email." : (!ev.clientEmail && !ev.email ? "Add a client email first." : "")}
+                onRemindClient={async (item) => {
+                  const to = ev.clientEmail || ev.email;
+                  if (!to || emailOptedOut(ev)) {
+                    setDetailToast("Cannot email this client.");
+                    setTimeout(() => setDetailToast(null), 2400);
+                    return;
+                  }
+                  const ok = window.confirm(`Send a reminder to ${to} about ${item.event}?`);
+                  if (!ok) return;
+                  try {
+                    await sendClientEmail({
+                      to,
+                      subject: `Quick question for ${ev.name || "your event"}`,
+                      text: `Hi,\n\nCould you fill in ${item.event} on your planning questionnaire?\n\nThanks`,
+                      html: `<p>Hi,</p><p>Could you fill in <strong>${item.event}</strong> on your planning questionnaire?</p><p>Thanks</p>`,
+                      context: "questionnaire-remind",
+                    });
+                    setDetailToast("Reminder sent.");
+                  } catch {
+                    setDetailToast("Could not send reminder.");
+                  }
+                  setTimeout(() => setDetailToast(null), 2400);
+                }}
+              />
               {timelineItems.length === 0 ? (
                 <div style={{ color: C.muted, fontSize: 13, padding: "28px 0", textAlign: "center", background: C.surfaceAlt, borderRadius: 14, border: `1px dashed ${C.border}` }}>
                   <div style={{ marginBottom: 12 }}>No moments yet — start from a template, import a planner PDF, or add your first block.</div>
@@ -20019,6 +20213,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
               payroll={payroll}
               crewSheetSettings={crewSheetSettings}
               crewVisibility={crewVisibility}
+              eventDetailsTemplates={eventDetailsTemplates}
               compact
               buttonLabel="Choose a PDF"
             />
@@ -33136,6 +33331,7 @@ const Templates = ({ setSection, onOpenEventDetail, forceKind = null }) => {
     events, setEvents, setTimelines,
     customEventTypes, portalTokens, setPortalTokens, timeFormat,
     pricingPackages, addOns, equipment, setEquipment, businesses,
+    eventDetailsTemplates, setEventDetailsTemplates,
   } = useApp();
   const { profile } = useProfile();
   const pricingPkgList = (pricingPackages && pricingPackages.length) ? pricingPackages : [];
@@ -34776,6 +34972,14 @@ const Templates = ({ setSection, onOpenEventDetail, forceKind = null }) => {
           </div>
         </div>
 
+        <div style={{ marginBottom: 28 }}>
+          <EventDetailsTemplateEditor
+            templates={eventDetailsTemplates}
+            onChange={setEventDetailsTemplates}
+            eventTypes={(customEventTypes || []).map((t) => t.id || t.name || t).filter(Boolean)}
+          />
+        </div>
+
         <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
           {CATEGORY_ROWS.map((row) => {
             const cards = row.kinds.map((kind) => CATEGORY_CARDS.find((c) => c.kind === kind)).filter(Boolean);
@@ -35964,10 +36168,40 @@ const OwnerPartnerDeskSection = ({ onOpenEventDetail }) => {
   );
 };
 
+const ProgressSection = ({ onOpenEventDetail, setSection }) => {
+  const {
+    events, rentals, businesses, contracts, invoices, questionnaireInstances, timelines, crewConfirmations,
+    planningChanges, setPlanningChanges, progressViews, setProgressViews,
+  } = useApp();
+  return (
+    <ProgressPage
+      events={events}
+      rentals={rentals}
+      businesses={businesses}
+      contracts={contracts}
+      invoices={invoices}
+      questionnaireInstances={questionnaireInstances}
+      timelines={timelines}
+      crewConfirmations={crewConfirmations}
+      planningChanges={planningChanges}
+      progressViews={progressViews}
+      setProgressViews={setProgressViews}
+      onOpenEvent={(eventId, openChanges) => {
+        if (openChanges) {
+          try { sessionStorage.setItem("cuepoint_openEventChanges", String(eventId)); } catch { /* ignore */ }
+        }
+        onOpenEventDetail?.(eventId);
+      }}
+      onOpenRental={() => setSection?.("rentals")}
+    />
+  );
+};
+
 const SECTION_COMPONENTS = {
   dayof: DayOfMode,
   debrief: PostEventDebrief,
   dashboard: Dashboard,
+  progress: ProgressSection,
   cue: CueFeed,
   clients: Clients,
   events: Events,

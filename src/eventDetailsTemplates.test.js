@@ -1,0 +1,28 @@
+import { defaultEventDetailsTemplate, moveSection, packetDrawOrder, templateForEvent, visibleTemplateSections } from "./eventDetailsTemplates.js";
+
+const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
+
+const def = defaultEventDetailsTemplate();
+assert(def.sections[0].id === "event", "default starts with event");
+assert(def.sections.some((s) => s.id === "music"), "default includes music");
+
+const moved = moveSection(def.sections, 4, 1);
+assert(moved[1].id === "music", "music can be dragged to a new place");
+
+const wedding = templateForEvent([
+  def,
+  { id: "w", name: "Wedding", eventTypes: ["Wedding"], coupleNamesLarge: true, sections: def.sections },
+], { type: "Wedding" });
+assert(wedding.id === "w" && wedding.coupleNamesLarge, "event type picks the matching template");
+
+const custom = {
+  ...def,
+  sections: moveSection(def.sections, 4, 1).map((row) => row.id === "contacts" ? { ...row, emphasis: "large" } : row),
+};
+assert(visibleTemplateSections(custom)[1].id === "music", "saved order puts music second");
+assert(visibleTemplateSections(custom).find((row) => row.id === "contacts").emphasis === "large", "emphasis is kept");
+const packetOrder = packetDrawOrder(custom).map((step) => step.kind === "info" ? step.section.id : step.kind);
+assert(packetOrder.indexOf("music") < packetOrder.indexOf("timeline"), "packet follows saved music/timeline order");
+assert(packetOrder[packetOrder.length - 1] === "contract", "contract stays at the end of the packet");
+
+console.log("eventDetailsTemplates.test.js: all passed");

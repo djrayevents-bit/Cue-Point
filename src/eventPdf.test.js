@@ -68,4 +68,36 @@ const packet = await buildEventPacketPdfBytes(args);
 assert(packet.length > info.length, "packet is larger than a single info PDF");
 assert(String.fromCharCode(packet[0], packet[1], packet[2], packet[3]) === "%PDF", "packet output is a PDF");
 
+const templated = await buildEventInfoPdfBytes({
+  ...args,
+  detailsTemplate: {
+    id: "custom",
+    name: "Music first",
+    eventTypes: ["all"],
+    coupleNamesLarge: true,
+    sections: [
+      { id: "music", label: "Music", emphasis: "large" },
+      { id: "event", label: "Event", emphasis: "normal" },
+      { id: "contacts", label: "Contacts", emphasis: "large" },
+      { id: "venue", label: "Venue", emphasis: "normal" },
+      { id: "package", label: "Package and services", emphasis: "normal" },
+      { id: "timeline", label: "Timeline", emphasis: "normal" },
+      { id: "notes", label: "Notes", emphasis: "normal" },
+    ],
+  },
+});
+assert(String.fromCharCode(templated[0], templated[1], templated[2], templated[3]) === "%PDF", "templated info PDF is generated");
+const templatedPacket = await buildEventPacketPdfBytes({
+  ...args,
+  detailsTemplate: {
+    id: "custom",
+    sections: [
+      { id: "music", label: "Music" },
+      { id: "timeline", label: "Timeline" },
+      { id: "event", label: "Event" },
+    ],
+  },
+});
+assert(String.fromCharCode(templatedPacket[0], templatedPacket[1], templatedPacket[2], templatedPacket[3]) === "%PDF", "templated packet PDF is generated");
+
 console.log("eventPdf.test.js passed");

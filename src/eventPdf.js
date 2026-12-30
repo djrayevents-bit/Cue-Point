@@ -9,6 +9,8 @@ import {
   buildTimelineModel,
   eventPdfFilename,
 } from "./eventPdfData.js";
+import { dedupePacketModels } from "./pdfDedupe.js";
+import { packetDrawOrder, resolveDetailsTemplate, visibleTemplateSections } from "./eventDetailsTemplates.js";
 import { brandingProfileForRecord } from "./businesses.js";
 import {
   auditLine,
@@ -32,96 +34,134 @@ function subtitleFor(event) {
   return [event?.name, event?.date].filter(Boolean).join("  ·  ");
 }
 
-async function drawInfoBody(ctx, model) {
-  ctx.sectionTitle("Event");
-  ctx.keyValue("Event", model.eventName);
-  ctx.keyValue("Client", model.client);
-  ctx.keyValue("Date", [model.date, model.endDate && model.endDate !== model.date ? `to ${model.endDate}` : ""].filter(Boolean).join(" "));
-  ctx.keyValue("Times", [model.timeRange, model.setupTime ? `Load-in ${model.setupTime}` : ""].filter(Boolean).join(" · "));
-  ctx.keyValue("Type", model.type);
-  ctx.keyValue("Status", model.status);
-  ctx.keyValue("Guests", model.guests);
-  ctx.spacer(8);
-
-  ctx.sectionTitle("Contacts");
-  if (!model.contacts.length) ctx.paragraph("No contacts listed.", { color: ctx.colors.muted });
-  for (const c of model.contacts) {
-    ctx.paragraph([c.name, c.relationship].filter(Boolean).join(" · "), { font: ctx.fonts.sansBold, size: 11 });
-    const bits = [c.email, c.phone].filter(Boolean).join("  ·  ");
-    if (bits) ctx.paragraph(bits, { color: ctx.colors.muted, size: 10 });
-    ctx.spacer(4);
+function drawInfoSection(ctx, model, section) {
+  const title = section?.label || section?.id;
+  const large = section?.emphasis === "large" || (section?.id === "event" && model.coupleNamesLarge) || (section?.id === "contacts" && model.coupleNamesLarge);
+  if (section?.id === "event") {
+    ctx.sectionTitle(title);
+    if (model.coupleNamesLarge || large) ctx.paragraph(model.client || model.eventName, { font: ctx.fonts.sansBold, size: 18 });
+    ctx.keyValue("Event", model.eventName);
+    ctx.keyValue("Client", model.client);
+    ctx.keyValue("Date", [model.date, model.endDate && model.endDate !== model.date ? `to ${model.endDate}` : ""].filter(Boolean).join(" "));
+    ctx.keyValue("Times", [model.timeRange, model.setupTime ? `Load-in ${model.setupTime}` : ""].filter(Boolean).join(" · "));
+    ctx.keyValue("Type", model.type);
+    ctx.keyValue("Status", model.status);
+    ctx.keyValue("Guests", model.guests);
+    ctx.spacer(8);
+    return;
   }
-  ctx.spacer(6);
-
-  ctx.sectionTitle("Venue");
-  ctx.keyValue("Venue", model.venue);
-  ctx.keyValue("Address", model.venueAddress);
-  ctx.keyValue("Room", model.venueRoom);
-  ctx.keyValue("Contact", model.venueContact);
-  ctx.keyValue("Phone", model.venuePhone);
-  ctx.keyValue("Email", model.venueEmail);
-  if (model.loadIn) ctx.keyValue("Load-in", model.loadIn);
-  if (model.wifi) ctx.keyValue("Wi-Fi", model.wifi);
-  if (model.venueNotes) {
-    ctx.spacer(4);
-    ctx.paragraph(model.venueNotes, { size: 10 });
+  if (section?.id === "contacts") {
+    ctx.sectionTitle(title);
+    if (model.coupleNamesLarge || large) ctx.paragraph(model.client, { font: ctx.fonts.sansBold, size: 18 });
+    if (!model.contacts.length) ctx.paragraph("No contacts listed.", { color: ctx.colors.muted });
+    for (const c of model.contacts) {
+      ctx.paragraph([c.name, c.relationship].filter(Boolean).join(" · "), { font: ctx.fonts.sansBold, size: large ? 13 : 11 });
+      const bits = [c.email, c.phone].filter(Boolean).join("  ·  ");
+      if (bits) ctx.paragraph(bits, { color: ctx.colors.muted, size: 10 });
+      ctx.spacer(4);
+    }
+    ctx.spacer(6);
+    return;
   }
-  ctx.spacer(8);
-
-  ctx.sectionTitle("Package and services");
-  ctx.keyValue("Package", model.packageName || "—");
-  if (model.fee) ctx.keyValue("Fee", model.fee);
-  if (model.deposit) ctx.keyValue("Deposit", model.deposit);
-  for (const line of model.packageIncludes) ctx.bullet(line);
-  for (const addon of model.addons) {
-    ctx.bullet([addon.name, addon.qty > 1 ? `x${addon.qty}` : "", addon.price].filter(Boolean).join(" · "));
+  if (section?.id === "venue") {
+    ctx.sectionTitle(title);
+    ctx.keyValue("Venue", model.venue);
+    ctx.keyValue("Address", model.venueAddress);
+    ctx.keyValue("Room", model.venueRoom);
+    ctx.keyValue("Contact", model.venueContact);
+    ctx.keyValue("Phone", model.venuePhone);
+    ctx.keyValue("Email", model.venueEmail);
+    if (model.loadIn) ctx.keyValue("Load-in", model.loadIn);
+    if (model.wifi) ctx.keyValue("Wi-Fi", model.wifi);
+    if (model.venueNotes) {
+      ctx.spacer(4);
+      ctx.paragraph(model.venueNotes, { size: 10 });
+    }
+    ctx.spacer(8);
+    return;
   }
-  ctx.spacer(8);
-
-  if (model.equipment.length) {
-    ctx.sectionTitle("Equipment");
+  if (section?.id === "package") {
+    ctx.sectionTitle(title);
+    ctx.keyValue("Package", model.packageName || "—");
+    if (model.fee) ctx.keyValue("Fee", model.fee);
+    if (model.deposit) ctx.keyValue("Deposit", model.deposit);
+    for (const line of model.packageIncludes) ctx.bullet(line);
+    for (const addon of model.addons) {
+      ctx.bullet([addon.name, addon.qty > 1 ? `x${addon.qty}` : "", addon.price].filter(Boolean).join(" · "));
+    }
+    ctx.spacer(8);
+    return;
+  }
+  if (section?.id === "equipment") {
+    if (!model.equipment.length) return;
+    ctx.sectionTitle(title);
     for (const item of model.equipment) {
       ctx.bullet([item.name, item.category, item.qty > 1 ? `x${item.qty}` : "", item.cost, item.notes].filter(Boolean).join(" · "));
     }
     ctx.spacer(8);
+    return;
   }
-
-  if (model.staff.length) {
-    ctx.sectionTitle("Staff and crew");
-    for (const member of model.staff) {
-      ctx.paragraph([member.name, member.role].filter(Boolean).join(" · "), { font: ctx.fonts.sansBold, size: 11 });
-      const bits = [member.phone, member.email, member.rate, member.notes].filter(Boolean).join("  ·  ");
-      if (bits) ctx.paragraph(bits, { color: ctx.colors.muted, size: 10 });
-      ctx.spacer(4);
+  if (section?.id === "staff") {
+    if (model.staff.length) {
+      ctx.sectionTitle(title);
+      for (const member of model.staff) {
+        ctx.paragraph([member.name, member.role].filter(Boolean).join(" · "), { font: ctx.fonts.sansBold, size: 11 });
+        const bits = [member.phone, member.email, member.rate, member.notes].filter(Boolean).join("  ·  ");
+        if (bits) ctx.paragraph(bits, { color: ctx.colors.muted, size: 10 });
+        ctx.spacer(4);
+      }
+      ctx.spacer(6);
     }
-    ctx.spacer(6);
-  }
-
-  if (model.vendors.length) {
-    ctx.sectionTitle("Vendors");
-    for (const v of model.vendors) {
-      ctx.paragraph([v.name, v.company, v.role].filter(Boolean).join(" · "), { font: ctx.fonts.sansBold, size: 11 });
-      const bits = [v.phone, v.email, v.notes].filter(Boolean).join("  ·  ");
-      if (bits) ctx.paragraph(bits, { color: ctx.colors.muted, size: 10 });
-      ctx.spacer(4);
+    if (model.vendors.length) {
+      ctx.sectionTitle("Vendors");
+      for (const v of model.vendors) {
+        ctx.paragraph([v.name, v.company, v.role].filter(Boolean).join(" · "), { font: ctx.fonts.sansBold, size: 11 });
+        const bits = [v.phone, v.email, v.notes].filter(Boolean).join("  ·  ");
+        if (bits) ctx.paragraph(bits, { color: ctx.colors.muted, size: 10 });
+        ctx.spacer(4);
+      }
+      ctx.spacer(6);
     }
-    ctx.spacer(6);
+    return;
   }
+  if (section?.id === "notes") {
+    if (model.notes) {
+      ctx.sectionTitle("Internal notes");
+      ctx.paragraph(model.notes);
+      ctx.spacer(6);
+    }
+    if (model.nightOfBrief) {
+      ctx.sectionTitle("Night-of brief");
+      ctx.paragraph(model.nightOfBrief);
+      ctx.spacer(6);
+    }
+    if (model.partnerNotes) {
+      ctx.sectionTitle("Partner notes");
+      ctx.paragraph(model.partnerNotes);
+    }
+    return;
+  }
+  if (section?.id === "music" && model.musicSummary) {
+    ctx.sectionTitle(title);
+    if (model.musicSummary.firstDance) ctx.keyValue("First dance", model.musicSummary.firstDance);
+    if (model.musicSummary.lastDance) ctx.keyValue("Last dance", model.musicSummary.lastDance);
+    ctx.spacer(8);
+    return;
+  }
+  if (section?.id === "timeline" && model.timelineSummary) {
+    ctx.sectionTitle(title);
+    for (const item of (model.timelineSummary.items || []).slice(0, 12)) {
+      ctx.bullet([item.time, item.title].filter(Boolean).join(" · "));
+    }
+    ctx.spacer(8);
+  }
+}
 
-  if (model.notes) {
-    ctx.sectionTitle("Internal notes");
-    ctx.paragraph(model.notes);
-    ctx.spacer(6);
-  }
-  if (model.nightOfBrief) {
-    ctx.sectionTitle("Night-of brief");
-    ctx.paragraph(model.nightOfBrief);
-    ctx.spacer(6);
-  }
-  if (model.partnerNotes) {
-    ctx.sectionTitle("Partner notes");
-    ctx.paragraph(model.partnerNotes);
-  }
+async function drawInfoBody(ctx, model, { includePlanning = false } = {}) {
+  const template = model.detailsTemplate || resolveDetailsTemplate({ event: { type: model.type } });
+  const sections = visibleTemplateSections(template).filter((section) => includePlanning || (section.id !== "music" && section.id !== "timeline"));
+  model.coupleNamesLarge = !!template.coupleNamesLarge;
+  for (const section of sections) drawInfoSection(ctx, model, section);
 }
 
 async function drawTimelineBody(ctx, model) {
@@ -322,9 +362,13 @@ async function startSection(ctx, title, event, audience) {
 
 export async function buildEventInfoPdfBytes(args) {
   const model = buildEventInfoModel(args);
+  model.detailsTemplate = resolveDetailsTemplate(args);
+  model.coupleNamesLarge = !!model.detailsTemplate.coupleNamesLarge;
+  model.musicSummary = buildMusicModel(args);
+  model.timelineSummary = buildTimelineModel(args);
   const ctx = await createPdfDocument({ profile: args.profile || {}, pageNumbers: true });
   await ctx.drawHeader({ title: "EVENT INFORMATION", subtitle: subtitleFor(args.event), copyLabel: model.copyLabel });
-  await drawInfoBody(ctx, model);
+  await drawInfoBody(ctx, model, { includePlanning: true });
   return ctx.finish();
 }
 
@@ -365,24 +409,41 @@ export async function buildMusicPdfBytes(args) {
 }
 
 export async function buildEventPacketPdfBytes(args) {
-  const packet = buildPacketModels(args);
+  const packet = dedupePacketModels(buildPacketModels(args));
+  const template = resolveDetailsTemplate(args);
+  packet.info.detailsTemplate = template;
+  packet.info.coupleNamesLarge = !!template.coupleNamesLarge;
   const ctx = await createPdfDocument({ profile: args.profile || {}, pageNumbers: true });
   await drawCover(ctx, packet);
-  await startSection(ctx, "EVENT INFORMATION", args.event, args.audience);
-  await drawInfoBody(ctx, packet.info);
-  await startSection(ctx, "TIMELINE", args.event, args.audience);
-  await drawTimelineBody(ctx, packet.timeline);
-  if (!packet.contracts.length) {
-    await startSection(ctx, "CONTRACT", args.event, args.audience);
-    ctx.paragraph("No contract is available for this copy.", { color: ctx.colors.muted });
-  } else {
-    for (const contract of packet.contracts) {
-      await startSection(ctx, "CONTRACT", args.event, args.audience);
-      await drawContractBody(ctx, contract);
+  let infoOpen = false;
+  for (const step of packetDrawOrder(template)) {
+    if (step.kind === "info") {
+      if (!infoOpen) {
+        await startSection(ctx, "EVENT INFORMATION", args.event, args.audience);
+        infoOpen = true;
+      }
+      drawInfoSection(ctx, packet.info, step.section);
+      continue;
+    }
+    infoOpen = false;
+    if (step.kind === "timeline") {
+      await startSection(ctx, "TIMELINE", args.event, args.audience);
+      await drawTimelineBody(ctx, packet.timeline);
+    } else if (step.kind === "music") {
+      await startSection(ctx, "MUSIC", args.event, args.audience);
+      await drawMusicBody(ctx, packet.music);
+    } else if (step.kind === "contract") {
+      if (!packet.contracts.length) {
+        await startSection(ctx, "CONTRACT", args.event, args.audience);
+        ctx.paragraph("No contract is available for this copy.", { color: ctx.colors.muted });
+      } else {
+        for (const contract of packet.contracts) {
+          await startSection(ctx, "CONTRACT", args.event, args.audience);
+          await drawContractBody(ctx, contract);
+        }
+      }
     }
   }
-  await startSection(ctx, "MUSIC", args.event, args.audience);
-  await drawMusicBody(ctx, packet.music);
   return ctx.finish();
 }
 
