@@ -22,6 +22,7 @@ const {
 } = require("./_lib/signature");
 const { canShowContractOnPortal } = require("./_lib/contractSigning");
 const { appendPortalMessage, publicPortalMessage, publicPortalMessages } = require("./_lib/portalMessages");
+const { handleCrewPortal, isCrewPortalRequest } = require("./_lib/crewPortal");
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -77,6 +78,10 @@ module.exports = async function handler(req, res) {
   }
   if (req.method !== "POST") {
     return res.status(405).json({ error: "Method not allowed" });
+  }
+
+  if (isCrewPortalRequest(req)) {
+    return handleCrewPortal(req, res, supabase);
   }
 
   const eventId = req.body?.eventId;

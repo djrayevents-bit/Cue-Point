@@ -35,6 +35,7 @@ export const PHONE_MORE_ITEMS = [
   { label: "Venues", blurb: "Saved locations", section: "venues", group: PHONE_MORE_GROUP_SETUP, tint: "#FFEDD5", ink: "#C2410C", mark: "📍" },
   { label: "Wardrobe", blurb: "Outfits per event", section: "wardrobe", group: PHONE_MORE_GROUP_SETUP, tint: "#EDE9FE", ink: "#6C4DF6", mark: "👗" },
   { label: "Staff", blurb: "MCs, dancers, ops", section: "staff", group: PHONE_MORE_GROUP_SETUP, tint: "#DCFCE7", ink: "#16A34A", mark: "👥" },
+  { label: "Crew availability", blurb: "Who is free, off, pending, or booked", section: "crew", group: PHONE_MORE_GROUP_DAILY, tint: "#DCFCE7", ink: "#16A34A", mark: "🗓️" },
   { label: "Lists & Defaults", blurb: "Event types, roles, and reminder lists", section: "preferences", group: PHONE_MORE_GROUP_SETUP, tint: "#F3F4F6", ink: "#4B5563", mark: "☰" },
   { label: "Settings", blurb: "Account, profile and branding", section: "settings", group: PHONE_MORE_GROUP_SETUP, tint: "#F3F4F6", ink: "#4B5563", mark: "⚙️" },
 ];

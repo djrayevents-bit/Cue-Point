@@ -5,7 +5,7 @@ export const APP_SECTION_HASHES = [
   "dashboard", "clients", "events", "venues", "contracts", "financials", "djplanning",
   "templates", "music", "questionnaires", "pricing", "analytics", "leads", "automations",
   "quicktexts", "guestrequests", "availability", "meetings", "clientportal", "rentalportal",
-  "clientportals", "equipment", "rentals", "partner", "wardrobe", "staff", "settings",
+  "clientportals", "equipment", "rentals", "partner", "wardrobe", "staff", "crew", "settings",
   "dayof", "debrief", "changelog", "preferences", "reports", "cue",
 ];
 

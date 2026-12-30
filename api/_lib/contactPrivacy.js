@@ -25,7 +25,7 @@ function recordMatchesEmail(record, email) {
 function isEmailOptedOutInStore(email, store = {}) {
   const target = normEmail(email);
   if (!target) return false;
-  const lists = [store.clients, store.leads, store.events, store.rentals];
+  const lists = [store.clients, store.leads, store.events, store.rentals, store.staff];
   for (const list of lists) {
     for (const row of list || []) {
       if (emailOptedOut(row) && recordMatchesEmail(row, target)) return true;
