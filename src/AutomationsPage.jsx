@@ -5,8 +5,10 @@ import React, { useEffect, useState } from "react";
 import {
   BRAND_FONT, BRAND_RADIUS, BRAND_ACCENT, BRAND_ACCENT_SOFT, TYPE, LIGHT_THEME,
 } from "./brand";
-import { mergeAutomationText, runAutomationScan, seedBaselineAutomationRuns } from "./automationEngine";
+import { runAutomationScan, seedBaselineAutomationRuns } from "./automationEngine";
 import { AutomationFlowChart } from "./components/AutomationFlowChart";
+import { AutomationBuilder } from "./components/AutomationBuilder";
+import { draftToAutomation, loadAutomationDraft } from "./automationBuilder";
 
 const C = LIGHT_THEME;
 
@@ -241,6 +243,9 @@ const relativeAgo = (iso) => {
 };
 
 const thenCopy = (auto) => {
+  if (Array.isArray(auto.actions) && auto.actions.length > 1) {
+    return `${auto.actions.length} actions`;
+  }
   if (auto.action === "send_email" || auto.action === "send_questionnaire" || auto.action === "send_invoice") {
     return auto.template?.subject ? `Send email — ${auto.template.subject.split("—")[0].trim()}` : "Send an email";
   }
@@ -284,62 +289,12 @@ const highlightVars = (text) => {
 /* ---------- Modal ---------- */
 export function AutoModal({ auto, onClose, setAutos, profile, sendClientEmail, setEmailSendLog, Btn }) {
   const isNew = !auto?.id;
-  const [form, setForm] = useState(() => {
-    const base = auto || {};
-    return {
-      name: base.name || "",
-      trigger: base.trigger || "days_before_event",
-      triggerDays: base.triggerDays != null ? base.triggerDays : 14,
-      action: base.action === "email_sms" ? "email_sms" : (base.action || "send_email"),
-      enabled: base.enabled !== false,
-      eventTypes: Array.isArray(base.eventTypes) && base.eventTypes.length ? base.eventTypes : ["Wedding"],
-      template: base.template || { subject: AUTO_TEMPLATE_PRESETS[2].subject, body: AUTO_TEMPLATE_PRESETS[2].body },
-      presetId: base.presetId || "questionnaire",
-      id: base.id,
-    };
-  });
-  const setF = (k, v) => setForm((f) => ({ ...f, [k]: v }));
-  const uiTriggers = TRIGGERS.filter((t) => t.ui);
-  const uiActions = AUTO_ACTIONS.filter((a) => a.ui);
-  const triggerInfo = triggerMeta(form.trigger);
-
-  const appliesLabel = (() => {
-    const types = form.eventTypes || [];
-    if (!types.length || types.includes("all")) return "Every event";
-    return types.map((id) => AUTO_EVENT_TYPE_OPTIONS.find((o) => o.id === id)?.label || id).join(", ");
-  })();
-  const whenLabel = triggerLabel(form.trigger, form.triggerDays);
-  const thenLabel = (AUTO_ACTIONS.find((a) => a.id === form.action)?.label || "send an email").toLowerCase();
-  const presetLabel = AUTO_TEMPLATE_PRESETS.find((p) => p.id === form.presetId)?.label || "custom template";
-  const previewSnippet = (form.template?.body || "").split("\n").filter(Boolean).slice(0, 2).join(" ");
-
-  const toggleType = (id) => {
-    setForm((f) => {
-      let next = [...(f.eventTypes || [])];
-      if (id === "all") return { ...f, eventTypes: ["all"] };
-      next = next.filter((x) => x !== "all");
-      if (next.includes(id)) next = next.filter((x) => x !== id);
-      else next.push(id);
-      if (!next.length) next = ["all"];
-      return { ...f, eventTypes: next };
-    });
-  };
-
-  const field = {
-    width: "100%", background: "#fff", border: `1.5px solid ${C.border}`, borderRadius: 12,
-    padding: "12px 14px", color: C.text, fontSize: 14, fontFamily: BRAND_FONT, outline: "none", boxSizing: "border-box",
-  };
+  const [form, setForm] = useState(() => loadAutomationDraft(auto || {}));
 
   const save = () => {
     if (!form.name.trim()) return;
-    if (form.action === "send_sms") return;
-    const payload = {
-      ...form,
-      action: form.action === "email_sms" ? "email_sms" : resolveAutoAction(form.action),
-      name: form.name.trim(),
-      eventTypes: form.eventTypes?.length ? form.eventTypes : ["all"],
-      template: { subject: form.template?.subject || "", body: form.template?.body || "" },
-    };
+    if ((form.actions || []).some((row) => row.type === "send_sms") && !(form.actions || []).some((row) => row.type !== "send_sms")) return;
+    const payload = draftToAutomation(form, auto || {});
     if (isNew) {
       setAutos((prev) => [...ensureAutomationsSeeded(prev), {
         ...payload, id: Date.now(), runCount: 0, enabled: true, enabledAt: new Date().toISOString(),
@@ -356,7 +311,7 @@ export function AutoModal({ auto, onClose, setAutos, profile, sendClientEmail, s
         inset: 0,
         zIndex: 240,
         background: "#fff",
-        overflow: "auto",
+        overflow: "hidden",
         WebkitOverflowScrolling: "touch",
         fontFamily: BRAND_FONT,
         width: "100%",
@@ -365,6 +320,7 @@ export function AutoModal({ auto, onClose, setAutos, profile, sendClientEmail, s
         padding: 0,
         display: "flex",
         flexDirection: "column",
+        height: "100dvh",
         minHeight: "100dvh",
       }
     : {
@@ -399,7 +355,7 @@ export function AutoModal({ auto, onClose, setAutos, profile, sendClientEmail, s
         flexDirection: "column",
         width: "100%",
         maxWidth: "100%",
-        minHeight: isNew ? "100dvh" : undefined,
+        minHeight: 0,
       }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", padding: isNew ? "18px 24px 18px" : "22px 24px 18px", borderBottom: `1px solid ${C.border}`, gap: 12, flexWrap: "wrap", flexShrink: 0, paddingTop: isNew ? "calc(18px + env(safe-area-inset-top, 0px))" : undefined }}>
           <div>
@@ -424,210 +380,13 @@ export function AutoModal({ auto, onClose, setAutos, profile, sendClientEmail, s
               </div>
             </div>
             <div style={{ fontSize: 13, color: C.muted, marginLeft: 42 }}>
-              Pick who it applies to, what starts it, and what CuePoint does.
+              Tap each box to choose who it applies to, what starts it, and what CuePoint does.
             </div>
           </div>
         </div>
 
-        <div
-          className="cuepoint-auto-editor-grid"
-          style={{
-            display: "grid",
-            gridTemplateColumns: "minmax(0, 1.2fr) minmax(260px, 0.85fr)",
-            flex: isNew ? 1 : undefined,
-            minHeight: 0,
-          }}
-        >
-          <style>{`
-            @media (max-width: 820px) {
-              .cuepoint-auto-editor-grid {
-                grid-template-columns: 1fr !important;
-              }
-              .cuepoint-auto-editor-grid > div:first-child {
-                border-right: none !important;
-                border-bottom: 1px solid ${C.border};
-              }
-            }
-          `}</style>
-          <div style={{ padding: "20px 24px 8px", borderRight: `1px solid ${C.border}` }}>
-            <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.12em", textTransform: "uppercase", color: C.muted, marginBottom: 8 }}>Name</div>
-            <input value={form.name} onChange={(e) => setF("name", e.target.value)} placeholder="e.g. Two-week playlist reminder" style={{ ...field, marginBottom: 22 }} />
-
-            <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.12em", textTransform: "uppercase", color: C.muted, marginBottom: 4 }}>Applies to</div>
-            <div style={{ fontSize: 12, color: C.muted, marginBottom: 10 }}>Pick one or more event types</div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 22 }}>
-              {AUTO_EVENT_TYPE_OPTIONS.map((o) => {
-                const on = (form.eventTypes || []).includes(o.id);
-                return (
-                  <button
-                    key={o.id}
-                    type="button"
-                    onClick={() => toggleType(o.id)}
-                    style={{
-                      padding: "9px 14px", borderRadius: 999, cursor: "pointer", fontFamily: BRAND_FONT, fontWeight: 700, fontSize: 13,
-                      border: `1.5px solid ${on ? BRAND_ACCENT : C.border}`,
-                      background: on ? BRAND_ACCENT : "#fff",
-                      color: on ? "#fff" : C.text,
-                      display: "inline-flex", alignItems: "center", gap: 6,
-                    }}
-                  >
-                    {on ? "✓ " : ""}{o.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.12em", textTransform: "uppercase", color: C.muted, marginBottom: 10 }}>When this happens</div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 12 }}>
-              {uiTriggers.map((t) => {
-                const on = form.trigger === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => {
-                      setF("trigger", t.id);
-                      if (t.needsDays) setF("triggerDays", form.triggerDays || t.defaultDays || 14);
-                      const sug = EMAIL_TEMPLATES[t.id]?.[resolveAutoAction(form.action)] || EMAIL_TEMPLATES[t.id]?.send_email;
-                      if (sug) setF("template", { subject: sug.subject, body: sug.body });
-                    }}
-                    style={{
-                      textAlign: "left", padding: "14px 14px", borderRadius: 14, cursor: "pointer", fontFamily: BRAND_FONT,
-                      border: `2px solid ${on ? BRAND_ACCENT : C.border}`,
-                      background: on ? BRAND_ACCENT_SOFT : "#fff",
-                      boxShadow: on ? `0 0 0 1px ${BRAND_ACCENT}22` : "none",
-                    }}
-                  >
-                    <div style={{ fontWeight: 800, fontSize: 13, color: C.text, marginBottom: 3 }}>{t.label}</div>
-                    <div style={{ fontSize: 12, color: C.muted, lineHeight: 1.35 }}>{t.desc}</div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {triggerInfo.needsDays && (
-              <div style={{
-                marginBottom: 20, display: "flex", alignItems: "center", justifyContent: "space-between",
-                padding: "12px 14px", borderRadius: 12, background: BRAND_ACCENT_SOFT, border: `1px solid ${BRAND_ACCENT}33`,
-              }}>
-                <div style={{ fontWeight: 800, fontSize: 13, color: C.text }}>{triggerInfo.daysLabel || "How many days?"}</div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <button type="button" onClick={() => setF("triggerDays", Math.max(1, (Number(form.triggerDays) || 14) - 1))}
-                    style={{ width: 32, height: 32, borderRadius: 8, border: `1px solid ${C.border}`, background: "#fff", cursor: "pointer", fontWeight: 800 }}>−</button>
-                  <input
-                    type="number" min={1} max={400} value={form.triggerDays ?? 14}
-                    onChange={(e) => setF("triggerDays", Math.max(1, Number(e.target.value) || 1))}
-                    style={{ width: 56, textAlign: "center", fontWeight: 900, fontSize: 16, border: `1.5px solid ${C.border}`, borderRadius: 8, padding: "6px 4px", fontFamily: BRAND_FONT }}
-                  />
-                  <button type="button" onClick={() => setF("triggerDays", Math.min(400, (Number(form.triggerDays) || 14) + 1))}
-                    style={{ width: 32, height: 32, borderRadius: 8, border: `1px solid ${C.border}`, background: "#fff", cursor: "pointer", fontWeight: 800 }}>+</button>
-                </div>
-              </div>
-            )}
-
-            <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.12em", textTransform: "uppercase", color: C.muted, marginBottom: 10 }}>Then do this</div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8, marginBottom: 16 }}>
-              {uiActions.map((a) => {
-                const on = form.action === a.id;
-                const disabled = a.live === false;
-                const iconNode = a.icon === "sms" ? <IconSms size={20} color={on ? BRAND_ACCENT : C.muted} />
-                  : a.icon === "task" ? <IconTask size={20} color={on ? BRAND_ACCENT : C.muted} />
-                  : a.icon === "both" ? <IconMail size={20} color={on ? BRAND_ACCENT : C.muted} />
-                  : <IconMail size={20} color={on ? BRAND_ACCENT : C.muted} />;
-                return (
-                  <button
-                    key={a.id}
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => {
-                      if (disabled) return;
-                      setF("action", a.id);
-                      const mapped = resolveAutoAction(a.id);
-                      const sug = EMAIL_TEMPLATES[form.trigger]?.[mapped] || EMAIL_TEMPLATES[form.trigger]?.send_email;
-                      if (sug) setF("template", { subject: sug.subject, body: sug.body });
-                    }}
-                    style={{
-                      padding: "14px 10px", borderRadius: 14, cursor: disabled ? "not-allowed" : "pointer",
-                      opacity: disabled ? 0.45 : 1, fontFamily: BRAND_FONT, textAlign: "center",
-                      border: `2px solid ${on ? BRAND_ACCENT : C.border}`,
-                      background: on ? BRAND_ACCENT_SOFT : "#fff",
-                    }}
-                  >
-                    <div style={{ display: "flex", justifyContent: "center", marginBottom: 8 }}>{iconNode}</div>
-                    <div style={{ fontWeight: 800, fontSize: 12, color: C.text, lineHeight: 1.25 }}>{a.label}</div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {form.action !== "send_sms" && form.action !== "create_task" && (
-              <>
-                <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.12em", textTransform: "uppercase", color: C.muted, marginBottom: 10 }}>Template</div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
-                  {AUTO_TEMPLATE_PRESETS.map((p) => {
-                    const on = form.presetId === p.id;
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => setForm((f) => ({ ...f, presetId: p.id, template: { subject: p.subject, body: p.body } }))}
-                        style={{
-                          padding: "8px 14px", borderRadius: 999, cursor: "pointer", fontFamily: BRAND_FONT, fontWeight: 700, fontSize: 13,
-                          border: `1.5px solid ${on ? BRAND_ACCENT : C.border}`,
-                          background: on ? BRAND_ACCENT : "#fff",
-                          color: on ? "#fff" : C.text,
-                        }}
-                      >
-                        {p.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-            {form.action === "send_sms" && (
-              <div style={{ background: "#FFF4E8", border: "1px solid #F5D0A8", borderRadius: 12, padding: 12, fontSize: 13, color: "#9A5B10", marginBottom: 12 }}>
-                SMS isn’t live yet — pick Email to save this rule.
-              </div>
-            )}
-          </div>
-
-          <div style={{ padding: "20px 20px 16px", background: "#F7F7FA" }}>
-            <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.14em", textTransform: "uppercase", color: C.muted, marginBottom: 12 }}>Preview</div>
-            <div style={{ fontSize: 14, color: C.text, lineHeight: 1.55, marginBottom: 16, fontWeight: 600 }}>
-              {form.name.trim() || "Untitled automation"}. For{" "}
-              <strong style={{ color: BRAND_ACCENT }}>{appliesLabel}</strong>, when{" "}
-              <strong style={{ color: BRAND_ACCENT }}>{whenLabel}</strong>, CuePoint will{" "}
-              <strong style={{ color: BRAND_ACCENT }}>{thenLabel}</strong>
-              {form.action !== "create_task" && form.action !== "send_sms" ? (
-                <> using the <strong style={{ color: BRAND_ACCENT }}>{presetLabel}</strong> template</>
-              ) : null}.
-            </div>
-
-            {form.action !== "create_task" && form.action !== "send_sms" && (
-              <div style={{ background: "#fff", border: `1px solid ${C.border}`, borderRadius: 14, padding: 14, marginBottom: 14 }}>
-                <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 10 }}>
-                  <div style={{ width: 34, height: 34, borderRadius: "50%", background: BRAND_ACCENT, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 900, fontSize: 11 }}>CP</div>
-                  <div>
-                    <div style={{ fontWeight: 800, fontSize: 13, color: C.text }}>{presetLabel}</div>
-                    <div style={{ fontSize: 12, color: C.muted }}>to {appliesLabel} clients</div>
-                  </div>
-                </div>
-                <div style={{ fontSize: 13, color: C.text, lineHeight: 1.55 }}>
-                  {highlightVars(previewSnippet)}
-                  {(form.template?.body || "").length > previewSnippet.length ? "…" : ""}
-                </div>
-              </div>
-            )}
-
-            <div style={{
-              background: "#FFF8E8", border: "1px solid #F0D98A", borderRadius: 12, padding: "12px 14px",
-              fontSize: 12, color: "#8A6A1A", lineHeight: 1.45, display: "flex", gap: 8, alignItems: "flex-start",
-            }}>
-              <span style={{ fontWeight: 900, color: "#C9A227" }}>!</span>
-              <span>Nothing sends without a matching event. You’ll get a copy of the first run.</span>
-            </div>
-          </div>
+        <div style={{ flex: 1, minHeight: 0, overflow: "auto", WebkitOverflowScrolling: "touch" }}>
+          <AutomationBuilder draft={form} onChange={setForm} />
         </div>
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 24px", borderTop: `1px solid ${C.border}`, gap: 12, flexWrap: "wrap", background: "#fff", flexShrink: 0, marginTop: "auto" }}>

@@ -28,21 +28,27 @@ export function automationFlowNodes(automation = {}) {
     detail: automation.triggerDays != null ? `${automation.triggerDays} days` : "",
     status: automation.enabled === false ? "paused" : "ready",
   });
-  if (automation.triggerDays != null) {
+  if (automation.triggerDays != null || (automation.waitDays != null && Number(automation.waitDays) > 0)) {
+    const waitDays = automation.waitDays != null && Number(automation.waitDays) > 0
+      ? Number(automation.waitDays)
+      : automation.triggerDays;
     nodes.push({
       id: "wait",
       kind: "wait",
       label: "Wait",
-      detail: `${automation.triggerDays} days`,
+      detail: `${waitDays} days`,
       status: automation.enabled === false ? "paused" : "waiting",
     });
   }
-  if (automation.eventTypes && !automation.eventTypes.includes("all")) {
+  if ((automation.eventTypes && !automation.eventTypes.includes("all")) || (Array.isArray(automation.conditions) && automation.conditions.length)) {
+    const conditionBits = [];
+    if (automation.eventTypes && !automation.eventTypes.includes("all")) conditionBits.push(automation.eventTypes.join(", "));
+    for (const row of automation.conditions || []) conditionBits.push(row?.type || row);
     nodes.push({
       id: "condition",
       kind: "condition",
-      label: "If event type",
-      detail: automation.eventTypes.join(", "),
+      label: "If",
+      detail: conditionBits.join(" · "),
       status: "ready",
     });
   }

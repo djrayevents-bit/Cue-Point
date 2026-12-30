@@ -37,8 +37,9 @@ function subtitleFor(event) {
 function drawInfoSection(ctx, model, section) {
   const title = section?.label || section?.id;
   const large = section?.emphasis === "large" || (section?.id === "event" && model.coupleNamesLarge) || (section?.id === "contacts" && model.coupleNamesLarge);
+  const heading = (label) => ctx.sectionTitle(label, large ? { size: 14 } : undefined);
   if (section?.id === "event") {
-    ctx.sectionTitle(title);
+    heading(title);
     if (model.coupleNamesLarge || large) ctx.paragraph(model.client || model.eventName, { font: ctx.fonts.sansBold, size: 18 });
     ctx.keyValue("Event", model.eventName);
     ctx.keyValue("Client", model.client);
@@ -51,7 +52,7 @@ function drawInfoSection(ctx, model, section) {
     return;
   }
   if (section?.id === "contacts") {
-    ctx.sectionTitle(title);
+    heading(title);
     if (model.coupleNamesLarge || large) ctx.paragraph(model.client, { font: ctx.fonts.sansBold, size: 18 });
     if (!model.contacts.length) ctx.paragraph("No contacts listed.", { color: ctx.colors.muted });
     for (const c of model.contacts) {
@@ -64,7 +65,7 @@ function drawInfoSection(ctx, model, section) {
     return;
   }
   if (section?.id === "venue") {
-    ctx.sectionTitle(title);
+    heading(title);
     ctx.keyValue("Venue", model.venue);
     ctx.keyValue("Address", model.venueAddress);
     ctx.keyValue("Room", model.venueRoom);
@@ -81,7 +82,7 @@ function drawInfoSection(ctx, model, section) {
     return;
   }
   if (section?.id === "package") {
-    ctx.sectionTitle(title);
+    heading(title);
     ctx.keyValue("Package", model.packageName || "—");
     if (model.fee) ctx.keyValue("Fee", model.fee);
     if (model.deposit) ctx.keyValue("Deposit", model.deposit);
@@ -94,7 +95,7 @@ function drawInfoSection(ctx, model, section) {
   }
   if (section?.id === "equipment") {
     if (!model.equipment.length) return;
-    ctx.sectionTitle(title);
+    heading(title);
     for (const item of model.equipment) {
       ctx.bullet([item.name, item.category, item.qty > 1 ? `x${item.qty}` : "", item.cost, item.notes].filter(Boolean).join(" · "));
     }
@@ -103,7 +104,7 @@ function drawInfoSection(ctx, model, section) {
   }
   if (section?.id === "staff") {
     if (model.staff.length) {
-      ctx.sectionTitle(title);
+      heading(title);
       for (const member of model.staff) {
         ctx.paragraph([member.name, member.role].filter(Boolean).join(" · "), { font: ctx.fonts.sansBold, size: 11 });
         const bits = [member.phone, member.email, member.rate, member.notes].filter(Boolean).join("  ·  ");
@@ -142,14 +143,14 @@ function drawInfoSection(ctx, model, section) {
     return;
   }
   if (section?.id === "music" && model.musicSummary) {
-    ctx.sectionTitle(title);
+    heading(title);
     if (model.musicSummary.firstDance) ctx.keyValue("First dance", model.musicSummary.firstDance);
     if (model.musicSummary.lastDance) ctx.keyValue("Last dance", model.musicSummary.lastDance);
     ctx.spacer(8);
     return;
   }
   if (section?.id === "timeline" && model.timelineSummary) {
-    ctx.sectionTitle(title);
+    heading(title);
     for (const item of (model.timelineSummary.items || []).slice(0, 12)) {
       ctx.bullet([item.time, item.title].filter(Boolean).join(" · "));
     }

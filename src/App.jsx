@@ -17202,6 +17202,15 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
   };
   const detailsTemplate = templateForEvent(eventDetailsTemplates, ev);
   const detailsSections = visibleTemplateSections(detailsTemplate);
+  const detailsSectionWrap = (id) => {
+    const idx = detailsSections.findIndex((row) => row.id === id);
+    const large = detailsSections[idx]?.emphasis === "large";
+    return {
+      order: idx < 0 ? 99 : idx,
+      display: idx < 0 ? "none" : "block",
+      ...(large ? { fontSize: 16, outline: `2px solid ${C.accent}`, outlineOffset: 2, borderRadius: 16 } : {}),
+    };
+  };
   const musicSummary = [
     music.firstDance ? `First dance: ${music.firstDance}` : null,
     music.lastDance ? `Last dance: ${music.lastDance}` : null,
@@ -17647,7 +17656,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                   contacts: (
                     <div style={phoneCard}>
                       <div style={phoneSectionLabel}>Contacts</div>
-                      <div style={{ fontWeight: 800, fontSize: detailsTemplate.coupleNamesLarge ? 22 : 16 }}>{clientName || "No client"}</div>
+                      <div style={{ fontWeight: 800, fontSize: (detailsTemplate.coupleNamesLarge || detailsSections.find((row) => row.id === "contacts")?.emphasis === "large") ? 22 : 16 }}>{clientName || "No client"}</div>
                       {primaryContact?.relationship ? <div style={{ fontSize: 13, color: C.muted, marginTop: 2 }}>{primaryContact.relationship}</div> : null}
                     </div>
                   ),
@@ -17858,7 +17867,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                 {detailsTemplate.coupleNamesLarge ? (
                   <div style={{ fontSize: 28, fontWeight: 900, marginBottom: 10, order: -1 }}>{ev.client || ev.name}</div>
                 ) : null}
-                <div style={{ order: detailsSections.findIndex((row) => row.id === "event"), display: detailsSections.some((row) => row.id === "event") ? "block" : "none", fontSize: detailsSections.find((row) => row.id === "event")?.emphasis === "large" ? 16 : undefined }}>
+                <div style={detailsSectionWrap("event")}>
                 <EDCard title="Event Details">
                   <EDDetailRow label="Event name" value={ev.name} />
                   <EDDetailRow label="Type" value={ev.type} />
@@ -17871,7 +17880,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                 </EDCard>
                 </div>
 
-                <div style={{ order: detailsSections.findIndex((row) => row.id === "venue"), display: detailsSections.some((row) => row.id === "venue") ? "block" : "none" }}>
+                <div style={detailsSectionWrap("venue")}>
                 {(ev.venueFull?.name || ev.venue) && (
                   <EDCard title="Venue">
                     <div style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
@@ -17896,7 +17905,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                 )}
                 </div>
 
-                <div style={{ order: detailsSections.findIndex((row) => row.id === "package"), display: detailsSections.some((row) => row.id === "package") ? "block" : "none" }}>
+                <div style={detailsSectionWrap("package")}>
                 <div style={{ background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 14, padding: "18px 20px", marginBottom: 16, boxShadow: "0 1px 3px rgba(0,0,0,0.04)" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4, gap: 12 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
@@ -17989,7 +17998,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
 
                 </div>
 
-                <div style={{ order: detailsSections.findIndex((row) => row.id === "notes"), display: detailsSections.some((row) => row.id === "notes") ? "block" : "none" }}>
+                <div style={detailsSectionWrap("notes")}>
                 <EDCard title="Internal Notes">
                   <div style={{ fontSize: 11, color: C.muted, marginBottom: 8 }}>Not visible to clients</div>
                   <DebouncedTextField
@@ -18003,12 +18012,12 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                 </EDCard>
                 </div>
 
-                <div style={{ order: detailsSections.findIndex((row) => row.id === "contacts"), display: detailsSections.some((row) => row.id === "contacts") ? "block" : "none" }}>
+                <div style={detailsSectionWrap("contacts")}>
                 <EDCard title="Client">
                   <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 14 }}>
                     <div style={{ width: 48, height: 48, borderRadius: "50%", background: accentColor + "20", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 16, color: accentColor, flexShrink: 0 }}>{clientInitials}</div>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 800, fontSize: 15 }}>{clientName || "No client"}</div>
+                      <div style={{ fontWeight: 800, fontSize: (detailsTemplate.coupleNamesLarge || detailsSections.find((row) => row.id === "contacts")?.emphasis === "large") ? 22 : 15 }}>{clientName || "No client"}</div>
                       {primaryContact?.relationship && <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{primaryContact.relationship}</div>}
                     </div>
                   </div>
@@ -18059,26 +18068,26 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                 </EDCard>
                 </div>
 
-                <div style={{ order: detailsSections.findIndex((row) => row.id === "music"), display: detailsSections.some((row) => row.id === "music") ? "block" : "none" }}>
+                <div style={detailsSectionWrap("music")}>
                   <EDCard title="Music" action={<Btn size="sm" variant="ghost" onClick={() => { setTab("Planning"); setPlanningPanel("music"); }}>Open</Btn>}>
                     {musicSummary.length ? musicSummary.map((line) => <div key={line} style={{ fontSize: 13, marginBottom: 6 }}>{line}</div>) : <div style={{ fontSize: 13, color: C.muted }}>No music details yet.</div>}
                   </EDCard>
                 </div>
-                <div style={{ order: detailsSections.findIndex((row) => row.id === "timeline"), display: detailsSections.some((row) => row.id === "timeline") ? "block" : "none" }}>
+                <div style={detailsSectionWrap("timeline")}>
                   <EDCard title="Timeline" action={<Btn size="sm" variant="ghost" onClick={() => { setTab("Planning"); setPlanningPanel("runsheet"); }}>Open</Btn>}>
                     {sortedTimelineItems.length ? sortedTimelineItems.slice(0, 8).map((item) => (
                       <EDDetailRow key={item.id} label={item.time || "Time"} value={item.event || item.label || "Moment"} />
                     )) : <div style={{ fontSize: 13, color: C.muted }}>No timeline items yet.</div>}
                   </EDCard>
                 </div>
-                <div style={{ order: detailsSections.findIndex((row) => row.id === "equipment"), display: detailsSections.some((row) => row.id === "equipment") ? "block" : "none" }}>
+                <div style={detailsSectionWrap("equipment")}>
                   <EDCard title="Equipment">
                     {assignedGear.length ? assignedGear.slice(0, 10).map((item) => (
                       <EDDetailRow key={item.id} label={item.name} value={item.packQty > 1 ? `x${item.packQty}` : "Assigned"} />
                     )) : <div style={{ fontSize: 13, color: C.muted }}>No gear assigned yet.</div>}
                   </EDCard>
                 </div>
-                <div style={{ order: detailsSections.findIndex((row) => row.id === "staff"), display: detailsSections.some((row) => row.id === "staff") ? "block" : "none" }}>
+                <div style={detailsSectionWrap("staff")}>
                   <EDCard title="Staff and crew">
                     {staffSummary.length ? staffSummary.map((name) => <div key={name} style={{ fontSize: 13, marginBottom: 6 }}>{name}</div>) : <div style={{ fontSize: 13, color: C.muted }}>No crew assigned yet.</div>}
                   </EDCard>
