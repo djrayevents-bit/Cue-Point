@@ -73,6 +73,8 @@ jobs:
         run: npm ci
       - name: Frontend npm audit
         run: npm audit --omit=dev
+      - name: Undefined identifier check
+        run: npm run lint
       - name: Gear and tag helper tests
         run: |
           node src/gearInventory.test.js
@@ -111,6 +113,7 @@ jobs:
           node src/eventPdfData.test.js
           node src/eventPdf.test.js
           node src/contractSigning.test.js
+          node src/portalCrash.test.js
           node src/crewCore.test.js
           node src/crewPdf.test.js
           node src/crewTokens.test.js
