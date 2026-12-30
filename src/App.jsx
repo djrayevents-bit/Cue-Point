@@ -47,6 +47,7 @@ import {
 import { allocateInvoiceNumber } from './invoiceAllocate';
 import { buildInvoicePdfBlob } from './invoicePdf';
 import { exportInvoicePdf } from './invoiceShare';
+import EventPdfMenu, { PortalPdfButtons } from './components/EventPdfMenu';
 import { sendInvoiceEmail } from './invoiceSend';
 import { unreadClientPortalCount } from './portalMessages';
 import { ListSearchField, FilterChipRow } from './components/ListSearchField';
@@ -16242,7 +16243,7 @@ const EventPackageEditorModal = ({ ev, onClose, onSave }) => {
 };
 
 const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTask }) => {
-  const { contracts, setContracts, invoices, setInvoices, staff, equipment, setEquipment, wardrobe, setWardrobe, requests, timelines, setTimelines, questionnaireAnswers, setQuestionnaireAnswers, questionnaireInstances, setQuestionnaireInstances, events, setEvents, rentals, customQuestionnaires, pricingPackages, addOns, timeFormat, portalTokens, setPortalTokens, dashboardTodos, timelineTemplates } = useApp();
+  const { contracts, setContracts, invoices, setInvoices, staff, equipment, setEquipment, wardrobe, setWardrobe, requests, timelines, setTimelines, questionnaireAnswers, setQuestionnaireAnswers, questionnaireInstances, setQuestionnaireInstances, events, setEvents, rentals, customQuestionnaires, pricingPackages, addOns, timeFormat, portalTokens, setPortalTokens, dashboardTodos, timelineTemplates, businesses, announcementScripts } = useApp();
   const { profile } = useProfile();
   const [portalInviteLog, setPortalInviteLog] = useLocalStorage("portalInviteLog", {});
   const isPhone = useIsPhoneViewport(768);
@@ -16274,6 +16275,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
   const [deleteContract, setDeleteContract] = useState(null);
   const [pdfContract, setPdfContract] = useState(null);
   const [pdfInvoice, setPdfInvoice] = useState(null);
+  const [showPdfMenu, setShowPdfMenu] = useState(false);
   const [deleteQuestionnaire, setDeleteQuestionnaire] = useState(null);
   const [showLogPay, setShowLogPay] = useState(false);
   const [logPayAmt, setLogPayAmt] = useState("");
@@ -17061,6 +17063,11 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                       background: "none", border: "none", color: C.text, fontWeight: 700, fontSize: 13,
                       cursor: "pointer", fontFamily: "inherit", borderTop: `1px solid ${C.border}`,
                     }}>Send to partner</button>
+                    <button type="button" onClick={() => { setPhoneMenuOpen(false); setShowPdfMenu(true); }} style={{
+                      display: "block", width: "100%", textAlign: "left", padding: "12px 14px",
+                      background: "none", border: "none", color: C.text, fontWeight: 700, fontSize: 13,
+                      cursor: "pointer", fontFamily: "inherit", borderTop: `1px solid ${C.border}`,
+                    }}>Export / PDF</button>
                   </div>
                 )}
               </div>
@@ -17108,6 +17115,22 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
               <Btn size="sm" variant="ghost" onClick={() => switchTab("Messages")}>Message</Btn>
               <Btn size="sm" variant="ghost" onClick={() => setSection && setSection("quicktexts")}>Quick Texts</Btn>
               <Btn size="sm" variant="ghost" onClick={() => setShowSendPartner(true)}>Send to partner</Btn>
+              <EventPdfMenu
+                event={ev}
+                profile={profile}
+                businesses={businesses}
+                staff={staff}
+                equipment={equipment}
+                packages={pricingPackages}
+                addOns={addOns}
+                timelines={timelines}
+                contracts={evContracts}
+                requests={requests}
+                questionnaireInstances={questionnaireInstances}
+                questionnaireAnswers={questionnaireAnswers}
+                announcementScripts={announcementScripts}
+                timeFormat={timeFormat}
+              />
               <Btn size="sm" onClick={() => onEdit(ev)}>Edit Event</Btn>
             </div>
           </div>
@@ -19823,6 +19846,32 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
       )}
       {pdfContract && <ContractPDFView contract={pdfContract} profile={profile} onClose={() => setPdfContract(null)} />}
       {pdfInvoice && <InvoicePDFView invoice={pdfInvoice} profile={profile} onClose={() => setPdfInvoice(null)} />}
+      {showPdfMenu && (
+        <div onClick={() => setShowPdfMenu(false)} style={{ position: "fixed", inset: 0, background: "rgba(15,15,20,0.45)", zIndex: 3000, display: "flex", alignItems: "flex-end", justifyContent: "center", padding: 16 }}>
+          <div onClick={(e) => e.stopPropagation()} style={{ width: "100%", maxWidth: 420, background: C.surfaceAlt, borderRadius: 16, padding: 16 }}>
+            <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 10, color: C.text }}>Export / PDF</div>
+            <EventPdfMenu
+              event={ev}
+              profile={profile}
+              businesses={businesses}
+              staff={staff}
+              equipment={equipment}
+              packages={pricingPackages}
+              addOns={addOns}
+              timelines={timelines}
+              contracts={evContracts}
+              requests={requests}
+              questionnaireInstances={questionnaireInstances}
+              questionnaireAnswers={questionnaireAnswers}
+              announcementScripts={announcementScripts}
+              timeFormat={timeFormat}
+              compact
+              buttonLabel="Choose a PDF"
+            />
+            <button type="button" onClick={() => setShowPdfMenu(false)} style={{ marginTop: 12, width: "100%", padding: "10px 12px", borderRadius: 12, border: `1px solid ${C.border}`, background: C.surface, fontWeight: 700, fontFamily: "inherit", cursor: "pointer" }}>Close</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -29812,7 +29861,7 @@ const PortalSpotifySearch = ({ placeholder, onAdd, brandColor, iStyle, eventId, 
 
 const portalContractCardStyle = { background: "#fff", border: "1px solid #E4E4E8", borderRadius: 14, padding: 20, boxShadow: "0 2px 8px #0001" };
 
-const PortalContractSection = ({ evContracts, iStyle, brandColor, onSignContract, setSection }) => {
+const PortalContractSection = ({ evContracts, iStyle, brandColor, onSignContract, setSection, event, profile }) => {
   const [sigName, setSigName] = React.useState("");
   const [sigClicked, setSigClicked] = React.useState(false);
   const [sigSubmitted, setSigSubmitted] = React.useState(false);
@@ -29832,6 +29881,9 @@ const PortalContractSection = ({ evContracts, iStyle, brandColor, onSignContract
   return (
     <div>
       {backBtn}
+      <div style={{ marginBottom: 12 }}>
+        <PortalPdfButtons event={event} profile={profile} contracts={evContracts} brand={brandColor} kinds={["contract"]} />
+      </div>
       <div style={{ ...portalContractCardStyle, marginBottom: 16 }}>
         <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 4 }}>{activeContract.name || activeContract.title || "Contract"}</div>
         <div style={{ fontSize: 12, color: "#71717A", marginBottom: 12 }}>Sent {activeContract.sent || "—"}</div>

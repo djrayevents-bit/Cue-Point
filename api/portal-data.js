@@ -70,7 +70,7 @@ const applyClientSignature = (contract, { signerName, signatureData, signedAt })
     action: `Signed by ${signerName}`,
     color: "#16A34A",
   };
-  return {
+  const signed = {
     ...contract,
     status: "Signed",
     signed: when,
@@ -80,6 +80,27 @@ const applyClientSignature = (contract, { signerName, signatureData, signedAt })
     signatureDrawn: true,
     ...(signatureData != null ? { signatureData } : {}),
     openLog: [...(Array.isArray(contract.openLog) ? contract.openLog : []), logEntry],
+  };
+  if (signed.signedSnapshot && signed.signedSnapshot.filledBody != null) return signed;
+  return {
+    ...signed,
+    signedSnapshot: {
+      filledBody: contract.filledBody || contract.content || "",
+      name: contract.name || contract.title || "Contract",
+      client: contract.client || "",
+      email: contract.email || contract.clientEmail || "",
+      event: contract.event || contract.eventName || "",
+      eventDate: contract.eventDate || "",
+      value: contract.value ?? contract.total ?? null,
+      headerConfig: contract.headerConfig || null,
+      signedBy: signerName,
+      signedAt: when,
+      signatureData: signatureData != null ? signatureData : (contract.signatureData || null),
+      djSigned: !!contract.djSigned,
+      djSignedBy: contract.djSignedBy || null,
+      djSignedDate: contract.djSignedDate || null,
+      frozenAt: new Date().toISOString(),
+    },
   };
 };
 

@@ -106,6 +106,8 @@ jobs:
           node src/clientDirectory.test.js
           node src/invoiceCore.test.js
           node src/invoicePdf.test.js
+          node src/eventPdfData.test.js
+          node src/eventPdf.test.js
       - name: Build
         run: npm run build
         env:
