@@ -1,5 +1,5 @@
 const assert = require("assert");
-const { sanitizeSignerName, sanitizeSignatureData, validateClientTypedSign, applyClientSignature } = require("./signature");
+const { sanitizeSignerName, sanitizeSignatureData, validateClientTypedSign, validateOwnerTypedSign, applyClientSignature } = require("./signature");
 
 assert.strictEqual(sanitizeSignerName("  Ada Lovelace  "), "Ada Lovelace");
 assert.strictEqual(sanitizeSignerName("x".repeat(250)).length, 200);
@@ -30,5 +30,24 @@ assert.strictEqual(signed.clientSignature.ip, "203.0.113.9");
 assert.strictEqual(signed.clientSignature.role, "client");
 assert.ok(signed.clientSignature.snapshotHash.length === 64);
 assert.strictEqual(signed.signedSnapshot.filledBody, "Terms");
+
+assert.strictEqual(validateOwnerTypedSign({
+  typedName: "Raymond Owner",
+  expectedName: "Raymond Owner",
+  consent: true,
+  confirmMismatch: false,
+}).ok, true);
+assert.strictEqual(validateOwnerTypedSign({
+  typedName: "Ray Other",
+  expectedName: "Raymond Owner",
+  consent: true,
+  confirmMismatch: false,
+}).ok, false);
+assert.strictEqual(validateOwnerTypedSign({
+  typedName: "Raymond Owner",
+  expectedName: "Raymond Owner",
+  consent: false,
+  confirmMismatch: false,
+}).ok, false);
 
 console.log("signature.test.js: all passed");

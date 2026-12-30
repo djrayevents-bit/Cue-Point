@@ -4,8 +4,16 @@ const { adminNotifyEmail } = require("./_lib/adminEmail");
 const { resolveEmailHtml } = require("./_lib/emailHtml");
 const { isPartnerUser, rejectUnlessOwner } = require("./_lib/partnerAccess");
 const { isRateLimited, clientIp } = require("./_lib/rateLimit");
-const { requestUserAgent, insertContractSignature } = require("./_lib/signature");
-const { ownerHasSigned } = require("./_lib/contractSigning");
+const { requestUserAgent, insertContractSignature, validateOwnerTypedSign } = require("./_lib/signature");
+const {
+  CONSENT_TEXT_VERSION,
+  applyOwnerSignature,
+  businessForContract,
+  hashContractSnapshot,
+  ownerExpectedName,
+  ownerHasSigned,
+  ownerPrefillFromBusiness,
+} = require("./_lib/contractSigning");
 const { isEmailOptedOutInStore } = require("./_lib/contactPrivacy");
 
 const CONTACT_KEYS = ["leads", "clients", "events", "djProfile", "rentals", "invoices", "staff"];
@@ -205,27 +213,100 @@ module.exports = async (req, res) => {
       return res.status(403).json({ error: "This account cannot sign as the owner." });
     }
     if (rejectUnlessOwner(res, user)) return;
-    const contractId = String(body.contractId || "").slice(0, 80);
-    const typedName = String(body.typedName || "").trim().slice(0, 200);
-    const snapshotHash = String(body.snapshotHash || "").trim().toLowerCase();
-    if (!contractId || !typedName || !/^[a-f0-9]{64}$/.test(snapshotHash)) {
-      return res.status(400).json({ error: "Missing signature audit fields" });
+    if (await isRateLimited(`owner-sign:${user.id}`, { limit: 20, windowMs: 60 * 1000 })) {
+      return res.status(429).json({ error: "Too many requests. Please wait a moment." });
     }
+    const contractId = String(body.contractId || "").slice(0, 80);
+    if (!contractId) {
+      return res.status(400).json({ error: "Missing contract" });
+    }
+
+    const { data: rows, error: loadErr } = await supabase
+      .from("user_data")
+      .select("key, value")
+      .eq("user_id", user.id)
+      .in("key", ["contracts", "businesses", "djProfile"]);
+    if (loadErr) return res.status(500).json({ error: "Could not load contracts" });
+
+    const byKey = {};
+    for (const row of rows || []) byKey[row.key] = row.value;
+    const contracts = Array.isArray(byKey.contracts) ? byKey.contracts : [];
+    const idx = contracts.findIndex((c) => String(c?.id) === String(contractId));
+    if (idx < 0) {
+      return res.status(404).json({ error: "Contract not found. Save the contract, then try signing again." });
+    }
+
+    const current = contracts[idx];
+    if (current.status === "Signed" && current.signedBy) {
+      return res.status(200).json({ ok: true, alreadySigned: true, contract: current, ownerHasSigned: ownerHasSigned(current) });
+    }
+    if (ownerHasSigned(current)) {
+      return res.status(200).json({ ok: true, alreadySigned: true, contract: current, ownerHasSigned: true });
+    }
+
+    const businesses = Array.isArray(byKey.businesses) ? byKey.businesses : [];
+    const profile = byKey.djProfile && typeof byKey.djProfile === "object" ? byKey.djProfile : {};
+    const business = businessForContract(businesses, current);
+    const expectedName = ownerExpectedName(business, profile);
+    const typed = validateOwnerTypedSign({
+      typedName: body.typedName || body.signerName,
+      expectedName,
+      consent: body.esignConsent === true || body.consent === true,
+      confirmMismatch: body.confirmNameMismatch === true,
+    });
+    if (!typed.ok) {
+      return res.status(400).json({ error: typed.error, mismatch: !!typed.mismatch });
+    }
+
+    const snapshotHash = hashContractSnapshot(current);
+    const clientHash = String(body.snapshotHash || "").trim().toLowerCase();
+    if (clientHash && clientHash !== snapshotHash) {
+      return res.status(409).json({ error: "This contract changed. Review the latest terms, then sign again." });
+    }
+
+    const prefill = ownerPrefillFromBusiness(business, profile);
+    const title = String(body.title || prefill.title || "Owner").slice(0, 80);
+    const signedAtIso = new Date().toISOString();
+    const signed = applyOwnerSignature(current, {
+      legalName: typed.typedName,
+      title,
+      consentVersion: CONSENT_TEXT_VERSION,
+    }, {
+      signedAt: signedAtIso,
+      ip: clientIp(req),
+      userAgent: requestUserAgent(req),
+      autoApplied: false,
+      nameMismatchConfirmed: !!typed.mismatch,
+    });
+    signed.requireOwnerSignature = true;
+    if (String(signed.status || "Draft") === "Draft") signed.status = "Awaiting Signature";
+
+    const merged = contracts.map((row, i) => (i === idx ? signed : row));
+    const { error: writeErr } = await supabase.from("user_data").upsert(
+      { user_id: user.id, key: "contracts", value: merged, updated_at: signedAtIso },
+      { onConflict: "user_id,key" },
+    );
+    if (writeErr) return res.status(500).json({ error: "Could not save signature" });
+
     await insertContractSignature(supabase, {
       user_id: user.id,
       contract_id: contractId,
       signer_role: "owner",
-      typed_name: typedName,
-      title: String(body.title || "").slice(0, 80) || null,
-      signed_at: body.signedAt || new Date().toISOString(),
+      typed_name: typed.typedName,
+      title: title || null,
+      signed_at: signedAtIso,
       ip: clientIp(req),
       user_agent: requestUserAgent(req),
-      consent_text_version: String(body.consentTextVersion || "esign-ueta-v1").slice(0, 40),
-      snapshot_hash: snapshotHash,
-      event_id: body.eventId != null ? String(body.eventId) : null,
-      rental_id: body.rentalId != null ? String(body.rentalId) : null,
+      consent_text_version: CONSENT_TEXT_VERSION,
+      snapshot_hash: signed.ownerSignature.snapshotHash,
+      event_id: current.eventId != null ? String(current.eventId) : (current.linkedEventId != null ? String(current.linkedEventId) : null),
+      rental_id: current.rentalId != null ? String(current.rentalId) : null,
     });
-    return res.status(200).json({ ok: true, ownerHasSigned: ownerHasSigned({ djSigned: true, ownerSignature: { typedName, snapshotHash } }) });
+    return res.status(200).json({
+      ok: true,
+      contract: signed,
+      ownerHasSigned: ownerHasSigned(signed),
+    });
   }
 
   if (await isRateLimited(`send-email:${user.id}`, { limit: 10, windowMs: 60 * 1000 })) {
