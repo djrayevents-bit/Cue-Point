@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { BRAND_FONT, LIGHT_THEME as C } from "../brand";
 import { emptyBusiness, ensureBusinessList } from "../businesses";
+import { CONSENT_TEXT, CONSENT_TEXT_VERSION, SIGNATURE_FONT, ownerSignatureReady } from "../contractSigning";
 
 const fieldStyle = {
   width: "100%",
@@ -147,6 +148,61 @@ export function BusinessProfiles({ businesses, setBusinesses, profile }) {
                       <option>Net 15</option>
                       <option>Net 30</option>
                     </select>
+                  </Field>
+                  <Field label="Owner contract signature">
+                    <p style={{ margin: "0 0 8px", fontSize: 12, color: C.muted, lineHeight: 1.45 }}>
+                      Saved once per business. New contracts are signed with this name before they can be sent to a client.
+                    </p>
+                    <input
+                      aria-label={`${biz.name} owner legal name`}
+                      placeholder="Full legal name"
+                      value={biz.ownerSignature?.legalName || ""}
+                      onChange={(e) => update(biz.id, {
+                        ownerSignature: {
+                          ...(biz.ownerSignature || {}),
+                          legalName: e.target.value,
+                          title: biz.ownerSignature?.title || `Owner, ${biz.documentBusinessName || biz.name || "Business"}`,
+                        },
+                      })}
+                      style={{ ...fieldStyle, marginBottom: 8 }}
+                    />
+                    <input
+                      aria-label={`${biz.name} owner title`}
+                      placeholder="Title, e.g. Owner, DJ Ray Events"
+                      value={biz.ownerSignature?.title || ""}
+                      onChange={(e) => update(biz.id, {
+                        ownerSignature: {
+                          ...(biz.ownerSignature || {}),
+                          legalName: biz.ownerSignature?.legalName || "",
+                          title: e.target.value,
+                        },
+                      })}
+                      style={{ ...fieldStyle, marginBottom: 8 }}
+                    />
+                    <div style={{ minHeight: 56, border: `1px dashed ${C.border}`, borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 8, background: C.surfaceAlt }}>
+                      <span style={{ fontFamily: SIGNATURE_FONT, fontSize: 26, color: C.accent }}>
+                        {biz.ownerSignature?.legalName || "Signature preview"}
+                      </span>
+                    </div>
+                    <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, color: C.text, lineHeight: 1.45 }}>
+                      <input
+                        type="checkbox"
+                        checked={!!biz.ownerSignature?.consentedAt}
+                        onChange={(e) => update(biz.id, {
+                          ownerSignature: {
+                            legalName: biz.ownerSignature?.legalName || "",
+                            title: biz.ownerSignature?.title || `Owner, ${biz.documentBusinessName || biz.name || "Business"}`,
+                            consentedAt: e.target.checked ? new Date().toISOString() : null,
+                            consentVersion: CONSENT_TEXT_VERSION,
+                          },
+                        })}
+                        style={{ marginTop: 3 }}
+                      />
+                      <span>{CONSENT_TEXT}</span>
+                    </label>
+                    <p style={{ margin: "8px 0 0", fontSize: 12, color: ownerSignatureReady(biz) ? C.green : C.muted }}>
+                      {ownerSignatureReady(biz) ? "Owner signature is ready for new contracts." : "Enter your legal name and consent before contracts can be sent."}
+                    </p>
                   </Field>
                   <Field label="Sales tax">
                     <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: C.text, marginBottom: 8 }}>

@@ -8,6 +8,7 @@ import {
   contractWasSent,
 } from "./contractSnapshot.js";
 import { formatPdfDate, safePdfFilename } from "./pdfToolkit.js";
+import { canShowContractOnPortal, publicSignatureAudit } from "./contractSigning.js";
 
 export const COPY_OWNER = "owner";
 export const COPY_CLIENT = "client";
@@ -53,7 +54,7 @@ export function filterContactsForCopy(contacts, audience) {
 export function contractsForCopy(contracts, audience) {
   const list = Array.isArray(contracts) ? contracts : [];
   if (!isClientCopy(audience)) return list;
-  return list.filter((c) => contractWasSent(c));
+  return list.filter((c) => contractWasSent(c) && canShowContractOnPortal(c));
 }
 
 function songLine(song) {
@@ -264,6 +265,8 @@ export function buildContractModels({
       copyLabel: clientCopy ? "Client copy" : "My copy",
       eventName: event?.name || view.event || "Event",
       ...view,
+      ownerSignature: publicSignatureAudit(view.ownerSignature, { clientCopy }) || view.ownerSignature || null,
+      clientSignature: publicSignatureAudit(view.clientSignature, { clientCopy }) || view.clientSignature || null,
       valueLabel: view.value != null && view.value !== "" ? moneyish(view.value) : "",
       watermark: view.signed ? "" : "DRAFT / UNSIGNED",
     };

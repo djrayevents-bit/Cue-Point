@@ -6,7 +6,9 @@ import { invoicePaidAmount } from "../eventMoney";
 import { formatInvoiceNumber } from "../invoiceCore";
 import { buildInvoicePdfBlob } from "../invoicePdf";
 import { exportInvoicePdf } from "../invoiceShare";
-import { EsignConsent, FormConsent, PrivacyTermsNotice, PublicLegalFooter, useDocumentTitle, useSessionConsent } from "./PublicLegal";
+import { FormConsent, PrivacyTermsNotice, PublicLegalFooter, useDocumentTitle, useSessionConsent } from "./PublicLegal";
+import { TypedSignatureForm, SignatureAuditBlock } from "./TypedSignatureForm";
+import { auditLine } from "../contractSigning";
 import SignaturePad from "./SignaturePad";
 import { HANDOFF_CONDITION_LABEL, formatHandoffStamp } from "../rentalHandoff";
 
@@ -145,11 +147,11 @@ export default function ClientRentalPortalUI({
   const clientName = rental?.client || "Renter";
   const days = daysUntil(rental?.startDate);
   const [navOpen, setNavOpen] = useState(false);
-  const [signName, setSignName] = useState(clientName || "");
-  const [signDrawn, setSignDrawn] = useState(false);
+  const [signName, setSignName] = useState("");
   const [signing, setSigning] = useState(false);
   const [signErr, setSignErr] = useState("");
   const [esignConsent, setEsignConsent] = useState(false);
+  const [confirmMismatch, setConfirmMismatch] = useState(false);
   const [handoffKind, setHandoffKind] = useState("checkout");
   const [handoffName, setHandoffName] = useState(clientName || "");
   const [handoffSig, setHandoffSig] = useState("");
@@ -214,7 +216,7 @@ export default function ClientRentalPortalUI({
   const dateLine = [fmtDate(rental?.startDate, { month: "short", day: "numeric", year: "numeric" }), fmtDate(rental?.endDate, { month: "short", day: "numeric", year: "numeric" })].filter(Boolean).join(" → ");
 
   const handleSign = async () => {
-    if (!contract || !signDrawn || !String(signName).trim() || !esignConsent) return;
+    if (!contract || !String(signName).trim() || !esignConsent) return;
     setSigning(true);
     setSignErr("");
     try {
@@ -222,6 +224,8 @@ export default function ClientRentalPortalUI({
         contractId: contract.id,
         signerName: String(signName).trim(),
         signedAt: new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }),
+        esignConsent: true,
+        confirmNameMismatch: confirmMismatch,
       });
     } catch (e) {
       setSignErr(e?.message || "Could not save signature.");
@@ -474,8 +478,25 @@ export default function ClientRentalPortalUI({
         <Card>
           <div style={{ fontWeight: 800, fontSize: 16, color: "#16A34A", marginBottom: 6 }}>Signed</div>
           <div style={{ fontSize: 13, color: "#6B6B76", marginBottom: 12 }}>
-            Signed by <strong style={{ color: "#16161A" }}>{contract.signedBy}</strong>
+            Signed by <strong style={{ color: "#16161A" }}>{contract.clientSignature?.typedName || contract.signedBy}</strong>
             {contract.signedAt ? ` on ${contract.signedAt}` : ""}
+          </div>
+          {contract.legacyClientSignature ? <div style={{ fontSize: 12, color: "#6B6B76", marginBottom: 12 }}>signed before typed-signature update</div> : null}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20, marginBottom: 12 }}>
+            <SignatureAuditBlock
+              heading="Owner"
+              typedName={contract.ownerSignature?.typedName || contract.djSignedBy || ""}
+              subtitle={contract.ownerSignature?.title || ""}
+              signed={!!(contract.djSigned || contract.ownerSignature?.typedName)}
+              audit={auditLine(contract.ownerSignature, { clientCopy: true, legacy: !!contract.legacyOwnerSignature })}
+              unsignedLabel="Awaiting owner signature"
+            />
+            <SignatureAuditBlock
+              heading="Client"
+              typedName={contract.clientSignature?.typedName || contract.signedBy || ""}
+              signed
+              audit={auditLine(contract.clientSignature, { clientCopy: true, legacy: !!contract.legacyClientSignature })}
+            />
           </div>
           {contract.filledBody && (
             <div style={{
@@ -502,47 +523,36 @@ export default function ClientRentalPortalUI({
               dangerouslySetInnerHTML={{ __html: contractBodyHtml(contract.filledBody) }}
             />
           )}
-          <label htmlFor="rental-sign-name" style={{ display: "block", fontSize: 11, fontWeight: 700, color: "#4B4B55", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>Full legal name</label>
-          <input
-            id="rental-sign-name"
-            value={signName}
-            onChange={(e) => setSignName(e.target.value)}
-            style={{
-              width: "100%", boxSizing: "border-box", padding: "11px 12px", marginBottom: 12,
-              border: "1px solid #E4E4EA", borderRadius: BRAND_RADIUS.field, fontFamily: FONT, fontSize: 14,
-            }}
-          />
-          <div id="rental-sign-preview-label" style={{ fontSize: 11, fontWeight: 700, color: "#4B4B55", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>Signature</div>
-          <button
-            type="button"
-            aria-labelledby="rental-sign-preview-label"
-            onClick={() => setSignDrawn(true)}
-            style={{
-              width: "100%", height: 88, borderRadius: 12, border: `2px dashed ${signDrawn ? brand : "#E4E4EA"}`,
-              display: "grid", placeItems: "center", cursor: "pointer", marginBottom: 14,
-              background: signDrawn ? tint(brand, 0.06) : "#FAFAFB",
-            }}
-          >
-            {signDrawn && signName
-              ? <span style={{ fontFamily: "cursive", fontSize: 30, color: brand }}>{signName}</span>
-              : <span style={{ color: "#4B4B55", fontSize: 13 }}>Activate to sign</span>}
-          </button>
-          <div style={{ marginBottom: 12 }}>
-            <EsignConsent id="rental-esign-consent" checked={esignConsent} onChange={setEsignConsent} />
-          </div>
-          {signErr && <div role="alert" aria-live="polite" style={{ color: "#B91C1C", fontSize: 13, marginBottom: 10 }}>{signErr}</div>}
-          <button
-            type="button"
-            disabled={signing || !signDrawn || !String(signName).trim() || !esignConsent}
-            onClick={handleSign}
-            style={{
-              width: "100%", padding: "13px 16px", border: "none", borderRadius: 12,
-              background: brand, color: "#fff", fontWeight: 800, fontSize: 14, fontFamily: FONT,
-              cursor: signing ? "wait" : "pointer", opacity: (signing || !signDrawn || !String(signName).trim() || !esignConsent) ? 0.6 : 1,
-            }}
-          >
-            {signing ? "Saving…" : "Sign agreement"}
-          </button>
+          {!(contract.djSigned || contract.ownerSignature?.typedName) ? (
+            <div style={{ fontSize: 13, color: "#6B6B76" }}>Your DJ needs to sign first. Check back shortly.</div>
+          ) : (
+            <>
+              <div style={{ marginBottom: 16 }}>
+                <SignatureAuditBlock
+                  heading="Owner"
+                  typedName={contract.ownerSignature?.typedName || contract.djSignedBy || ""}
+                  subtitle={contract.ownerSignature?.title || ""}
+                  signed
+                  audit={auditLine(contract.ownerSignature, { clientCopy: true, legacy: !!contract.legacyOwnerSignature })}
+                />
+              </div>
+              <TypedSignatureForm
+                contract={contract}
+                typedName={signName}
+                onTypedName={(value) => { setSignName(value); setConfirmMismatch(false); }}
+                consent={esignConsent}
+                onConsent={setEsignConsent}
+                confirmMismatch={confirmMismatch}
+                onConfirmMismatch={setConfirmMismatch}
+                error={signErr}
+                saving={signing}
+                brandColor={brand}
+                consentId="rental-esign-consent"
+                submitLabel="Sign agreement"
+                onSubmit={handleSign}
+              />
+            </>
+          )}
         </Card>
       )}
     </div>

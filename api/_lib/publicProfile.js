@@ -180,11 +180,14 @@ function publicPortalEvent(event) {
   return out;
 }
 
+const { canShowContractOnPortal, publicSignatureAudit, isLegacyClientSignature, isLegacyOwnerSignature } = require("./contractSigning");
+
 function contractWasSentToClient(contract) {
-  if (!contract || typeof contract !== "object") return false;
-  if (contract.status === "Signed" || contract.signedBy || contract.signed) return true;
-  if (contract.sent) return true;
-  return String(contract.status || "Draft") !== "Draft";
+  return canShowContractOnPortal(contract);
+}
+
+function publicClientSignature(signature) {
+  return publicSignatureAudit(signature, { clientCopy: true });
 }
 
 function publicSignedSnapshot(snapshot) {
@@ -204,6 +207,9 @@ function publicSignedSnapshot(snapshot) {
     djSigned: !!snapshot.djSigned,
     djSignedBy: snapshot.djSignedBy || null,
     djSignedDate: snapshot.djSignedDate || null,
+    ownerSignature: snapshot.ownerSignature || null,
+    clientSignature: snapshot.clientSignature || null,
+    snapshotHash: snapshot.snapshotHash || snapshot.ownerSignature?.snapshotHash || null,
   };
 }
 
@@ -228,6 +234,11 @@ function publicPortalContract(contract) {
     djSigned: !!contract.djSigned,
     djSignedBy: contract.djSignedBy || null,
     djSignedDate: contract.djSignedDate || null,
+    ownerSignature: publicClientSignature(snapshot?.ownerSignature || contract.ownerSignature),
+    clientSignature: publicClientSignature(snapshot?.clientSignature || contract.clientSignature),
+    legacyClientSignature: isLegacyClientSignature(contract),
+    legacyOwnerSignature: isLegacyOwnerSignature(contract),
+    snapshotHash: snapshot?.snapshotHash || contract.ownerSignature?.snapshotHash || contract.clientSignature?.snapshotHash || null,
     headerConfig: contract.headerConfig || null,
     eventId: contract.eventId || contract.linkedEventId || null,
     event: contract.event || contract.eventName || "",

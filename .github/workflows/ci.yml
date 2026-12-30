@@ -41,6 +41,7 @@ jobs:
           node _lib/equipmentTags.test.js
           node _lib/safeOrigin.test.js
           node _lib/signature.test.js
+          node _lib/contractSigning.test.js
           node _lib/publicProfile.test.js
           node _lib/portalMessages.test.js
           node _lib/cueSuggestions.test.js
@@ -108,6 +109,7 @@ jobs:
           node src/invoicePdf.test.js
           node src/eventPdfData.test.js
           node src/eventPdf.test.js
+          node src/contractSigning.test.js
       - name: Build
         run: npm run build
         env:

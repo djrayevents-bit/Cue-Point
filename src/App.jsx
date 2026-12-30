@@ -182,6 +182,16 @@ import { defaultQuickTextRecipient } from './quickTextRecipient';
 import { calendarReminderOpenTarget } from './calendarTaskNav';
 import { BusinessSwitcher, BusinessSelect } from './components/BusinessSwitcher';
 import { BusinessProfiles } from './components/BusinessProfiles';
+import { TypedSignatureForm, SignatureAuditBlock } from './components/TypedSignatureForm';
+import {
+  auditLine,
+  canSendContract,
+  isLegacyClientSignature,
+  isLegacyOwnerSignature,
+  ownerHasSigned,
+  ownerSignatureReady,
+  reconcileOwnerSignature,
+} from './contractSigning';
 import {
   EsignConsent, FormConsent, PrivacyTermsNotice, PublicLegalFooter, SkipToMain, useDocumentTitle,
 } from './components/PublicLegal';
@@ -1476,7 +1486,72 @@ const AppProvider = ({ children }) => {
   const setProposalsOwned = React.useMemo(() => wrapStamp(setProposals, createIdRef), [wrapStamp, setProposals]);
   const setRentalsOwned = React.useMemo(() => wrapStamp(setRentals, rentalCreateIdRef), [wrapStamp, setRentals]);
   const setInvoicesOwned = React.useMemo(() => wrapStamp(setInvoices, createIdRef, inheritFromEventOrRental), [wrapStamp, setInvoices, inheritFromEventOrRental]);
-  const setContractsOwned = React.useMemo(() => wrapStamp(setContracts, createIdRef, inheritFromEventOrRental), [wrapStamp, setContracts, inheritFromEventOrRental]);
+  const setContractsOwned = React.useCallback((updater) => {
+    setContracts((prev) => {
+      const incoming = typeof updater === "function" ? updater(prev) : updater;
+      const next = mergeScopedBusinessWrite(prev, incoming, activeBusinessIdRef.current, createIdRef.current);
+      if (!Array.isArray(next)) return next;
+      const partner = isPartnerUser(window.__currentUser);
+      const audit = window.__cuepointOwnerSignAudit || {};
+      return next.map((row) => {
+        if (!row || typeof row !== "object") return row;
+        const stamped = row.businessId ? row : stampNew(row, inheritFromEventOrRental(row, prev) || createIdRef.current);
+        const previous = (prev || []).find((c) => String(c?.id) === String(stamped.id)) || null;
+        const isNew = !previous;
+        const termsOrSendChanged = !previous
+          || previous.filledBody !== stamped.filledBody
+          || previous.content !== stamped.content
+          || previous.client !== stamped.client
+          || previous.name !== stamped.name
+          || previous.value !== stamped.value
+          || previous.status !== stamped.status
+          || previous.sent !== stamped.sent;
+        const needsOwnerSign = stamped.status !== "Signed" && !stamped.signedBy && !ownerHasSigned(stamped);
+        const draftNeedsSign = needsOwnerSign && (stamped.requireOwnerSignature || String(stamped.status || "Draft") === "Draft");
+        if (!isNew && !termsOrSendChanged && !draftNeedsSign) return stamped;
+        return reconcileOwnerSignature(stamped, {
+          businesses: businessListRef.current,
+          partner,
+          previous,
+          audit,
+        });
+      });
+    });
+  }, [setContracts, inheritFromEventOrRental, stampNew]);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const headers = await getEmailHeaders();
+        if (!headers.Authorization) return;
+        const res = await fetch("/api/send-email", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ action: "ownerSignMeta" }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!cancelled && data?.ok) {
+          window.__cuepointOwnerSignAudit = {
+            ip: data.ip || "",
+            userAgent: data.userAgent || "",
+            signedAt: data.signedAt || new Date().toISOString(),
+          };
+        }
+      } catch { /* owner IP is optional until the next save */ }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  const ownerSignatureFingerprint = (businessList || [])
+    .map((biz) => `${biz.id}:${biz.ownerSignature?.legalName || ""}:${biz.ownerSignature?.title || ""}:${biz.ownerSignature?.consentedAt || ""}`)
+    .join("|");
+  React.useEffect(() => {
+    if (isPartnerUser(window.__currentUser)) return;
+    const ready = (businessListRef.current || []).some((biz) => ownerSignatureReady(biz));
+    if (!ready) return;
+    setContractsOwned((prev) => prev);
+  }, [ownerSignatureFingerprint]); // eslint-disable-line react-hooks/exhaustive-deps
   const setMeetingsOwned = React.useMemo(() => wrapStamp(setMeetings, createIdRef), [wrapStamp, setMeetings]);
   const setActiveBusinessIdSafe = React.useCallback((next) => {
     flushLocalUserEdits();
@@ -6714,7 +6789,7 @@ const ClientDetailModal = ({ client, onClose, setSection }) => {
 };
 
 const NewContractModal = ({ onClose, onSave, preSelectedTemplateId = null, preSelectedEventId = null }) => {
-  const { clients, events, customEventTypes, contractTemplates, timeFormat, portalTokens, setPortalTokens } = useApp();
+  const { clients, events, customEventTypes, contractTemplates, timeFormat, portalTokens, setPortalTokens, businesses } = useApp();
   const { profile } = useProfile();
 
   const [step, setStep] = useState(preSelectedTemplateId ? 2 : 1); // skip step 1 if template pre-selected
@@ -6862,12 +6937,20 @@ const NewContractModal = ({ onClose, onSave, preSelectedTemplateId = null, preSe
       openLog: [{ time: today, action: asDraft ? "Contract created as draft" : "Contract ready to send", color: asDraft ? C.muted : C.accent }],
     };
     if (!asDraft) {
+      const biz = (businesses || []).find((b) => String(b.id) === String(linkedEv?.businessId)) || (businesses || [])[0];
+      if (!ownerSignatureReady(biz)) {
+        onSave({ ...payload, status: "Draft" });
+        onClose();
+        return;
+      }
+    }
+    onSave(payload);
+    if (!asDraft) {
       try {
         const url = getEventPortalShareUrl(profile, selectedEventId, portalTokens, setPortalTokens);
         if (url) navigator.clipboard?.writeText(url);
       } catch { /* ignore */ }
     }
-    onSave(payload);
     onClose();
   };
 
@@ -7025,8 +7108,13 @@ const NewContractModal = ({ onClose, onSave, preSelectedTemplateId = null, preSe
                 </div>
               )}
               <div style={{ marginTop: 16, background: C.accent + "08", border: `1px solid ${C.accent}25`, borderRadius: 10, padding: "12px 14px", fontSize: 12, color: C.muted, lineHeight: 1.7 }}>
-                 <strong>How it works:</strong> Save as Draft to finish later, or Save & Get Link to copy the <strong>client portal URL</strong> (DJ-sign first, then share that portal link — never a #/sign URL).
+                 <strong>How it works:</strong> Save as Draft to finish later, or Save & Copy Portal Link. Your saved owner signature is applied automatically before the contract can be sent.
               </div>
+              {!(businesses || []).some((biz) => ownerSignatureReady(biz)) && (
+                <div style={{ marginTop: 10, background: C.yellow + "12", border: `1px solid ${C.yellow}30`, borderRadius: 8, padding: "9px 14px", fontSize: 12, color: C.yellow }}>
+                  Set up your owner signature in Settings → Account & Brand before sending. Until then, Save & Copy Portal Link keeps this as a draft.
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -7293,24 +7381,32 @@ const CuePointDocHeader = ({ profile, headerConfig, icon, compact, docTitle }) =
 };
 const CuePointContractDocHeader = CuePointDocHeader;
 
-const CuePointContractSignatures = ({ clientName, clientEmail, providerName, businessName, clientSigned, signedDate, awaiting }) => (
+const CuePointContractSignatures = ({
+  clientName, clientEmail, providerName, businessName, clientSigned, signedDate, awaiting,
+  ownerSigned, ownerAudit, clientAudit, clientCopy = false,
+}) => (
   <div style={{ marginTop: 36, paddingTop: 28, borderTop: "1px solid #D4D4D8", fontFamily: CONTRACT_DOC_SERIF }}>
     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 40 }}>
-      <div>
-        <div style={{ borderBottom: clientSigned ? "1.5px solid #18181B" : "1.5px solid #A1A1AA", minHeight: 36, marginBottom: 8 }} />
-        <div style={{ fontWeight: 800, fontSize: 15, color: "#18181B" }}>{clientName || "Client"}</div>
-        <div style={{ fontSize: 12, color: "#71717A", marginTop: 3, fontFamily: BRAND_FONT }}>
-          Client{clientEmail ? ` · ${clientEmail}` : ""}
-          {clientSigned && signedDate ? ` · Signed ${signedDate}` : ""}
-          {awaiting && !clientSigned ? " · Awaiting signature" : ""}
-        </div>
-      </div>
-      <div>
-        <div style={{ borderBottom: "2px solid #18181B", minHeight: 36, marginBottom: 8 }} />
-        <div style={{ fontWeight: 800, fontSize: 15, color: "#18181B" }}>{providerName || businessName || "Service Provider"}</div>
-        <div style={{ fontSize: 12, color: "#71717A", marginTop: 3, fontFamily: BRAND_FONT }}>{businessName || "Service Provider"}</div>
-      </div>
+      <SignatureAuditBlock
+        heading="Client"
+        typedName={clientSigned ? (clientName || "Client") : ""}
+        subtitle={`Client${clientEmail ? ` · ${clientEmail}` : ""}${clientSigned && signedDate ? ` · Signed ${signedDate}` : ""}${awaiting && !clientSigned ? " · Awaiting signature" : ""}`}
+        signed={!!clientSigned}
+        audit={clientAudit}
+        unsignedLabel="Awaiting signature"
+        fontFamily={BRAND_FONT}
+      />
+      <SignatureAuditBlock
+        heading="Owner"
+        typedName={ownerSigned ? (providerName || businessName || "Service Provider") : ""}
+        subtitle={businessName || "Service Provider"}
+        signed={!!ownerSigned}
+        audit={ownerAudit}
+        unsignedLabel="Awaiting owner signature"
+        fontFamily={BRAND_FONT}
+      />
     </div>
+    {clientCopy ? null : null}
   </div>
 );
 
@@ -7613,13 +7709,16 @@ const ContractPDFView = ({ contract, profile: incomingProfile, onClose }) => {
             dangerouslySetInnerHTML={{ __html: bodyHtml }}
           />
           <CuePointContractSignatures
-            clientName={contract.signedBy || contract.client}
+            clientName={contract.clientSignature?.typedName || contract.signedBy || contract.client}
             clientEmail={contract.email}
-            providerName={contract.djSignedBy || profile?.fullName || profile?.djName || ""}
-            businessName={profile?.businessName || profile?.djName || ""}
+            providerName={contract.ownerSignature?.typedName || contract.djSignedBy || profile?.fullName || profile?.djName || ""}
+            businessName={contract.ownerSignature?.title || profile?.businessName || profile?.djName || ""}
             clientSigned={contract.status === "Signed"}
             signedDate={signedDate}
             awaiting={contract.status !== "Signed"}
+            ownerSigned={ownerHasSigned(contract) || !!contract.djSigned}
+            ownerAudit={auditLine(contract.ownerSignature, { legacy: isLegacyOwnerSignature(contract) })}
+            clientAudit={contract.status === "Signed" ? auditLine(contract.clientSignature, { legacy: isLegacyClientSignature(contract) }) : ""}
           />
         </div>
       </div>
@@ -18800,13 +18899,17 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                   flash("Link this contract to an event first.");
                   return;
                 }
+                if (!canSendContract(c)) {
+                  flash("Set up your owner signature in Settings → Account & Brand before sending this contract.");
+                  return;
+                }
                 const handle = djPortalHandle(profile);
                 const token = ensureTok(eventId);
                 const link = buildPortalEventLink(handle, eventId, token);
                 navigator.clipboard?.writeText(link);
                 if (c.status === "Draft") {
                   setContracts(prev => prev.map(x => x.id === c.id
-                    ? { ...x, status: "Awaiting Signature", eventId, linkedEventId: eventId, openLog: [...(x.openLog || []), { time: "Just now", action: "Portal link shared with client", color: C.accent }] }
+                    ? { ...x, status: "Awaiting Signature", sent: x.sent || new Date().toISOString().slice(0, 10), eventId, linkedEventId: eventId, openLog: [...(x.openLog || []), { time: "Just now", action: "Portal link shared with client", color: C.accent }] }
                     : x
                   ));
                 }
@@ -18845,13 +18948,14 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                           />
                         </Card>
                       </div>
-                    ) : c.djSigned && !justSigned ? (
+                    ) : (c.djSigned || ownerHasSigned(c)) && !justSigned ? (
                       <Card style={{ textAlign: "center", padding: 32 }}>
                         <h2 style={{ fontSize: 18, fontWeight: 900, marginBottom: 8 }}>You've Signed</h2>
                         <p style={{ color: C.muted, fontSize: 14, marginBottom: 16 }}>Waiting for <strong>{c.client}</strong> to sign. Share the client portal link below.</p>
                         <div style={{ background: C.green + "12", border: `1px solid ${C.green}30`, borderRadius: 10, padding: 14, marginBottom: 16, textAlign: "left" }}>
-                          <div style={{ color: C.green, fontWeight: 700, marginBottom: 4 }}>DJ Signed</div>
-                          <div style={{ color: C.mutedLight, fontSize: 13 }}>Signed by: <strong style={{ color: C.text }}>{c.djSignedBy}</strong> · {c.djSignedDate}</div>
+                          <div style={{ color: C.green, fontWeight: 700, marginBottom: 4 }}>Owner signed</div>
+                          <div style={{ color: C.mutedLight, fontSize: 13 }}>Signed by: <strong style={{ color: C.text }}>{c.ownerSignature?.typedName || c.djSignedBy}</strong> · {c.djSignedDate}</div>
+                          {isLegacyOwnerSignature(c) ? <div style={{ color: C.muted, fontSize: 12, marginTop: 4 }}>signed before typed-signature update</div> : null}
                         </div>
                         <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
                           <Btn onClick={() => copyPortalForContract(c)}>Copy Portal Link</Btn>
@@ -18874,8 +18978,8 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                         <Card style={{ marginBottom: 16, background: C.accent + "08", border: `1px solid ${C.accent}25` }}>
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
                             <div>
-                              <div style={{ fontWeight: 700, fontSize: 14 }}>Sign as Service Provider</div>
-                              <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>You sign first, then share the portal link with {c.client}.</div>
+                              <div style={{ fontWeight: 700, fontSize: 14 }}>Owner signature required</div>
+                              <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>Set up your saved owner signature in Settings → Account & Brand. Contracts are signed automatically before they can go to {c.client}.</div>
                             </div>
                             <Btn size="sm" variant="ghost" onClick={() => setPdfContract(c)}>Export PDF</Btn>
                           </div>
@@ -18887,44 +18991,11 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                           />
                         </Card>
                         <Card>
-                          <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>Your Signature</div>
-                          <div style={{ fontSize: 12, color: C.muted, marginBottom: 16 }}>Sign as the service provider to authorize this contract.</div>
-                          <div style={{ marginBottom: 16 }}>
-                            <div style={{ fontSize: 11, color: C.muted, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>Full Legal Name</div>
-                            <input
-                              value={signatureName || profile?.djName || profile?.businessName || ""}
-                              onChange={e => setSignatureName(e.target.value)}
-                              placeholder={profile?.djName || profile?.businessName || "Your full name"}
-                              style={{ width: "100%", background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: BRAND_RADIUS.field, padding: "10px 14px", color: C.text, fontSize: 13, fontFamily: "inherit", outline: "none", boxSizing: "border-box" }}
-                            />
+                          <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>Owner signature not set up</div>
+                          <div style={{ fontSize: 13, color: C.muted, marginBottom: 16, lineHeight: 1.5 }}>
+                            Add your typed legal name, title, and electronic-signature consent in Settings → Account & Brand. After that, this contract is signed automatically and can be sent.
                           </div>
-                          <div style={{ marginBottom: 20 }}>
-                            <div style={{ fontSize: 11, color: C.muted, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>Signature Preview</div>
-                            <div onClick={() => setSignatureDrawn(true)}
-                              style={{ height: 90, background: signatureDrawn ? C.surface : C.surfaceAlt, border: `2px dashed ${signatureDrawn ? C.accent : C.border}`, borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
-                              {signatureDrawn && (signatureName || profile?.djName)
-                                ? <span style={{ fontFamily: "cursive", fontSize: 32, color: C.accent }}>{signatureName || profile?.djName}</span>
-                                : <span style={{ color: C.muted, fontSize: 13 }}>Click to sign</span>}
-                            </div>
-                          </div>
-                          <div style={{ display: "flex", gap: 12 }}>
-                            <Btn variant="ghost" onClick={() => setSigningContractId(null)}>Cancel</Btn>
-                            <Btn
-                              disabled={!signatureDrawn || !(signatureName || profile?.djName || profile?.businessName)}
-                              style={{ flex: 1, justifyContent: "center" }}
-                              onClick={() => {
-                                const today = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-                                const name = signatureName || profile?.djName || profile?.businessName || "";
-                                setContracts(prev => prev.map(x => String(x.id) === String(c.id)
-                                  ? { ...x, djSigned: true, djSignedBy: name, djSignedDate: today, openLog: [...(x.openLog || []), { time: "Just now", action: `Signed by ${name} (provider)`, color: C.accent }] }
-                                  : x));
-                                if (!signatureName) setSignatureName(name);
-                                setJustSigned(true);
-                                flash("Contract signed — copy the portal link for your client.");
-                              }}>
-                              Sign as Provider
-                            </Btn>
-                          </div>
+                          <Btn variant="ghost" onClick={() => setSigningContractId(null)}>Back</Btn>
                         </Card>
                       </div>
                     )}
@@ -18938,7 +19009,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                   <EDCard title="Contract">
                     {evContracts.length === 0 ? (
                       <div style={{ fontSize: 13, color: C.muted, marginBottom: 14, lineHeight: 1.5 }}>
-                        No contract for this event yet. Create one from a Templates blueprint, DJ-sign first, then share the portal link with your client.
+                        No contract for this event yet. Create one from a Templates blueprint. Your owner signature is applied automatically before you share the portal link.
                       </div>
                     ) : (
                       <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 14 }}>
@@ -18949,7 +19020,8 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                               <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>{c.name || "Event contract"}</div>
                               <div style={{ fontSize: 13, color: sc, fontWeight: 600, marginBottom: 8 }}>
                                 {c.status === "Signed" ? "Signed" : c.status}
-                                {c.djSigned && c.status !== "Signed" ? " · DJ signed — awaiting client" : ""}
+                                {(c.djSigned || ownerHasSigned(c)) && c.status !== "Signed" ? " · Owner signed — awaiting client" : ""}
+                                {!ownerHasSigned(c) && c.status !== "Signed" ? " · Owner signature needed" : ""}
                                 {c.signedDate || c.date ? ` · ${c.signedDate || c.date}` : ""}
                               </div>
                               {(c.total != null || c.value != null) && (
@@ -18958,11 +19030,11 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                                 </div>
                               )}
                               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                                {c.status !== "Signed" && !c.djSigned && (
-                                  <Btn size="sm" onClick={() => openDjSign(c)}>DJ Sign</Btn>
+                                {c.status !== "Signed" && !ownerHasSigned(c) && (
+                                  <Btn size="sm" onClick={() => openDjSign(c)}>Set up signature</Btn>
                                 )}
                                 {c.status !== "Signed" && (
-                                  <Btn size="sm" variant={c.djSigned ? undefined : "ghost"} onClick={() => copyPortalForContract(c)}>
+                                  <Btn size="sm" variant={ownerHasSigned(c) ? undefined : "ghost"} onClick={() => copyPortalForContract(c)}>
                                     Copy portal link
                                   </Btn>
                                 )}
@@ -19001,7 +19073,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                           openLog: c.openLog || [{ time: "Just now", action: "Contract created", color: C.accent }],
                         }, ...(prev || [])]);
                         setShowEventNewContract(false);
-                        flash("Contract created — DJ-sign, then copy the portal link.");
+                        flash("Contract created — owner signature is applied automatically when it is set up.");
                       }}
                     />
                   )}
@@ -24953,8 +25025,18 @@ const EquipmentRentals = ({ embedded = false, setSection }) => {
     } else setToast("Invoice saved. Add an email on the rental to send it.");
   };
   const sendContract = (rental) => {
+    const biz = (businesses || []).find((b) => String(b.id) === String(rental.businessId)) || (businesses || [])[0];
+    if (!ownerSignatureReady(biz)) {
+      setToast(`Set up the owner signature for ${biz?.name || "this business"} in Settings → Account & Brand before sending a contract.`);
+      return;
+    }
     if (rental.contractId) {
       refreshLinkedRentalDocs(rental);
+      const existing = (contracts || []).find((c) => String(c.id) === String(rental.contractId) || String(c.rentalId) === String(rental.id));
+      if (existing && !canSendContract(existing) && existing.status !== "Signed") {
+        setToast("This contract needs your owner signature before it can be sent.");
+        return;
+      }
       if (rental.email) openMailDraft(rental.email, "Gear rental agreement", "Your gear rental agreement is ready to sign.");
       setToast(rental.email ? "Contract updated and email opened again." : "Contract updated from the current rental.");
       return;
@@ -29863,11 +29945,11 @@ const portalContractCardStyle = { background: "#fff", border: "1px solid #E4E4E8
 
 const PortalContractSection = ({ evContracts, iStyle, brandColor, onSignContract, setSection, event, profile }) => {
   const [sigName, setSigName] = React.useState("");
-  const [sigClicked, setSigClicked] = React.useState(false);
   const [sigSubmitted, setSigSubmitted] = React.useState(false);
   const [sigError, setSigError] = React.useState("");
   const [sigSaving, setSigSaving] = React.useState(false);
   const [esignConsent, setEsignConsent] = React.useState(false);
+  const [confirmMismatch, setConfirmMismatch] = React.useState(false);
   const activeContract = evContracts[0];
 
   const backBtn = (
@@ -29904,52 +29986,61 @@ const PortalContractSection = ({ evContracts, iStyle, brandColor, onSignContract
         <div style={portalContractCardStyle}>
           <div style={{ textAlign: "center", padding: "16px 0" }}>
             <div style={{ fontWeight: 800, fontSize: 16, color: "#16A34A", marginBottom: 4 }}>Contract Signed</div>
-            <div style={{ fontSize: 13, color: "#71717A" }}>Signed by {activeContract.signedBy || sigName} on {activeContract.signed}</div>
+            <div style={{ fontSize: 13, color: "#71717A" }}>Signed by {activeContract.clientSignature?.typedName || activeContract.signedBy || sigName} on {activeContract.signed}</div>
+            {activeContract.legacyClientSignature ? <div style={{ fontSize: 12, color: "#71717A", marginTop: 6 }}>signed before typed-signature update</div> : null}
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24, marginTop: 8 }}>
+            <SignatureAuditBlock
+              heading="Owner"
+              typedName={activeContract.ownerSignature?.typedName || activeContract.djSignedBy || ""}
+              subtitle={activeContract.ownerSignature?.title || ""}
+              signed={!!(activeContract.djSigned || activeContract.ownerSignature?.typedName)}
+              audit={auditLine(activeContract.ownerSignature, { clientCopy: true, legacy: !!activeContract.legacyOwnerSignature })}
+              unsignedLabel="Awaiting owner signature"
+            />
+            <SignatureAuditBlock
+              heading="Client"
+              typedName={activeContract.clientSignature?.typedName || activeContract.signedBy || sigName}
+              signed
+              audit={auditLine(activeContract.clientSignature, { clientCopy: true, legacy: !!activeContract.legacyClientSignature })}
+            />
           </div>
         </div>
-      ) : !activeContract.djSigned ? (
+      ) : !(activeContract.djSigned || activeContract.ownerSignature?.typedName) ? (
         <div style={portalContractCardStyle}>
           <div style={{ textAlign: "center", padding: "12px 0", color: "#71717A", fontSize: 13 }}>
-            <div style={{ fontSize: 24, marginBottom: 8 }}></div>
             Your DJ needs to sign first. Check back shortly.
           </div>
         </div>
       ) : (
         <div style={portalContractCardStyle}>
           <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 16 }}>Sign This Contract</div>
-          <div style={{ marginBottom: 12 }}>
-            <label htmlFor="portal-sign-name" style={{ fontSize: 11, color: "#3F3F46", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", display: "block", marginBottom: 6 }}>Full Legal Name</label>
-            <input
-              id="portal-sign-name"
-              type="text"
-              autoComplete="name"
-              value={sigName}
-              onChange={e => setSigName(e.target.value)}
-              placeholder="Type your full name to sign"
-              style={{ ...iStyle, width: "100%", boxSizing: "border-box" }}
+          <div style={{ marginBottom: 16 }}>
+            <SignatureAuditBlock
+              heading="Owner"
+              typedName={activeContract.ownerSignature?.typedName || activeContract.djSignedBy || ""}
+              subtitle={activeContract.ownerSignature?.title || ""}
+              signed
+              audit={auditLine(activeContract.ownerSignature, { clientCopy: true, legacy: !!activeContract.legacyOwnerSignature })}
             />
           </div>
-          <div style={{ marginBottom: 16 }}>
-            <div id="portal-sign-preview-label" style={{ fontSize: 11, color: "#3F3F46", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", display: "block", marginBottom: 6 }}>Signature Preview</div>
-            <button type="button" onClick={() => setSigClicked(true)} aria-labelledby="portal-sign-preview-label"
-              style={{ width: "100%", height: 80, background: sigClicked ? "#F9F9FB" : "#FAFAFA", border: `2px dashed ${sigClicked ? "#16A34A" : "#E4E4E8"}`, borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
-              {sigClicked && sigName
-                ? <span style={{ fontFamily: "cursive", fontSize: 28, color: brandColor }}>{sigName}</span>
-                : <span style={{ color: "#3F3F46", fontSize: 13 }}>{sigClicked ? "Type your name above" : "Activate to sign"}</span>}
-            </button>
-          </div>
-          <div style={{ marginBottom: 16 }}>
-            <EsignConsent checked={esignConsent} onChange={setEsignConsent} id="event-esign-consent" />
-          </div>
-          {sigError && <div role="alert" aria-live="polite" style={{ fontSize: 12, color: "#DC2626", marginBottom: 12 }}>{sigError}</div>}
-          <button
-            type="button"
-            disabled={!sigName.trim() || !sigClicked || !esignConsent || sigSaving}
-            onClick={async () => {
+          <TypedSignatureForm
+            contract={activeContract}
+            typedName={sigName}
+            onTypedName={(value) => { setSigName(value); setConfirmMismatch(false); }}
+            consent={esignConsent}
+            onConsent={setEsignConsent}
+            confirmMismatch={confirmMismatch}
+            onConfirmMismatch={setConfirmMismatch}
+            error={sigError}
+            saving={sigSaving}
+            brandColor={brandColor}
+            inputStyle={iStyle}
+            consentId="event-esign-consent"
+            onSubmit={async () => {
               setSigError("");
               setSigSaving(true);
               try {
-                const today = new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
                 if (!onSignContract) {
                   setSigError("Signing is unavailable. Please refresh and try again.");
                   return;
@@ -29957,8 +30048,9 @@ const PortalContractSection = ({ evContracts, iStyle, brandColor, onSignContract
                 await onSignContract({
                   contractId: activeContract.id,
                   signerName: sigName.trim(),
-                  signedAt: today,
                   signatureData: null,
+                  esignConsent: true,
+                  confirmNameMismatch: confirmMismatch,
                 });
                 setSigSubmitted(true);
               } catch (e) {
@@ -29967,9 +30059,7 @@ const PortalContractSection = ({ evContracts, iStyle, brandColor, onSignContract
                 setSigSaving(false);
               }
             }}
-            style={{ width: "100%", padding: "14px", background: !sigName.trim() || !sigClicked || !esignConsent || sigSaving ? "#E4E4E8" : brandColor, color: !sigName.trim() || !sigClicked || !esignConsent || sigSaving ? "#3F3F46" : "#fff", border: "none", borderRadius: 10, fontWeight: 700, fontSize: 15, cursor: !sigName.trim() || !sigClicked || !esignConsent || sigSaving ? "not-allowed" : "pointer" }}>
-            {sigSaving ? "Saving…" : !sigName.trim() ? "Enter your name above" : !sigClicked ? "Activate the signature box first" : !esignConsent ? "Confirm electronic signature consent" : "Sign Contract"}
-          </button>
+          />
         </div>
       )}
     </div>
@@ -30030,7 +30120,7 @@ const StandaloneClientPortal = ({ eventId, token, djHandle, embedded = false, in
   };
 
   /** Narrow e-sign write — server updates only signature fields on the matching contract. */
-  const signPortalContract = async ({ contractId, signerName, signedAt, signatureData }) => {
+  const signPortalContract = async ({ contractId, signerName, signedAt, signatureData, esignConsent, confirmNameMismatch }) => {
     const res = await fetch("/api/portal-data", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -30042,6 +30132,8 @@ const StandaloneClientPortal = ({ eventId, token, djHandle, embedded = false, in
         signerName,
         signedAt,
         signatureData,
+        esignConsent: esignConsent === true,
+        confirmNameMismatch: confirmNameMismatch === true,
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -32032,13 +32124,15 @@ const StandaloneRentalPortal = ({ rentalId, token, djHandle, initialPage = null,
     }
   };
 
-  const onSignContract = async ({ contractId, signerName, signedAt, signatureData }) => {
+  const onSignContract = async ({ contractId, signerName, signedAt, signatureData, esignConsent, confirmNameMismatch }) => {
     const res = await fetch("/api/rental-questionnaire-data", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         rentalId, token, action: "signContract",
         contractId, signerName, signedAt, signatureData,
+        esignConsent: esignConsent === true,
+        confirmNameMismatch: confirmNameMismatch === true,
       }),
     });
     const payload = await res.json().catch(() => ({}));

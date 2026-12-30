@@ -11,6 +11,11 @@ import {
 } from "./eventPdfData.js";
 import { brandingProfileForRecord } from "./businesses.js";
 import {
+  auditLine,
+  isLegacyClientSignature,
+  isLegacyOwnerSignature,
+} from "./contractSigning.js";
+import {
   MARGIN,
   PAGE_W,
   createPdfDocument,
@@ -175,9 +180,25 @@ async function drawContractBody(ctx, model) {
   ctx.spacer(12);
 
   ctx.sectionTitle("Signatures");
+  const clientCopy = model.audience === "client";
+  const ownerSig = model.ownerSignature;
+  const clientSig = model.clientSignature;
+  if (model.djSigned || ownerSig?.typedName) {
+    ctx.paragraph(ownerSig?.typedName || model.djSignedBy || "Owner", { font: ctx.fonts.serif, size: 16 });
+    ctx.keyValue("Owner", [ownerSig?.typedName || model.djSignedBy, ownerSig?.title].filter(Boolean).join(", "));
+    ctx.keyValue("Owner signed", ownerSig?.signedAtDisplay || model.djSignedDate);
+    const ownerAudit = auditLine(ownerSig, { clientCopy, legacy: isLegacyOwnerSignature(model) });
+    if (ownerAudit) ctx.paragraph(ownerAudit, { color: ctx.colors.muted, size: 9 });
+  } else {
+    ctx.paragraph("Owner signature: awaiting signature", { color: ctx.colors.muted });
+  }
+  ctx.spacer(8);
   if (model.signed) {
-    ctx.keyValue("Client signer", model.signedBy || model.client);
-    ctx.keyValue("Signed", model.signedAt);
+    ctx.paragraph(clientSig?.typedName || model.signedBy || model.client, { font: ctx.fonts.serif, size: 16 });
+    ctx.keyValue("Client signer", clientSig?.typedName || model.signedBy || model.client);
+    ctx.keyValue("Signed", clientSig?.signedAtDisplay || model.signedAt);
+    const clientAudit = auditLine(clientSig, { clientCopy, legacy: isLegacyClientSignature(model) });
+    if (clientAudit) ctx.paragraph(clientAudit, { color: ctx.colors.muted, size: 9 });
     if (model.signatureData) {
       const img = await embedImage(ctx.pdfDoc, model.signatureData);
       if (img) {
@@ -190,12 +211,6 @@ async function drawContractBody(ctx, model) {
     }
   } else {
     ctx.paragraph("Client signature: awaiting signature", { color: ctx.colors.muted });
-  }
-  if (model.djSigned) {
-    ctx.keyValue("Provider signer", model.djSignedBy);
-    ctx.keyValue("Provider signed", model.djSignedDate);
-  } else {
-    ctx.paragraph("Provider signature: awaiting signature", { color: ctx.colors.muted });
   }
 }
 

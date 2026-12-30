@@ -12,7 +12,15 @@ const {
   publicQuestionnaireTemplate,
   publicQuestionnaireInstance,
 } = require("./_lib/publicProfile");
-const { sanitizeSignerName, sanitizeSignatureData, serverSignedAt } = require("./_lib/signature");
+const {
+  sanitizeSignatureData,
+  serverSignedAt,
+  requestUserAgent,
+  validateClientTypedSign,
+  applyClientSignature,
+  insertContractSignature,
+} = require("./_lib/signature");
+const { canShowContractOnPortal } = require("./_lib/contractSigning");
 const { appendPortalMessage, publicPortalMessage, publicPortalMessages } = require("./_lib/portalMessages");
 
 const supabase = createClient(
@@ -59,50 +67,6 @@ function publicDjProfile(profile) {
   }
   return out;
 }
-
-/** Only signature-related fields may be set from the portal. */
-const applyClientSignature = (contract, { signerName, signatureData, signedAt }) => {
-  const when = signedAt || new Date().toLocaleDateString("en-US", {
-    month: "long", day: "numeric", year: "numeric",
-  });
-  const logEntry = {
-    time: new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
-    action: `Signed by ${signerName}`,
-    color: "#16A34A",
-  };
-  const signed = {
-    ...contract,
-    status: "Signed",
-    signed: when,
-    signedDate: when,
-    signedAt: when,
-    signedBy: signerName,
-    signatureDrawn: true,
-    ...(signatureData != null ? { signatureData } : {}),
-    openLog: [...(Array.isArray(contract.openLog) ? contract.openLog : []), logEntry],
-  };
-  if (signed.signedSnapshot && signed.signedSnapshot.filledBody != null) return signed;
-  return {
-    ...signed,
-    signedSnapshot: {
-      filledBody: contract.filledBody || contract.content || "",
-      name: contract.name || contract.title || "Contract",
-      client: contract.client || "",
-      email: contract.email || contract.clientEmail || "",
-      event: contract.event || contract.eventName || "",
-      eventDate: contract.eventDate || "",
-      value: contract.value ?? contract.total ?? null,
-      headerConfig: contract.headerConfig || null,
-      signedBy: signerName,
-      signedAt: when,
-      signatureData: signatureData != null ? signatureData : (contract.signatureData || null),
-      djSigned: !!contract.djSigned,
-      djSignedBy: contract.djSignedBy || null,
-      djSignedDate: contract.djSignedDate || null,
-      frozenAt: new Date().toISOString(),
-    },
-  };
-};
 
 module.exports = async function handler(req, res) {
   applyCors(req, res, { methods: "POST, OPTIONS", headers: "Content-Type" });
@@ -166,7 +130,7 @@ module.exports = async function handler(req, res) {
     const thisEvent = (blob.events || []).find(e => String(e.id) === id) || null;
     const arr = (x) => Array.isArray(x) ? x : [];
     const tl  = blob.djTimelines || blob.timelines || {};
-    const contracts = arr(blob.contracts).filter(c => recordLinksToEvent(c, id)).map(publicPortalContract).filter(Boolean);
+    const contracts = arr(blob.contracts).filter(c => recordLinksToEvent(c, id) && canShowContractOnPortal(c)).map(publicPortalContract).filter(Boolean);
     const invoices = arr(blob.invoices).filter(i => recordLinksToEvent(i, id)).map(publicPortalInvoice).filter(Boolean);
     const questionnaireInstances = arr(blob.questionnaireInstances).filter(q =>
       recordLinksToEvent(q, id)
@@ -456,7 +420,6 @@ module.exports = async function handler(req, res) {
 
     if (action === "signContract") {
       const contractId = req.body?.contractId;
-      const signerName = sanitizeSignerName(req.body?.signerName);
       const signatureCheck = sanitizeSignatureData(req.body?.signatureData);
       if (!signatureCheck.ok) {
         return res.status(400).json({ error: signatureCheck.error });
@@ -464,11 +427,10 @@ module.exports = async function handler(req, res) {
       const signatureData = signatureCheck.value;
       const signedAt = serverSignedAt();
 
-      if (!contractId || !signerName) {
+      if (!contractId) {
         return res.status(400).json({ error: "Missing contractId or signerName" });
       }
 
-      const thisEvent = (blob.events || []).find(e => String(e.id) === id) || null;
       const existing = Array.isArray(blob.contracts) ? blob.contracts : [];
 
       const idx = existing.findIndex(c => String(c?.id) === String(contractId));
@@ -485,7 +447,23 @@ module.exports = async function handler(req, res) {
         return res.status(200).json({ ok: true, contract: publicPortalContract(current), alreadySigned: true });
       }
 
-      const updated = applyClientSignature(current, { signerName, signatureData, signedAt });
+      const typed = validateClientTypedSign(current, req.body || {});
+      if (!typed.ok) {
+        return res.status(400).json({ error: typed.error, mismatch: !!typed.mismatch });
+      }
+
+      const signedAtIso = new Date().toISOString();
+      const updated = applyClientSignature(current, {
+        signerName: typed.typedName,
+        signatureData,
+        signedAt,
+        audit: {
+          ip,
+          userAgent: requestUserAgent(req),
+          signedAt: signedAtIso,
+          nameMismatchConfirmed: !!typed.mismatch,
+        },
+      });
       const merged = existing.map((c, i) => (i === idx ? updated : c));
 
       const { error: writeErr } = await supabase.from("user_data").upsert(
@@ -493,6 +471,19 @@ module.exports = async function handler(req, res) {
         { onConflict: "user_id,key" }
       );
       if (writeErr) return res.status(500).json({ error: "Could not save" });
+
+      await insertContractSignature(supabase, {
+        user_id: djUserId,
+        contract_id: String(contractId),
+        signer_role: "client",
+        typed_name: typed.typedName,
+        signed_at: signedAtIso,
+        ip,
+        user_agent: requestUserAgent(req),
+        consent_text_version: updated.clientSignature.consentTextVersion,
+        snapshot_hash: updated.clientSignature.snapshotHash,
+        event_id: id,
+      });
 
       return res.status(200).json({ ok: true, contract: publicPortalContract(updated) });
     }

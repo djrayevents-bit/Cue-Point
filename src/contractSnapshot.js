@@ -38,6 +38,9 @@ export function freezeContractSnapshot(contract, extras = {}) {
       djSigned: extras.djSigned != null ? extras.djSigned : !!contract.djSigned,
       djSignedBy: extras.djSignedBy || contract.djSignedBy || null,
       djSignedDate: extras.djSignedDate || contract.djSignedDate || null,
+      ownerSignature: extras.ownerSignature || contract.ownerSignature || null,
+      clientSignature: extras.clientSignature || contract.clientSignature || null,
+      snapshotHash: extras.snapshotHash || contract.ownerSignature?.snapshotHash || contract.clientSignature?.snapshotHash || null,
       frozenAt: extras.frozenAt || new Date().toISOString(),
     },
   };
@@ -76,6 +79,9 @@ export function contractViewForPdf(contract) {
     djSigned: snap?.djSigned != null ? !!snap.djSigned : !!contract.djSigned,
     djSignedBy: snap?.djSignedBy || contract.djSignedBy || null,
     djSignedDate: snap?.djSignedDate || contract.djSignedDate || null,
+    ownerSignature: snap?.ownerSignature || contract.ownerSignature || null,
+    clientSignature: snap?.clientSignature || contract.clientSignature || null,
+    snapshotHash: snap?.snapshotHash || contract.ownerSignature?.snapshotHash || contract.clientSignature?.snapshotHash || null,
     headerConfig: snap?.headerConfig || contract.headerConfig || null,
     sent: contract.sent || null,
   };
