@@ -23,11 +23,15 @@ export function TypedSignatureForm({
   inputStyle,
   consentId = "typed-esign-consent",
   submitLabel = "Sign Contract",
+  expectedName,
+  mismatchNoun = "client name on the contract",
+  mismatchHelp = "If you are signing for them, confirm below.",
+  readiness = clientSignReadiness,
 }) {
-  const expected = clientNameOnContract(contract);
+  const expected = expectedName != null ? expectedName : clientNameOnContract(contract);
   const name = sanitizeTypedName(typedName);
   const mismatch = !!(name && expected && hasFirstAndLastName(name) && !namesMatch(name, expected));
-  const ready = clientSignReadiness({
+  const ready = readiness({
     typedName: name,
     expectedName: expected,
     consent,
@@ -54,7 +58,7 @@ export function TypedSignatureForm({
         value={typedName}
         onChange={(e) => onTypedName(e.target.value)}
         placeholder="Type your first and last name"
-        style={{ ...fieldStyle, width: "100%", boxSizing: "border-box", marginBottom: 12 }}
+        style={{ ...fieldStyle, width: "100%", boxSizing: "border-box", marginBottom: 12, fontSize: 16 }}
       />
       <div style={{ fontSize: 11, color: "#3F3F46", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 6 }}>
         Signature preview
@@ -81,7 +85,7 @@ export function TypedSignatureForm({
       {mismatch && (
         <div style={{ background: "#FFFBEB", border: "1px solid #FDE68A", borderRadius: 10, padding: "10px 12px", marginBottom: 12 }}>
           <div style={{ fontSize: 13, color: "#92400E", lineHeight: 1.45, marginBottom: 8 }}>
-            This name does not match the client name on the contract ({expected}). If you are signing for them, confirm below.
+            This name does not match the {mismatchNoun} ({expected}). {mismatchHelp}
           </div>
           <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, color: "#18181B", cursor: "pointer" }}>
             <input

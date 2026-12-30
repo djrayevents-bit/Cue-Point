@@ -9,6 +9,7 @@ const {
   clientSignReadiness,
   hashContractSnapshot,
   ownerHasSigned,
+  ownerSignReadiness,
   sanitizeTypedName,
 } = require("./contractSigning");
 
@@ -61,6 +62,17 @@ function validateClientTypedSign(contract, body) {
       return { ok: false, error: "This contract changed after it was signed. Ask your DJ to send the updated agreement." };
     }
   }
+  return { ok: true, typedName: ready.typedName, mismatch: !!ready.mismatch };
+}
+
+function validateOwnerTypedSign({ typedName, expectedName, consent, confirmMismatch }) {
+  const ready = ownerSignReadiness({
+    typedName: sanitizeSignerName(typedName),
+    expectedName,
+    consent: consent === true,
+    confirmMismatch: confirmMismatch === true,
+  });
+  if (!ready.ok) return { ok: false, error: ready.reason || "Could not sign", mismatch: !!ready.mismatch };
   return { ok: true, typedName: ready.typedName, mismatch: !!ready.mismatch };
 }
 
@@ -160,6 +172,7 @@ module.exports = {
   serverSignedAt,
   requestUserAgent,
   validateClientTypedSign,
+  validateOwnerTypedSign,
   applyClientSignature,
   insertContractSignature,
 };

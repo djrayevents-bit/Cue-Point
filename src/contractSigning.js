@@ -1,4 +1,4 @@
-/** Typed-name contract signatures, owner auto-sign, send gating, and audit hashes. */
+/** Typed-name contract signatures, owner formal sign, send gating, and audit hashes. */
 
 export const CONSENT_TEXT_VERSION = "esign-ueta-v1";
 export const CONSENT_TEXT =
@@ -88,7 +88,7 @@ export function canonicalJson(value) {
   return JSON.stringify(canonicalValue(value));
 }
 
-/** Compact SHA-256 so owner auto-sign can hash synchronously in the browser. */
+/** Compact SHA-256 so owner signing can hash synchronously in the browser. */
 export function sha256Hex(message) {
   const bytes = utf8Bytes(String(message || ""));
   const hash = sha256Bytes(bytes);
@@ -138,17 +138,33 @@ export function ownerSignatureFromBusiness(business) {
   if (!sig || typeof sig !== "object") return null;
   const legalName = sanitizeTypedName(sig.legalName);
   const title = collapseSpaces(sig.title).slice(0, 80);
-  if (!legalName || !sig.consentedAt) return null;
+  if (!legalName) return null;
   return {
     legalName,
     title: title || "Owner",
-    consentedAt: sig.consentedAt,
+    consentedAt: sig.consentedAt || null,
     consentVersion: sig.consentVersion || CONSENT_TEXT_VERSION,
   };
 }
 
+/** Saved name/title may prefill the sign form. They never sign a contract by themselves. */
+export function ownerPrefillFromBusiness(business, profile) {
+  const saved = ownerSignatureFromBusiness(business);
+  const legalName = saved?.legalName || sanitizeTypedName(profile?.fullName || "");
+  const title = saved?.title || collapseSpaces(business?.documentBusinessName || business?.name || "").slice(0, 80) || "Owner";
+  return { legalName, title };
+}
+
+export function ownerExpectedName(business, profile) {
+  return collapseSpaces(
+    business?.ownerSignature?.legalName
+    || profile?.fullName
+    || "",
+  );
+}
+
 export function ownerSignatureReady(business) {
-  return !!ownerSignatureFromBusiness(business);
+  return !!ownerSignatureFromBusiness(business)?.legalName;
 }
 
 export function businessForContract(businesses, contract) {
@@ -189,6 +205,14 @@ export function canSendContract(contract) {
   if (!contract) return false;
   if (contractIsClientSigned(contract)) return true;
   return ownerHasSigned(contract);
+}
+
+export function ownerFacingStatusLabel(contract) {
+  if (!contract) return "Draft";
+  if (contractIsClientSigned(contract)) return "Signed";
+  if (!ownerHasSigned(contract)) return "Awaiting your signature";
+  if (String(contract.status || "") === "Draft") return "Draft · Owner signed";
+  return "Awaiting client signature";
 }
 
 export function contractWasShared(contract) {
@@ -244,7 +268,8 @@ export function applyOwnerSignature(contract, ownerSig, audit = {}) {
     consentTextVersion: ready.consentVersion || CONSENT_TEXT_VERSION,
     consentText: CONSENT_TEXT,
     snapshotHash,
-    autoApplied: audit.autoApplied !== false,
+    autoApplied: audit.autoApplied === true,
+    nameMismatchConfirmed: !!audit.nameMismatchConfirmed,
   };
   return {
     ...contract,
@@ -264,18 +289,24 @@ export function applyOwnerSignature(contract, ownerSig, audit = {}) {
   };
 }
 
-export function reconcileOwnerSignature(contract, { businesses, partner = false, audit = {}, previous = null } = {}) {
+export function reconcileOwnerSignature(contract, { partner = false, previous = null } = {}) {
   if (!contract || typeof contract !== "object") return contract;
   if (partner) return contract;
   if (contractIsClientSigned(contract)) return contract;
 
-  const business = businessForContract(businesses, contract);
-  const ownerSig = ownerSignatureFromBusiness(business);
   const currentHash = hashContractSnapshot(contract);
   const signedHash = contract.ownerSignature?.snapshotHash || null;
   const alreadyCurrent = !!(contract.ownerSignature?.typedName && signedHash === currentHash);
 
   if (alreadyCurrent) {
+    return contract.requireOwnerSignature ? contract : { ...contract, requireOwnerSignature: true };
+  }
+
+  // Legacy owner marks without a typed snapshot stay valid until the terms change.
+  if (contract.djSigned && !contract.ownerSignature?.typedName) {
+    if (previous && termsChanged(previous, contract)) {
+      return { ...invalidateOwnerSignature(contract), requireOwnerSignature: true };
+    }
     return contract.requireOwnerSignature ? contract : { ...contract, requireOwnerSignature: true };
   }
 
@@ -286,9 +317,7 @@ export function reconcileOwnerSignature(contract, { businesses, partner = false,
     next = invalidateOwnerSignature(contract);
   }
 
-  if (!ownerSig) return { ...next, requireOwnerSignature: true };
-  const applied = applyOwnerSignature(next, ownerSig, { ...audit, autoApplied: true });
-  return { ...applied, requireOwnerSignature: true };
+  return { ...next, requireOwnerSignature: true };
 }
 
 export function clientSignReadiness({ typedName, expectedName, consent, confirmMismatch }) {
@@ -299,6 +328,22 @@ export function clientSignReadiness({ typedName, expectedName, consent, confirmM
   if (!consent) {
     return { ok: false, reason: "Confirm electronic signature consent." };
   }
+  const matches = namesMatch(name, expectedName);
+  if (!matches && !confirmMismatch) {
+    return { ok: false, reason: "Confirm the name you are signing as.", mismatch: true };
+  }
+  return { ok: true, mismatch: !matches, typedName: name };
+}
+
+export function ownerSignReadiness({ typedName, expectedName, consent, confirmMismatch }) {
+  const name = sanitizeTypedName(typedName);
+  if (!hasFirstAndLastName(name)) {
+    return { ok: false, reason: "Enter your first and last name." };
+  }
+  if (!consent) {
+    return { ok: false, reason: "Confirm electronic signature consent." };
+  }
+  if (!expectedName) return { ok: true, mismatch: false, typedName: name };
   const matches = namesMatch(name, expectedName);
   if (!matches && !confirmMismatch) {
     return { ok: false, reason: "Confirm the name you are signing as.", mismatch: true };
