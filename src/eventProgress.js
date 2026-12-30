@@ -66,9 +66,13 @@ function applyChangeBefore(record, ctx, change) {
   const field = String(change?.field || "").split(".").pop();
   const before = blankish(change?.before) ? "" : change.before;
   const section = String(change?.section || "");
-  if (section === "music" || /firstDance|lastDance|mustPlay|doNotPlay|playIfPossible/i.test(field)) {
+  if (section === "music" || /firstDance|lastDance|mustPlay|doNotPlay|playIfPossible|sections/i.test(field) || /^music\./i.test(String(change?.field || ""))) {
     record.music = { ...(record.music || {}), [field]: before };
     if (!before && field === "firstDance") record.music.firstDance = "";
+    if (!before && (field === "mustPlay" || field === "sections")) {
+      record.music.mustPlay = "";
+      record.music.sections = [];
+    }
   }
   if (section === "timeline" || field === "time" || field === "song") {
     const key = record.id;
@@ -100,20 +104,35 @@ export function revertPlanningChanges(record, ctx = {}, changes = []) {
   return { record: nextRecord, ctx: nextCtx };
 }
 
+export function planningChangesForRecord(store, recordId) {
+  if (recordId == null) return [];
+  if (Array.isArray(store)) {
+    return store.filter((row) => String(row?.eventId ?? row?.recordId ?? "") === String(recordId));
+  }
+  const rows = store?.[String(recordId)] || store?.[recordId] || [];
+  return Array.isArray(rows) ? rows.filter(Boolean) : [];
+}
+
 export function firstViewProgressDelta(current, record, kind, ctx = {}, changes = []) {
   const rows = Array.isArray(changes) ? changes.filter(Boolean) : [];
   if (!rows.length) return null;
   const reverted = revertPlanningChanges(record, ctx, rows);
   const previous = computeRecordProgress(reverted.record, kind, reverted.ctx);
   const delta = progressDelta(previous.pct, current.pct, current.items, previous.items);
-  if (delta.reasons.length || delta.changed) return delta;
-  const summaries = rows.map((row) => row.summary).filter(Boolean).slice(0, 2);
+  const summaries = rows.map((row) => row.summary || (row.field ? `${row.field} ${row.before || "—"} -> ${row.after || "—"}` : "")).filter(Boolean);
+  if (delta.reasons.length || delta.changed) {
+    return {
+      ...delta,
+      reasons: delta.reasons.length ? delta.reasons : summaries.slice(0, 3),
+      label: delta.changed ? delta.label : `${previous.pct}% -> ${current.pct}%`,
+    };
+  }
   if (!summaries.length) return null;
   return {
     ...delta,
     changed: true,
-    reasons: summaries,
-    label: `${current.pct}%`,
+    reasons: summaries.slice(0, 3),
+    label: previous.pct === current.pct ? `${current.pct}%` : `${previous.pct}% -> ${current.pct}%`,
   };
 }
 

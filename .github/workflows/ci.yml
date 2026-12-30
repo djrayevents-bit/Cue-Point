@@ -124,6 +124,7 @@ jobs:
           node src/pdfDedupe.test.js
           node src/eventDetailsTemplates.test.js
           node src/automationFlow.test.js
+          node src/automationBuilder.test.js
       - name: Build
         run: npm run build
         env:

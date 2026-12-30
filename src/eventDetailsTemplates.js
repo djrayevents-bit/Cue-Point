@@ -89,8 +89,14 @@ export function packetDrawOrder(template) {
       order.push({ kind: "info", section });
     }
   }
-  if (!sawTimeline) order.push({ kind: "timeline", section: { id: "timeline", label: "Timeline", emphasis: "normal" } });
-  if (!sawMusic) order.push({ kind: "music", section: { id: "music", label: "Music", emphasis: "normal" } });
+  const hidden = new Set(
+    normalizeEventDetailsTemplate(template || defaultEventDetailsTemplate())
+      .sections
+      .filter((section) => section.hidden)
+      .map((section) => section.id),
+  );
+  if (!sawTimeline && !hidden.has("timeline")) order.push({ kind: "timeline", section: { id: "timeline", label: "Timeline", emphasis: "normal" } });
+  if (!sawMusic && !hidden.has("music")) order.push({ kind: "music", section: { id: "music", label: "Music", emphasis: "normal" } });
   order.push({ kind: "contract", section: { id: "contract", label: "Contract", emphasis: "normal" } });
   return order;
 }

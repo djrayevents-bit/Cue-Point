@@ -25,4 +25,14 @@ const packetOrder = packetDrawOrder(custom).map((step) => step.kind === "info" ?
 assert(packetOrder.indexOf("music") < packetOrder.indexOf("timeline"), "packet follows saved music/timeline order");
 assert(packetOrder[packetOrder.length - 1] === "contract", "contract stays at the end of the packet");
 
+const hiddenMusic = {
+  ...def,
+  sections: def.sections.map((row) => row.id === "music" ? { ...row, hidden: true } : row),
+};
+const hiddenOrder = packetDrawOrder(hiddenMusic).map((step) => step.kind === "info" ? step.section.id : step.kind);
+assert(!hiddenOrder.includes("music"), "hidden music stays off the packet");
+assert(visibleTemplateSections(hiddenMusic).every((row) => row.id !== "music"), "hidden sections stay off the event details view");
+const reordered = moveSection(def.sections, 0, 3);
+assert(reordered[3].id === "event" && reordered[0].id === "contacts", "drag reorder moves a section to the drop index");
+
 console.log("eventDetailsTemplates.test.js: all passed");

@@ -12,7 +12,8 @@ export function EventDetailsOrdered({ sections = [], blocks = {}, largeNames = f
           <div
             key={section.id}
             data-details-section={section.id}
-            style={large ? { fontSize: 16 } : undefined}
+            data-emphasis={large ? "large" : "normal"}
+            style={large ? { fontSize: 17, outline: "2px solid #6C4DF6", outlineOffset: 2, borderRadius: 16 } : undefined}
           >
             {node}
           </div>

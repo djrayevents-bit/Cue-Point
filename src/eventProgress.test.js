@@ -1,4 +1,4 @@
-import { computeRecordProgress, firstViewProgressDelta, progressDelta, upcomingProgressRows } from "./eventProgress.js";
+import { computeRecordProgress, firstViewProgressDelta, planningChangesForRecord, progressDelta, upcomingProgressRows } from "./eventProgress.js";
 
 const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
 
@@ -47,5 +47,16 @@ const firstView = firstViewProgressDelta(
 assert(firstView && firstView.changed, "first view explains progress from change history");
 assert(firstView.reasons.some((reason) => /Music done|First dance/.test(reason)), "first view names why progress changed");
 assert(computeRecordProgress(beforeMusic, "event", ctx).pct < afterMusic.pct, "missing music lowers progress");
+
+const keyed = planningChangesForRecord({ 1: [{ summary: "First dance — -> At Last", section: "music", field: "firstDance", before: "—", after: "At Last" }] }, 1);
+assert(keyed.length === 1, "first view reads change history by event id");
+const noSummary = firstViewProgressDelta(
+  afterMusic,
+  event,
+  "event",
+  ctx,
+  [{ section: "music", field: "music.mustPlay", before: "—", after: "September" }],
+);
+assert(noSummary && noSummary.changed, "first view still explains a change without a summary");
 
 console.log("eventProgress.test.js: all passed");

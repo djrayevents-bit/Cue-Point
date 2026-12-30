@@ -236,9 +236,10 @@ export async function createPdfDocument({ profile = {}, pageNumbers = true } = {
     }
   };
 
-  ctx.sectionTitle = (label) => {
-    ctx.ensure(28);
-    ctx.draw(String(label || "").toUpperCase(), MARGIN, y, fonts.serifBold, 11);
+  ctx.sectionTitle = (label, { size } = {}) => {
+    const fontSize = size || 11;
+    ctx.ensure(fontSize + 18);
+    ctx.draw(String(label || "").toUpperCase(), MARGIN, y, fonts.serifBold, fontSize);
     y -= 8;
     ctx.hairline(y);
     y -= 16;

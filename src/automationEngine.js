@@ -5,6 +5,7 @@
 
 import { isEmailOptedOutInStore, optedOutNote } from "./contactPrivacy.js";
 import { invoiceBalanceDue } from "./invoiceCore.js";
+import { automationActionList, automationHasLiveAction } from "./automationBuilder.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -177,6 +178,87 @@ export const automationAppliesToEntity = (auto, entity, entityType, events = [])
   });
 };
 
+const relatedEvent = (entity, entityType, events = []) => {
+  if (entityType === "event") return entity;
+  const eid = entity?.eventId ?? entity?.linkedEventId;
+  if (eid == null) return null;
+  return (events || []).find((e) => String(e.id) === String(eid)) || null;
+};
+
+const triggerMomentMs = (auto, entity, entityType) => {
+  const trigger = auto?.trigger;
+  if (trigger === "days_before_event" || trigger === "event_7d" || trigger === "event_1d") {
+    const date = parseDateOnly(entity?.date);
+    if (!date) return null;
+    const days = trigger === "event_7d" ? 7 : trigger === "event_1d" ? 1 : Math.max(0, Number(auto.triggerDays) || 0);
+    return date.getTime() - days * DAY_MS;
+  }
+  if (trigger === "days_after_event" || trigger === "event_completed") {
+    const date = parseDateOnly(entity?.date);
+    if (!date) return null;
+    const days = trigger === "days_after_event" ? Math.max(0, Number(auto.triggerDays) || 2) : 0;
+    return date.getTime() + days * DAY_MS;
+  }
+  if (trigger === "balance_due_days") {
+    const due = parseDateOnly(entity?.due || entity?.dueDate);
+    if (!due) return null;
+    return due.getTime() - Math.max(0, Number(auto.triggerDays) || 14) * DAY_MS;
+  }
+  if (trigger === "lead_no_reply") {
+    const created = entityCreatedMs(entity);
+    if (created == null) return null;
+    return created + Math.max(1, Number(auto.triggerDays) || 1) * DAY_MS;
+  }
+  return entityCreatedMs(entity);
+};
+
+const DAY_MATCH_TRIGGERS = new Set([
+  "days_before_event",
+  "days_after_event",
+  "event_7d",
+  "event_1d",
+  "balance_due_days",
+]);
+
+export const automationWaitReady = (auto, entity, entityType, now = Date.now()) => {
+  const waitDays = Math.max(0, Number(auto?.waitDays) || 0);
+  if (!waitDays) return true;
+  // Exact-day triggers already shift their match day by waitDays.
+  if (DAY_MATCH_TRIGGERS.has(auto?.trigger)) return true;
+  const started = triggerMomentMs(auto, entity, entityType);
+  if (started == null) return true;
+  return now >= started + waitDays * DAY_MS;
+};
+
+export const automationConditionsPass = (auto, entity, entityType, ctx = {}) => {
+  const conditions = Array.isArray(auto?.conditions) ? auto.conditions : [];
+  if (!conditions.length) return true;
+  const events = ctx.events || [];
+  const event = relatedEvent(entity, entityType, events);
+  const eventId = event?.id ?? (entityType === "event" ? entity?.id : entity?.eventId ?? entity?.linkedEventId);
+  return conditions.every((row) => {
+    const type = row?.type || row;
+    if (type === "questionnaire_incomplete") {
+      const qs = (ctx.questionnaireInstances || []).filter((q) => String(q.eventId) === String(eventId));
+      return !qs.some((q) => q.status === "Completed" || q.submittedAt);
+    }
+    if (type === "balance_due") {
+      const invoices = (ctx.invoices || []).filter((inv) => String(inv.eventId) === String(eventId) || String(inv.id) === String(entity?.id));
+      if (entityType === "invoice") return invoiceBalanceDue(entity) > 0 && entity?.status !== "Paid";
+      return invoices.some((inv) => inv.status !== "Paid" && inv.status !== "Void" && invoiceBalanceDue(inv) > 0);
+    }
+    if (type === "contract_unsigned") {
+      const contracts = (ctx.contracts || []).filter((c) => String(c.eventId) === String(eventId) || String(c.linkedEventId) === String(eventId) || String(c.id) === String(entity?.id));
+      if (entityType === "contract") return entity?.status !== "Signed";
+      return !contracts.some((c) => c.status === "Signed");
+    }
+    if (type === "has_email") {
+      return !!entityEmail(entity, entityType);
+    }
+    return true;
+  });
+};
+
 const eventDisablesAutomation = (entity, entityType, auto, events = []) => {
   if (!auto?.id) return false;
   const id = String(auto.id);
@@ -215,7 +297,7 @@ const entityCreatedMs = (entity) => {
  * Collect candidate firings for one automation against current CRM data.
  */
 export const collectAutomationCandidates = (auto, ctx) => {
-  if (!auto?.enabled || auto.action === "send_sms") return [];
+  if (!auto?.enabled || !automationHasLiveAction(auto)) return [];
   const {
     events = [],
     leads = [],
@@ -230,6 +312,8 @@ export const collectAutomationCandidates = (auto, ctx) => {
   const push = (entityType, entity, bucket = "once") => {
     if (!automationAppliesToEntity(auto, entity, entityType, events)) return;
     if (eventDisablesAutomation(entity, entityType, auto, events)) return;
+    if (!automationWaitReady(auto, entity, entityType)) return;
+    if (!automationConditionsPass(auto, entity, entityType, ctx)) return;
     if (IMMEDIATE_TRIGGERS.has(trigger) && enabledMs && !Number.isNaN(enabledMs)) {
       const created = entityCreatedMs(entity);
       // Skip historical rows when we know they predate enable (prevents backfill spam).
@@ -244,6 +328,7 @@ export const collectAutomationCandidates = (auto, ctx) => {
   };
 
   const daysN = Math.max(0, Number(auto.triggerDays) || 0);
+  const waitDays = Math.max(0, Number(auto.waitDays) || 0);
 
   if (trigger === "lead_added") {
     (leads || []).forEach((l) => push("lead", l));
@@ -277,18 +362,19 @@ export const collectAutomationCandidates = (auto, ctx) => {
       .forEach((q) => push("questionnaire", q));
   } else if (trigger === "event_7d" || (trigger === "days_before_event" && daysN === 7)) {
     (events || [])
-      .filter((e) => ["Confirmed", "Pending"].includes(e.status) && daysUntil(e.date) === 7)
+      .filter((e) => ["Confirmed", "Pending"].includes(e.status) && daysUntil(e.date) === Math.max(0, 7 - waitDays))
       .forEach((e) => push("event", e, e.date || todayISO()));
   } else if (trigger === "event_1d" || (trigger === "days_before_event" && daysN === 1)) {
     (events || [])
-      .filter((e) => ["Confirmed", "Pending"].includes(e.status) && daysUntil(e.date) === 1)
+      .filter((e) => ["Confirmed", "Pending"].includes(e.status) && daysUntil(e.date) === Math.max(0, 1 - waitDays))
       .forEach((e) => push("event", e, e.date || todayISO()));
   } else if (trigger === "days_before_event") {
+    const fireDays = Math.max(0, daysN - waitDays);
     (events || [])
-      .filter((e) => ["Confirmed", "Pending"].includes(e.status) && daysUntil(e.date) === daysN)
+      .filter((e) => ["Confirmed", "Pending"].includes(e.status) && daysUntil(e.date) === fireDays)
       .forEach((e) => push("event", e, `${e.date || todayISO()}_${daysN}`));
   } else if (trigger === "days_after_event") {
-    const after = daysN || 2;
+    const after = (daysN || 2) + waitDays;
     (events || [])
       .filter((e) => ["Confirmed", "Pending"].includes(e.status) && daysUntil(e.date) === -after)
       .forEach((e) => push("event", e, `after_${e.date || todayISO()}_${after}`));
@@ -303,7 +389,7 @@ export const collectAutomationCandidates = (auto, ctx) => {
         if (i.status === "Paid" || i.status === "Draft" || i.status === "Void") return false;
         if (invoiceBalanceDue(i) <= 0) return false;
         const due = i.due || i.dueDate;
-        return daysUntil(due) === before;
+        return daysUntil(due) === Math.max(0, before - waitDays);
       })
       .forEach((i) => push("invoice", i, `${i.due || i.dueDate || todayISO()}_${before}`));
   } else if (trigger === "invoice_overdue") {
@@ -350,7 +436,7 @@ export function seedBaselineAutomationRuns(automations, ctx, existingRuns = {}) 
   const runs = { ...(existingRuns || {}) };
   const stamp = new Date().toISOString();
   for (const auto of automations || []) {
-    if (!auto?.enabled || auto.action === "send_sms") continue;
+    if (!auto?.enabled || !automationHasLiveAction(auto)) continue;
     const candidates = collectAutomationCandidates(auto, ctx);
     for (const cand of candidates) {
       const key = automationRunKey(auto.id, auto.trigger, cand.entityType, cand.entityId, cand.bucket);
@@ -409,17 +495,24 @@ export async function runAutomationScan({
 
   for (const auto of list) {
     if (!auto.enabled) continue;
-    if (auto.action === "send_sms") continue; // SMS channel not live yet
+    if (!automationHasLiveAction(auto)) continue; // SMS channel not live yet
     // email_sms runs the email half today; text half lands when SMS is live
 
     const candidates = collectAutomationCandidates(auto, {
       events, leads, contracts, invoices, questionnaireInstances,
     });
+    const actionSteps = automationActionList(auto).filter((step) => step.type !== "send_sms");
+    const multiAction = actionSteps.length > 1;
 
     for (const cand of candidates) {
+      for (let actionIdx = 0; actionIdx < actionSteps.length; actionIdx += 1) {
+      const actionStep = actionSteps[actionIdx];
       summary.ran += 1;
-      const key = automationRunKey(auto.id, auto.trigger, cand.entityType, cand.entityId, cand.bucket);
-      if (runs[key]) {
+      const legacyKey = automationRunKey(auto.id, auto.trigger, cand.entityType, cand.entityId, cand.bucket);
+      const key = multiAction
+        ? automationRunKey(auto.id, auto.trigger, cand.entityType, cand.entityId, `${cand.bucket}:a${actionIdx}`)
+        : legacyKey;
+      if (runs[key] || (multiAction && actionIdx === 0 && runs[legacyKey])) {
         // Idempotent hits are counted but not logged (would flood the run log on every scan).
         summary.skipped += 1;
         continue;
@@ -437,8 +530,8 @@ export async function runAutomationScan({
       });
 
       // Action: send_questionnaire requires portal link → email it
-      let action = auto.action;
-      let template = auto.template || { subject: "", body: "" };
+      let action = actionStep.type || auto.action;
+      let template = actionStep.template || auto.template || { subject: "", body: "" };
       if (action === "send_questionnaire") {
         if (!portalLink) {
           summary.skipped += 1;
@@ -673,13 +766,14 @@ export async function runAutomationScan({
           automationId: auto.id,
           automationName: auto.name,
           trigger: auto.trigger,
-          action: auto.action,
+          action: actionStep.type || auto.action,
           entityType: cand.entityType,
           entityId: cand.entityId,
           status: "failed",
           error: err?.message || "unexpected error",
           timestamp: nowIso,
         });
+      }
       }
     }
   }
