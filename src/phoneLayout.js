@@ -17,6 +17,7 @@ export const LEAD_STAGE_FILTERS = [
 
 /** Phone More destinations, grouped so the hub is not a flat wall of rows. */
 export const PHONE_MORE_ITEMS = [
+  { label: "Progress", blurb: "Upcoming event and rental progress", section: "progress", group: PHONE_MORE_GROUP_DAILY, tint: "#EFEBFF", ink: "#6C4DF6", mark: "%" },
   { label: "Cue", blurb: "Suggestions that wait for your yes", section: "cue", group: PHONE_MORE_GROUP_DAILY, tint: "#EFEBFF", ink: "#6C4DF6", mark: "✦" },
   { label: "Leads", blurb: "Inquiries and follow-ups", section: "leads", group: PHONE_MORE_GROUP_DAILY, tint: "#E8F4FC", ink: "#2563EB", mark: "L" },
   { label: "Rentals", blurb: "Gear invoices and contracts", section: "rentals", group: PHONE_MORE_GROUP_DAILY, tint: "#DBEAFE", ink: "#2563EB", mark: "💵" },

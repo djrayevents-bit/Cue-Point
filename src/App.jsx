@@ -188,6 +188,15 @@ import { defaultQuickTextRecipient } from './quickTextRecipient';
 import { calendarReminderOpenTarget } from './calendarTaskNav';
 import { BusinessSwitcher, BusinessSelect } from './components/BusinessSwitcher';
 import { BusinessProfiles } from './components/BusinessProfiles';
+import { QuestionnaireTimelineBanner } from './components/QuestionnaireTimelineBanner';
+import { PlanningChangeList } from './components/PlanningChangeList';
+import { ProgressPage } from './components/ProgressPage';
+import { EventAutomationMap } from './components/AutomationFlowChart';
+import { EventDetailsTemplateEditor } from './components/EventDetailsTemplateEditor';
+import { jumpTargetForChange, markChangesSeen } from './planningChanges';
+import { eventAutomationMap } from './automationFlow';
+import { templateForEvent } from './eventDetailsTemplates';
+import { emailOptedOut } from './contactPrivacy';
 import { TypedSignatureForm, SignatureAuditBlock } from './components/TypedSignatureForm';
 import {
   auditLine,
@@ -481,6 +490,7 @@ const ALL_SYNC_STORAGE_KEYS = [
   "availabilityMigration", "invoiceCounters", "rentalFormTokens",
   "crewAvailability", "crewAccessTokens", "crewConfirmations", "crewSheetSettings", "crewSheetTokens",
   "crewVisibility", "crewOpenJobs", "crewRequests", "crewInbox",
+  "planningChanges", "progressViews", "eventDetailsTemplates",
 ];
 
 const storageSyncEventName = (key) => `cuepoint-sync:${key}`;
@@ -1312,6 +1322,9 @@ const AppProvider = ({ children }) => {
   const [debriefs, setDebriefs] = useLocalStorage("debriefs", {});
   const [announcementScripts, setAnnouncementScripts] = useLocalStorage("announcementScripts", {});
   const [automations, setAutomations] = useLocalStorage("automations", []);
+  const [planningChanges, setPlanningChanges] = useLocalStorage("planningChanges", {});
+  const [progressViews, setProgressViews] = useLocalStorage("progressViews", {});
+  const [eventDetailsTemplates, setEventDetailsTemplates] = useLocalStorage("eventDetailsTemplates", []);
   const [notifPrefs, setNotifPrefs] = useLocalStorage("notifPrefs", {
     newLead: true, contractSigned: true, invoicePaid: true,
     questionnaireSubmit: true, playlistUpdate: false,
@@ -1671,6 +1684,8 @@ const AppProvider = ({ children }) => {
       questionnaireAnswers, setQuestionnaireAnswers, questionnaireInstances, setQuestionnaireInstances,
       expenses, setExpenses, mileage, setMileage, payroll, setPayroll, debriefs, setDebriefs,
       announcementScripts, setAnnouncementScripts, automations, setAutomations, notifPrefs, setNotifPrefs,
+      planningChanges, setPlanningChanges, progressViews, setProgressViews,
+      eventDetailsTemplates, setEventDetailsTemplates,
       serviceInfoData, setServiceInfoData, pricingPackages, setPricingPackages, addOns, setAddOns,
       customEventTypes, setCustomEventTypes, inquiryFormConfig, setInquiryFormConfig,
       pricingSettings, setPricingSettings, clientRoles, setClientRoles, venueContactRoles, setVenueContactRoles,
@@ -1691,6 +1706,8 @@ const AppProvider = ({ children }) => {
       crewSheetTokens, setCrewSheetTokens,
       crewVisibility, setCrewVisibility, crewOpenJobs, setCrewOpenJobs,
       crewRequests, setCrewRequests, crewInbox, setCrewInbox,
+      planningChanges, setPlanningChanges, progressViews, setProgressViews,
+      eventDetailsTemplates, setEventDetailsTemplates,
     ]);
 
   return (
@@ -3099,6 +3116,7 @@ const PrefIcon = ({ name, size = 18 }) => {
 const NAV_GROUPS = [
   { label: "Home", key: "home", color: BRAND_ACCENT, items: [
       { label: "Dashboard", section: "dashboard" },
+      { label: "Progress", section: "progress" },
       { label: "Cue", section: "cue" },
   ]},
   { label: "Events", key: "events", color: BRAND_ACCENT, items: [
@@ -16420,7 +16438,7 @@ const EventPackageEditorModal = ({ ev, onClose, onSave }) => {
 };
 
 const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTask }) => {
-  const { contracts, setContracts, invoices, setInvoices, staff, equipment, setEquipment, wardrobe, setWardrobe, requests, timelines, setTimelines, questionnaireAnswers, setQuestionnaireAnswers, questionnaireInstances, setQuestionnaireInstances, events, setEvents, rentals, customQuestionnaires, pricingPackages, addOns, timeFormat, portalTokens, setPortalTokens, dashboardTodos, timelineTemplates, businesses, announcementScripts, crewAvailability, crewConfirmations, setCrewConfirmations, crewSheetSettings, setCrewSheetSettings, crewSheetTokens, setCrewSheetTokens, payroll, crewVisibility, crewOpenJobs, setCrewOpenJobs } = useApp();
+  const { contracts, setContracts, invoices, setInvoices, staff, equipment, setEquipment, wardrobe, setWardrobe, requests, timelines, setTimelines, questionnaireAnswers, setQuestionnaireAnswers, questionnaireInstances, setQuestionnaireInstances, events, setEvents, rentals, customQuestionnaires, pricingPackages, addOns, timeFormat, portalTokens, setPortalTokens, dashboardTodos, timelineTemplates, businesses, announcementScripts, crewAvailability, crewConfirmations, setCrewConfirmations, crewSheetSettings, setCrewSheetSettings, crewSheetTokens, setCrewSheetTokens, payroll, crewVisibility, crewOpenJobs, setCrewOpenJobs, clients, planningChanges, setPlanningChanges, automations, automationRuns, automationRunLog, eventDetailsTemplates } = useApp();
   const { profile } = useProfile();
   const [portalInviteLog, setPortalInviteLog] = useLocalStorage("portalInviteLog", {});
   const isPhone = useIsPhoneViewport(768);
@@ -16432,6 +16450,23 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
   const [timelineImportTab, setTimelineImportTab] = useState("pdf");
   const [showRunSheetTemplatePicker, setShowRunSheetTemplatePicker] = useState(false);
   const [detailToast, setDetailToast] = useState(null);
+  const [highlightChangeId, setHighlightChangeId] = useState(null);
+  const eventChanges = (planningChanges && (planningChanges[String(ev?.id)] || planningChanges[ev?.id])) || [];
+  React.useEffect(() => {
+    try {
+      const queued = sessionStorage.getItem("cuepoint_openEventChanges");
+      if (queued && String(queued) === String(ev?.id)) {
+        sessionStorage.removeItem("cuepoint_openEventChanges");
+        const first = (eventChanges || []).find((row) => !row.seen) || eventChanges[0];
+        if (first) {
+          const target = jumpTargetForChange(first);
+          setTab(target.tab);
+          if (target.panel) setPlanningPanel(target.panel);
+          setHighlightChangeId(first.id);
+        }
+      }
+    } catch { /* ignore */ }
+  }, [ev?.id]);
   const [showEventNewContract, setShowEventNewContract] = useState(false);
   const [businessPanel, setBusinessPanel] = useState(null); // null | "contract" | "financial" | "invoices"
   const [peoplePanel, setPeoplePanel] = useState(null); // null | "clients" | "vendors" | "staff"
@@ -17761,7 +17796,24 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
           {tab === "Overview" && !isPhone && (
             <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 20, alignItems: "start" }}>
               <div>
+                <PlanningChangeList
+                  changes={eventChanges}
+                  highlightId={highlightChangeId}
+                  onOpenChange={(change) => {
+                    const target = jumpTargetForChange(change);
+                    setTab(target.tab);
+                    if (target.panel) setPlanningPanel(target.panel);
+                    setHighlightChangeId(change.id);
+                  }}
+                  onMarkSeen={(change) => setPlanningChanges((prev) => markChangesSeen(prev, ev.id, change.id))}
+                />
+                <EDCard title="Automations">
+                  <EventAutomationMap rows={eventAutomationMap({ automations, runs: automationRuns, runLog: automationRunLog, event: ev })} />
+                </EDCard>
                 <EDCard title="Event Details">
+                  {templateForEvent(eventDetailsTemplates, ev).coupleNamesLarge ? (
+                    <div style={{ fontSize: 28, fontWeight: 900, marginBottom: 10 }}>{ev.client || ev.name}</div>
+                  ) : null}
                   <EDDetailRow label="Event name" value={ev.name} />
                   <EDDetailRow label="Type" value={ev.type} />
                   <EDDetailRow label="Date" value={ev.date ? new Date(ev.date + "T00:00:00").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }) : null} />
@@ -18119,6 +18171,37 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                 </div>
               </div>
 
+              <QuestionnaireTimelineBanner
+                event={ev}
+                questions={activeQuestions}
+                answers={{ ...(qInstanceForTpl?.answers || {}), ...qAnswers }}
+                items={timelineItems}
+                onSaveItems={saveTimeline}
+                remindDisabledReason={emailOptedOut(ev) || emailOptedOut((clients || []).find((c) => String(c.id) === String(ev.clientId))) ? "This client opted out of email." : (!ev.clientEmail && !ev.email ? "Add a client email first." : "")}
+                onRemindClient={async (item) => {
+                  const to = ev.clientEmail || ev.email;
+                  if (!to || emailOptedOut(ev)) {
+                    setDetailToast("Cannot email this client.");
+                    setTimeout(() => setDetailToast(null), 2400);
+                    return;
+                  }
+                  const ok = window.confirm(`Send a reminder to ${to} about ${item.event}?`);
+                  if (!ok) return;
+                  try {
+                    await sendClientEmail({
+                      to,
+                      subject: `Quick question for ${ev.name || "your event"}`,
+                      text: `Hi,\n\nCould you fill in ${item.event} on your planning questionnaire?\n\nThanks`,
+                      html: `<p>Hi,</p><p>Could you fill in <strong>${item.event}</strong> on your planning questionnaire?</p><p>Thanks</p>`,
+                      context: "questionnaire-remind",
+                    });
+                    setDetailToast("Reminder sent.");
+                  } catch {
+                    setDetailToast("Could not send reminder.");
+                  }
+                  setTimeout(() => setDetailToast(null), 2400);
+                }}
+              />
               {timelineItems.length === 0 ? (
                 <div style={{ color: C.muted, fontSize: 13, padding: "28px 0", textAlign: "center", background: C.surfaceAlt, borderRadius: 14, border: `1px dashed ${C.border}` }}>
                   <div style={{ marginBottom: 12 }}>No moments yet — start from a template, import a planner PDF, or add your first block.</div>
@@ -33125,6 +33208,7 @@ const Templates = ({ setSection, onOpenEventDetail, forceKind = null }) => {
     events, setEvents, setTimelines,
     customEventTypes, portalTokens, setPortalTokens, timeFormat,
     pricingPackages, addOns, equipment, setEquipment, businesses,
+    eventDetailsTemplates, setEventDetailsTemplates,
   } = useApp();
   const { profile } = useProfile();
   const pricingPkgList = (pricingPackages && pricingPackages.length) ? pricingPackages : [];
@@ -34765,6 +34849,14 @@ const Templates = ({ setSection, onOpenEventDetail, forceKind = null }) => {
           </div>
         </div>
 
+        <div style={{ marginBottom: 28 }}>
+          <EventDetailsTemplateEditor
+            templates={eventDetailsTemplates}
+            onChange={setEventDetailsTemplates}
+            eventTypes={(customEventTypes || []).map((t) => t.id || t.name || t).filter(Boolean)}
+          />
+        </div>
+
         <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
           {CATEGORY_ROWS.map((row) => {
             const cards = row.kinds.map((kind) => CATEGORY_CARDS.find((c) => c.kind === kind)).filter(Boolean);
@@ -35953,10 +36045,40 @@ const OwnerPartnerDeskSection = ({ onOpenEventDetail }) => {
   );
 };
 
+const ProgressSection = ({ onOpenEventDetail, setSection }) => {
+  const {
+    events, rentals, businesses, contracts, invoices, questionnaireInstances, timelines, crewConfirmations,
+    planningChanges, setPlanningChanges, progressViews, setProgressViews,
+  } = useApp();
+  return (
+    <ProgressPage
+      events={events}
+      rentals={rentals}
+      businesses={businesses}
+      contracts={contracts}
+      invoices={invoices}
+      questionnaireInstances={questionnaireInstances}
+      timelines={timelines}
+      crewConfirmations={crewConfirmations}
+      planningChanges={planningChanges}
+      progressViews={progressViews}
+      setProgressViews={setProgressViews}
+      onOpenEvent={(eventId, openChanges) => {
+        if (openChanges) {
+          try { sessionStorage.setItem("cuepoint_openEventChanges", String(eventId)); } catch { /* ignore */ }
+        }
+        onOpenEventDetail?.(eventId);
+      }}
+      onOpenRental={() => setSection?.("rentals")}
+    />
+  );
+};
+
 const SECTION_COMPONENTS = {
   dayof: DayOfMode,
   debrief: PostEventDebrief,
   dashboard: Dashboard,
+  progress: ProgressSection,
   cue: CueFeed,
   clients: Clients,
   events: Events,

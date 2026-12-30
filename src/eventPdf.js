@@ -9,6 +9,7 @@ import {
   buildTimelineModel,
   eventPdfFilename,
 } from "./eventPdfData.js";
+import { dedupePacketModels } from "./pdfDedupe.js";
 import { brandingProfileForRecord } from "./businesses.js";
 import {
   auditLine,
@@ -365,7 +366,7 @@ export async function buildMusicPdfBytes(args) {
 }
 
 export async function buildEventPacketPdfBytes(args) {
-  const packet = buildPacketModels(args);
+  const packet = dedupePacketModels(buildPacketModels(args));
   const ctx = await createPdfDocument({ profile: args.profile || {}, pageNumbers: true });
   await drawCover(ctx, packet);
   await startSection(ctx, "EVENT INFORMATION", args.event, args.audience);

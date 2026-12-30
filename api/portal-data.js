@@ -23,6 +23,7 @@ const {
 const { canShowContractOnPortal } = require("./_lib/contractSigning");
 const { appendPortalMessage, publicPortalMessage, publicPortalMessages } = require("./_lib/portalMessages");
 const { handleCrewPortal, isCrewPortalRequest } = require("./_lib/crewPortal");
+const { recordPortalPlanningChanges } = require("./_lib/planningChanges");
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -212,6 +213,13 @@ module.exports = async function handler(req, res) {
         { onConflict: "user_id,key" }
       );
       if (writeErr) return res.status(500).json({ error: "Could not save" });
+      await recordPortalPlanningChanges(supabase, {
+        userId: djUserId,
+        eventId: id,
+        section: "music",
+        before: current.music || {},
+        after: mergedMusic,
+      });
 
       return res.status(200).json({ ok: true, music: mergedMusic });
     }
@@ -326,6 +334,13 @@ module.exports = async function handler(req, res) {
         );
         if (evErr) return res.status(500).json({ error: "Could not save" });
       }
+      await recordPortalPlanningChanges(supabase, {
+        userId: djUserId,
+        eventId: id,
+        section: "timeline",
+        before: items,
+        after: nextItems,
+      });
 
       return res.status(200).json({ ok: true, items: nextItems, music: mergedMusic, moment: nextItem });
     }
@@ -523,6 +538,17 @@ module.exports = async function handler(req, res) {
       { onConflict: "user_id,key" }
     );
     if (writeErr) return res.status(500).json({ error: "Could not save" });
+    await recordPortalPlanningChanges(supabase, {
+      userId: djUserId,
+      eventId: id,
+      section: key === "questionnaireInstances" ? "questionnaire" : key,
+      before: key === "questionnaireInstances"
+        ? (Array.isArray(cur?.value) ? cur.value.filter((r) => sameEvent(r, id)) : [])
+        : (cur?.value || null),
+      after: key === "questionnaireInstances"
+        ? (Array.isArray(merged) ? merged.filter((r) => sameEvent(r, id)) : [])
+        : merged,
+    });
     return res.status(200).json({ ok: true });
   }
 
