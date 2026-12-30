@@ -39,6 +39,8 @@ export default function EventPdfMenu({
   payroll = [],
   crewSheetSettings = {},
   crewVisibility = {},
+  eventDetailsTemplates = [],
+  detailsTemplate,
 }) {
   const [open, setOpen] = useState(false);
   const [audience, setAudience] = useState(audienceDefault);
@@ -87,6 +89,8 @@ export default function EventPdfMenu({
         questionnaireAnswers,
         announcementScripts,
         timeFormat,
+        eventDetailsTemplates,
+        detailsTemplate,
       });
       await exportPdfBlob(blob, filename, { dialogTitle: "Share PDF" });
       setOpen(false);

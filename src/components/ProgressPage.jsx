@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { LIGHT_THEME as C, BRAND_FONT, TYPE } from "../brand";
-import { progressDelta, upcomingProgressRows } from "../eventProgress";
+import { firstViewProgressDelta, progressDelta, upcomingProgressRows } from "../eventProgress";
 import { unseenChangeCount } from "../planningChanges";
 
 export function ProgressPage({
@@ -57,7 +57,10 @@ export function ProgressPage({
         <div style={{ color: C.muted, padding: 24, background: "#fff", border: `1px solid ${C.border}`, borderRadius: 14 }}>No upcoming records match this filter.</div>
       ) : rows.map((row) => {
         const prev = progressViews[row.id];
-        const delta = prev ? progressDelta(prev.pct, row.progress.pct, row.progress.items, prev.items) : null;
+        const history = row.kind === "rental" ? [] : (planningChanges?.[String(row.record.id)] || planningChanges?.[row.record.id] || []);
+        const delta = prev
+          ? progressDelta(prev.pct, row.progress.pct, row.progress.items, prev.items)
+          : firstViewProgressDelta(row.progress, row.record, row.kind === "rental" ? "rental" : "event", { contracts, invoices, questionnaireInstances, timelines, crewConfirmations }, history);
         const unseen = row.kind === "rental" ? 0 : unseenChangeCount(planningChanges, row.record.id);
         return (
           <button

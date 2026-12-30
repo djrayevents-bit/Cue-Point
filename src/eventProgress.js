@@ -58,6 +58,65 @@ export function progressDelta(previousPct, nextPct, items = [], previousItems = 
   };
 }
 
+function blankish(value) {
+  return value == null || value === "" || value === "—";
+}
+
+function applyChangeBefore(record, ctx, change) {
+  const field = String(change?.field || "").split(".").pop();
+  const before = blankish(change?.before) ? "" : change.before;
+  const section = String(change?.section || "");
+  if (section === "music" || /firstDance|lastDance|mustPlay|doNotPlay|playIfPossible/i.test(field)) {
+    record.music = { ...(record.music || {}), [field]: before };
+    if (!before && field === "firstDance") record.music.firstDance = "";
+  }
+  if (section === "timeline" || field === "time" || field === "song") {
+    const key = record.id;
+    const items = [...((ctx.timelines || {})[key] || (ctx.timelines || {})[String(key)] || [])];
+    if (items.length) {
+      items[0] = { ...items[0], [field === "song" ? "song" : "time"]: before || items[0][field] };
+      if (change?.after && blankish(change?.before)) items[0] = { ...items[0], status: "draft" };
+      ctx.timelines = { ...(ctx.timelines || {}), [key]: items, [String(key)]: items };
+    }
+  }
+  if (section === "questionnaire") {
+    const rows = [...(ctx.questionnaireInstances || [])];
+    ctx.questionnaireInstances = rows.map((row) => (
+      String(row.eventId) === String(record.id)
+        ? { ...row, status: "In progress", submittedAt: null }
+        : row
+    ));
+  }
+}
+
+export function revertPlanningChanges(record, ctx = {}, changes = []) {
+  const nextRecord = { ...(record || {}), music: { ...((record && record.music) || {}) } };
+  const nextCtx = {
+    ...ctx,
+    timelines: { ...(ctx.timelines || {}) },
+    questionnaireInstances: [...(ctx.questionnaireInstances || [])],
+  };
+  for (const change of changes || []) applyChangeBefore(nextRecord, nextCtx, change);
+  return { record: nextRecord, ctx: nextCtx };
+}
+
+export function firstViewProgressDelta(current, record, kind, ctx = {}, changes = []) {
+  const rows = Array.isArray(changes) ? changes.filter(Boolean) : [];
+  if (!rows.length) return null;
+  const reverted = revertPlanningChanges(record, ctx, rows);
+  const previous = computeRecordProgress(reverted.record, kind, reverted.ctx);
+  const delta = progressDelta(previous.pct, current.pct, current.items, previous.items);
+  if (delta.reasons.length || delta.changed) return delta;
+  const summaries = rows.map((row) => row.summary).filter(Boolean).slice(0, 2);
+  if (!summaries.length) return null;
+  return {
+    ...delta,
+    changed: true,
+    reasons: summaries,
+    label: `${current.pct}%`,
+  };
+}
+
 export function upcomingProgressRows({ events = [], rentals = [], today, businesses = [], businessId = "all", ctx = {} } = {}) {
   const day = today || new Date().toISOString().slice(0, 10);
   const matchBiz = (row) => !businessId || businessId === "all" || String(row.businessId || "") === String(businessId);

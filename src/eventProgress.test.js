@@ -1,4 +1,4 @@
-import { computeRecordProgress, progressDelta, upcomingProgressRows } from "./eventProgress.js";
+import { computeRecordProgress, firstViewProgressDelta, progressDelta, upcomingProgressRows } from "./eventProgress.js";
 
 const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
 
@@ -34,5 +34,18 @@ const rows = upcomingProgressRows({
 });
 assert(rows.length === 2, "upcoming events and rentals are listed");
 assert(rows.some((row) => row.kind === "rental"), "rentals appear on progress");
+
+const beforeMusic = { ...event, music: {} };
+const afterMusic = computeRecordProgress(event, "event", ctx);
+const firstView = firstViewProgressDelta(
+  afterMusic,
+  event,
+  "event",
+  ctx,
+  [{ section: "music", field: "firstDance", before: "—", after: "At Last", summary: "First dance — -> At Last" }],
+);
+assert(firstView && firstView.changed, "first view explains progress from change history");
+assert(firstView.reasons.some((reason) => /Music done|First dance/.test(reason)), "first view names why progress changed");
+assert(computeRecordProgress(beforeMusic, "event", ctx).pct < afterMusic.pct, "missing music lowers progress");
 
 console.log("eventProgress.test.js: all passed");
