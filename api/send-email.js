@@ -8,7 +8,7 @@ const { requestUserAgent, insertContractSignature } = require("./_lib/signature"
 const { ownerHasSigned } = require("./_lib/contractSigning");
 const { isEmailOptedOutInStore } = require("./_lib/contactPrivacy");
 
-const CONTACT_KEYS = ["leads", "clients", "events", "djProfile", "rentals", "invoices"];
+const CONTACT_KEYS = ["leads", "clients", "events", "djProfile", "rentals", "invoices", "staff"];
 
 function normEmail(s) {
   return String(s || "").trim().toLowerCase();
@@ -56,6 +56,8 @@ function collectContactEmails(rows) {
         addEmail(emails, inv?.email);
         addEmail(emails, inv?.clientEmail);
       }
+    } else if (key === "staff") {
+      for (const member of value) addEmail(emails, member?.email);
     }
   }
   return emails;

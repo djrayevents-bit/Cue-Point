@@ -41,6 +41,10 @@ const DATA_KEYS = [
   "meetingSettings",
   "cueAssistantSettings",
   "emailSendLog",
+  "staff",
+  "crewAvailability",
+  "crewConfirmations",
+  "crewRequests",
 ];
 
 const UUID_RE =
@@ -81,6 +85,10 @@ function blobsToContext(blobs) {
     profile: blobs.djProfile && typeof blobs.djProfile === "object" ? blobs.djProfile : {},
     settings: normalizeSettings(blobs.cueAssistantSettings),
     timeZone: meetingSettings.timezone || TZ_DEFAULT,
+    staff: Array.isArray(blobs.staff) ? blobs.staff : [],
+    crewAvailability: blobs.crewAvailability && typeof blobs.crewAvailability === "object" ? blobs.crewAvailability : {},
+    crewConfirmations: blobs.crewConfirmations && typeof blobs.crewConfirmations === "object" ? blobs.crewConfirmations : {},
+    crewRequests: Array.isArray(blobs.crewRequests) ? blobs.crewRequests : [],
   };
 }
 
@@ -472,6 +480,22 @@ async function handleCueInbox(req, res, { user, supabase }) {
 
     if (action === "dismiss") {
       if (row.status !== "pending") return res.status(409).json({ error: "Already decided" });
+      if (row.kind === "crew_timeoff") {
+        const { applyCrewTimeOffDecision } = require("./crewInboxActions");
+        try {
+          await applyCrewTimeOffDecision(supabase, user.id, row, { approve: false, note: req.body?.note });
+        } catch (e) {
+          return res.status(500).json({ error: e.message || "Could not deny that time off" });
+        }
+      }
+      if (row.kind === "crew_pickup" || row.kind === "crew_swap") {
+        const { applyCrewRequestDecision } = require("./crewInboxActions");
+        try {
+          await applyCrewRequestDecision(supabase, user.id, row, { approve: false, note: req.body?.note });
+        } catch (e) {
+          return res.status(500).json({ error: e.message || "Could not deny that crew request" });
+        }
+      }
       const { error } = await supabase
         .from("cue_suggestions")
         .update({
@@ -493,6 +517,23 @@ async function handleCueInbox(req, res, { user, supabase }) {
       }
       if (await isRateLimited(`cue-send-day:${user.id}`, { limit: 40, windowMs: 24 * 60 * 60 * 1000 })) {
         return res.status(429).json({ error: "Daily Cue send limit reached." });
+      }
+
+      if (row.kind === "crew_timeoff") {
+        const { applyCrewTimeOffDecision } = require("./crewInboxActions");
+        try {
+          await applyCrewTimeOffDecision(supabase, user.id, row, { approve: true, note: req.body?.note });
+        } catch (e) {
+          return res.status(500).json({ error: e.message || "Could not approve that time off" });
+        }
+      }
+      if (row.kind === "crew_pickup" || row.kind === "crew_swap") {
+        const { applyCrewRequestDecision } = require("./crewInboxActions");
+        try {
+          await applyCrewRequestDecision(supabase, user.id, row, { approve: true, note: req.body?.note });
+        } catch (e) {
+          return res.status(500).json({ error: e.message || "Could not approve that crew request" });
+        }
       }
 
       if (!row.sends_client_email) {

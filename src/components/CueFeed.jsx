@@ -11,6 +11,11 @@ const KIND_LABEL = {
   gig_reminder: "Gig reminder",
   meeting_reminder: "Meeting reminder",
   rental_reminder: "Rental reminder",
+  crew_timeoff: "Crew time off",
+  crew_declined: "Crew declined",
+  crew_unconfirmed: "Crew unconfirmed",
+  crew_pickup: "Crew pickup",
+  crew_swap: "Crew swap",
 };
 
 const btn = (variant) => ({
@@ -88,6 +93,7 @@ function SuggestionCard({ item, busy, onApprove, onDismiss, onSaveEdit }) {
   const [editing, setEditing] = useState(false);
   const [subject, setSubject] = useState(item.draftSubject || "");
   const [body, setBody] = useState(item.draftBody || "");
+  const [note, setNote] = useState("");
 
   useEffect(() => {
     setSubject(item.draftSubject || "");
@@ -127,6 +133,24 @@ function SuggestionCard({ item, busy, onApprove, onDismiss, onSaveEdit }) {
       </div>
       <div style={{ fontSize: 17, fontWeight: 800, color: C.text, marginBottom: 6 }}>{item.title}</div>
       <div style={{ fontSize: 14, color: C.muted, lineHeight: 1.5, marginBottom: 12 }}>{item.prompt}</div>
+
+      {item.kind === "crew_timeoff" && (
+        <input
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder="Optional note for approve or deny"
+          style={{
+            width: "100%",
+            boxSizing: "border-box",
+            marginBottom: 12,
+            border: `1px solid ${C.border}`,
+            borderRadius: 12,
+            padding: "10px 12px",
+            fontFamily: BRAND_FONT,
+            fontSize: 14,
+          }}
+        />
+      )}
 
       {item.sendsClientEmail && (
         <div style={{ background: C.surfaceAlt, border: `1px solid ${C.border}`, borderRadius: 14, padding: 12, marginBottom: 12 }}>
@@ -177,10 +201,10 @@ function SuggestionCard({ item, busy, onApprove, onDismiss, onSaveEdit }) {
         <button
           type="button"
           disabled={busy}
-          onClick={() => onApprove(item, editing ? { subject, body } : null)}
+          onClick={() => onApprove(item, editing ? { subject, body } : (item.kind === "crew_timeoff" ? { note } : null))}
           style={btn("primary")}
         >
-          {item.sendsClientEmail ? "Approve & send" : "Approve"}
+          {item.sendsClientEmail ? "Approve & send" : item.kind === "crew_timeoff" ? "Approve time off" : "Approve"}
         </button>
         {item.sendsClientEmail && (
           <button
@@ -199,8 +223,8 @@ function SuggestionCard({ item, busy, onApprove, onDismiss, onSaveEdit }) {
             {editing ? "Save edit" : "Edit"}
           </button>
         )}
-        <button type="button" disabled={busy} onClick={() => onDismiss(item)} style={btn("danger")}>
-          Dismiss
+        <button type="button" disabled={busy} onClick={() => onDismiss(item, item.kind === "crew_timeoff" ? { note } : null)} style={btn("danger")}>
+          {item.kind === "crew_timeoff" ? "Deny" : "Dismiss"}
         </button>
       </div>
       {item.sendsClientEmail && (
@@ -293,7 +317,7 @@ export default function CueFeed() {
         id: item.id,
         ...(edited || {}),
       });
-      flash(item.sendsClientEmail ? "Email sent" : "Reminder kept");
+      flash(item.sendsClientEmail ? "Email sent" : item.kind === "crew_timeoff" ? "Time off approved" : "Reminder kept");
       await load(false, { silent: true });
     } catch (err) {
       setError(err.message || "Could not approve");
@@ -302,11 +326,11 @@ export default function CueFeed() {
     }
   };
 
-  const onDismiss = async (item) => {
+  const onDismiss = async (item, extra) => {
     setBusyId(item.id);
     try {
-      await cueInboxRequest({ cueAction: "dismiss", id: item.id });
-      flash("Dismissed");
+      await cueInboxRequest({ cueAction: "dismiss", id: item.id, ...(extra || {}) });
+      flash(item.kind === "crew_timeoff" ? "Time off denied" : "Dismissed");
       await load(false, { silent: true });
     } catch (err) {
       setError(err.message || "Could not dismiss");

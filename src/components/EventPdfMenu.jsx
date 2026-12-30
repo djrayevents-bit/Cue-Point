@@ -3,6 +3,8 @@ import { BRAND_FONT } from "../brand";
 import { COPY_CLIENT, COPY_OWNER } from "../eventPdfData";
 import { brandingForEventPdf, buildEventPdfBlob } from "../eventPdf";
 import { exportPdfBlob } from "../pdfShare";
+import { eventAssignedStaffIds, sheetSettingsFor, jobKey } from "../crewCore";
+import { buildCrewSheetPdfBlob } from "../crewPdf";
 
 const ITEMS = [
   { id: "info", label: "Event information" },
@@ -10,6 +12,7 @@ const ITEMS = [
   { id: "contract", label: "Contract" },
   { id: "music", label: "Music" },
   { id: "packet", label: "Event packet" },
+  { id: "crew", label: "Crew sheet" },
 ];
 
 export default function EventPdfMenu({
@@ -33,16 +36,41 @@ export default function EventPdfMenu({
   buttonLabel = "Export / PDF",
   buttonStyle,
   compact = false,
+  payroll = [],
+  crewSheetSettings = {},
+  crewVisibility = {},
 }) {
   const [open, setOpen] = useState(false);
   const [audience, setAudience] = useState(audienceDefault);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const assignedCrew = (staff || []).filter((member) => eventAssignedStaffIds(event, staff).includes(String(member.id)));
+  const [crewStaffId, setCrewStaffId] = useState(assignedCrew[0]?.id || "");
 
   const run = async (kind) => {
     setError("");
     setBusy(kind);
     try {
+      if (kind === "crew") {
+        const member = assignedCrew.find((row) => String(row.id) === String(crewStaffId)) || assignedCrew[0];
+        if (!member) throw new Error("Assign crew before exporting a crew sheet.");
+        const { blob, filename } = await buildCrewSheetPdfBlob({
+          kind: "event",
+          job: event,
+          staffMember: member,
+          staff,
+          equipment,
+          timelines,
+          businesses,
+          profile,
+          payroll,
+          settings: sheetSettingsFor(crewSheetSettings, jobKey("event", event?.id)),
+          crewVisibility,
+        });
+        await exportPdfBlob(blob, filename, { dialogTitle: "Share crew sheet" });
+        setOpen(false);
+        return;
+      }
       const branded = brandingForEventPdf(profile, businesses, event);
       const { blob, filename } = await buildEventPdfBlob(kind, {
         event,
@@ -134,6 +162,17 @@ export default function EventPdfMenu({
                 </button>
               ))}
             </div>
+          )}
+          {visibleItems.some((item) => item.id === "crew") && assignedCrew.length > 0 && (
+            <select
+              value={crewStaffId}
+              onChange={(e) => setCrewStaffId(e.target.value)}
+              style={{ width: "100%", marginBottom: 8, border: "1px solid #EEEEF2", borderRadius: 8, padding: "8px 10px", fontFamily: "inherit" }}
+            >
+              {assignedCrew.map((member) => (
+                <option key={member.id} value={member.id}>{member.name}</option>
+              ))}
+            </select>
           )}
           {visibleItems.map((item) => (
             <button

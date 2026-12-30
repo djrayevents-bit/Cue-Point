@@ -104,6 +104,14 @@
       "dest": "/index.html"
     },
     {
+      "src": "/app/crew/(.*)",
+      "dest": "/index.html"
+    },
+    {
+      "src": "/app/crew-sheet/(.*)",
+      "dest": "/index.html"
+    },
+    {
       "src": "/t/([^/]+)",
       "dest": "/api/notify-launch?equipment=tap&id=$1"
     },

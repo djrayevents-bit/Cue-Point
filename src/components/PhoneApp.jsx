@@ -11,6 +11,7 @@ import { formatInvoiceNumber } from "../invoiceCore";
 import { buildInvoicePdfBlob } from "../invoicePdf";
 import { exportInvoicePdf } from "../invoiceShare";
 import { businessColorForRecord, businessLabelForAvailability, calendarBlockState } from "../availability";
+import { dayConflicts } from "../crewCore";
 
 class PhoneHubBoundary extends Component {
   constructor(props) {
@@ -122,7 +123,7 @@ const toISODate = (d) => {
 };
 
 /** Compact month calendar — always rendered, even with zero events. */
-function PhoneMonthCalendar({ C, events, meetings = [], rentals = [], blockedDates = [], businesses = [], activeBusinessId = ALL_BUSINESSES_ID, selectedISO, onSelectDay, onOpenEventDetail, onOpenNewEvent, setSection }) {
+function PhoneMonthCalendar({ C, events, meetings = [], rentals = [], blockedDates = [], businesses = [], activeBusinessId = ALL_BUSINESSES_ID, selectedISO, onSelectDay, onOpenEventDetail, onOpenNewEvent, setSection, staff = [], crewAvailability = {} }) {
   const today = new Date();
   const todayISO = toISODate(today);
   const [viewDate, setViewDate] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
@@ -282,6 +283,7 @@ function PhoneMonthCalendar({ C, events, meetings = [], rentals = [], blockedDat
             const dayItems = eventDates.get(cell.iso) || [];
             const hasEvents = dayItems.length > 0;
             const blockState = calendarBlockState(blockedDates, cell.iso, activeBusinessId, businesses);
+            const crewConflict = dayConflicts({ date: cell.iso, staff, events, rentals, availability: crewAvailability, businesses }).length > 0;
             const isToday = cell.iso === todayISO;
             const isSelected = cell.iso === selectedISO;
             return (
@@ -300,6 +302,9 @@ function PhoneMonthCalendar({ C, events, meetings = [], rentals = [], blockedDat
               >
                 <span style={{ fontSize: 14, fontWeight: isToday || isSelected ? 900 : 700, lineHeight: 1 }}>{cell.day}</span>
                 <span style={{ display: "flex", gap: 2, minHeight: 5 }}>
+                  {crewConflict ? (
+                    <span style={{ width: 5, height: 5, borderRadius: "50%", background: isSelected ? "#fff" : "#DC2626" }} />
+                  ) : null}
                   {hasEvents ? dayItems.slice(0, 3).map((item, idx) => (
                     <span
                       key={`${item.id || idx}`}
@@ -659,7 +664,7 @@ function PhoneAddTaskSheet({ C, events, onClose, onSave }) {
 
 function PhoneHome({
   C, profile, events, meetings = [], rentals = [], blockedDates = [], businesses = [], activeBusinessId, leads, invoices, setSection, onOpenCue, onOpenEventDetail, onOpenEventPack, onOpenNewEvent, onOpenNewLead,
-  taskAlerts = [], onToggleTaskAlert, taskAlertColors, onSaveTask,
+  taskAlerts = [], onToggleTaskAlert, taskAlertColors, onSaveTask, staff = [], crewAvailability = {},
 }) {
   const today = new Date();
   const todayISO = toISODate(today);
@@ -797,6 +802,8 @@ function PhoneHome({
         activeBusinessId={activeBusinessId}
         selectedISO={selectedISO}
         onSelectDay={setSelectedISO}
+        staff={staff}
+        crewAvailability={crewAvailability}
         onOpenEventDetail={onOpenEventDetail}
         onOpenNewEvent={onOpenNewEvent}
         setSection={setSection}
@@ -2206,6 +2213,8 @@ export function PhoneApp({
   questionnaireInstances,
   requests,
   rentals,
+  staff,
+  crewAvailability,
   timelineEvents,
   timelineRentals,
   timelineMeetings,
@@ -2434,6 +2443,8 @@ export function PhoneApp({
             blockedDates={blockedDates}
             businesses={businesses}
             activeBusinessId={activeBusinessId}
+            staff={staff}
+            crewAvailability={crewAvailability}
             leads={leads}
             invoices={invoices}
             taskAlerts={taskAlerts}

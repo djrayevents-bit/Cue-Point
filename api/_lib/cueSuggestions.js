@@ -266,6 +266,10 @@ function generateCueSuggestions(input = {}) {
   const clients = Array.isArray(input.clients) ? input.clients : [];
   const businesses = Array.isArray(input.businesses) ? input.businesses : [];
   const profile = input.profile || {};
+  const staff = Array.isArray(input.staff) ? input.staff : [];
+  const crewAvailability = input.crewAvailability && typeof input.crewAvailability === "object" ? input.crewAvailability : {};
+  const crewConfirmations = input.crewConfirmations && typeof input.crewConfirmations === "object" ? input.crewConfirmations : {};
+  const crewRequests = Array.isArray(input.crewRequests) ? input.crewRequests : [];
   const optOutStore = { leads, invoices, events, rentals, clients };
   const emailBlocked = (email) => isEmailOptedOutInStore(email, optOutStore);
   const out = [];
@@ -491,6 +495,127 @@ function generateCueSuggestions(input = {}) {
         })
       );
     }
+  }
+
+  const staffName = (id) => (staff.find((s) => String(s.id) === String(id)) || {}).name || "Crew";
+  const confirmationOf = (key, staffId) => {
+    const row = (crewConfirmations[key] || {})[staffId] || (crewConfirmations[key] || {})[String(staffId)];
+    return row?.status || "pending";
+  };
+
+  for (const [staffId, raw] of Object.entries(crewAvailability)) {
+    const row = raw && typeof raw === "object" ? raw : {};
+    const entries = [
+      ...(Array.isArray(row.unavailable) ? row.unavailable : []).map((e) => ({ ...e, kind: "range" })),
+      ...(Array.isArray(row.recurringOff) ? row.recurringOff : []).map((e) => ({ ...e, kind: "recurring" })),
+    ];
+    for (const entry of entries) {
+      const status = String(entry.status || (entry.source === "crew" ? "pending" : "approved"));
+      if (status !== "pending") continue;
+      const label = entry.kind === "recurring"
+        ? `every weekday ${entry.weekday}`
+        : `${entry.start || ""}${entry.end && entry.end !== entry.start ? ` to ${entry.end}` : ""}`;
+      push(
+        makeSuggestion({
+          dedupeKey: `crew_timeoff:${staffId}:${entry.id}`,
+          kind: "crew_timeoff",
+          title: `${staffName(staffId)} requested time off`,
+          prompt: `Approve or deny ${staffName(staffId)}'s time off for ${label}? It stays pending until you decide.`,
+          entityType: "staff",
+          entityId: staffId,
+          sendsClientEmail: false,
+          payload: { staffId, entryId: entry.id, label, note: entry.note || "" },
+        })
+      );
+    }
+  }
+
+  const crewJobs = [];
+  for (const ev of events) {
+    if (!ev || ev.id == null || !ev.date) continue;
+    if (ev.status === "Cancelled" || ev.status === "Lost") continue;
+    const ids = new Set((ev.assignedStaffIds || []).map(String));
+    for (const member of staff) {
+      if ((member.assignedEventIds || []).some((id) => String(id) === String(ev.id))) ids.add(String(member.id));
+    }
+    for (const staffId of ids) {
+      crewJobs.push({
+        key: `event:${ev.id}`,
+        staffId,
+        date: ymdFromLoose(ev.date, timeZone),
+        name: ev.name || ev.client || "Event",
+        entityType: "event",
+        entityId: ev.id,
+        businessId: ev.businessId || null,
+      });
+    }
+  }
+  for (const rental of rentals) {
+    if (!rental || rental.id == null) continue;
+    if (rental.status === "Cancelled") continue;
+    for (const row of rental.crew || []) {
+      if (row?.staffId == null) continue;
+      crewJobs.push({
+        key: `rental:${rental.id}`,
+        staffId: row.staffId,
+        date: ymdFromLoose(rental.startDate || rental.date, timeZone),
+        name: rental.eventName || rental.name || rental.client || "Rental",
+        entityType: "rental",
+        entityId: rental.id,
+        businessId: rental.businessId || null,
+      });
+    }
+  }
+  for (const job of crewJobs) {
+    if (!job.date) continue;
+    const status = confirmationOf(job.key, job.staffId);
+    const delta = daysBetweenYmd(today, job.date);
+    if (status === "declined") {
+      push(
+        makeSuggestion({
+          dedupeKey: `crew_declined:${job.key}:${job.staffId}`,
+          kind: "crew_declined",
+          title: `${staffName(job.staffId)} declined ${job.name}`,
+          prompt: `${staffName(job.staffId)} declined ${job.name} on ${job.date}. Reassign or follow up? Nothing is sent automatically.`,
+          entityType: job.entityType,
+          entityId: job.entityId,
+          businessId: job.businessId,
+          sendsClientEmail: false,
+          payload: { staffId: job.staffId, date: job.date, job: job.name },
+        })
+      );
+    } else if (status !== "confirmed" && delta != null && delta >= 0 && delta <= 3) {
+      push(
+        makeSuggestion({
+          dedupeKey: `crew_unconfirmed:${job.key}:${job.staffId}:${job.date}`,
+          kind: "crew_unconfirmed",
+          title: `${staffName(job.staffId)} has not confirmed ${job.name}`,
+          prompt: `${job.name} is in ${delta} day${delta === 1 ? "" : "s"} and ${staffName(job.staffId)} is still unconfirmed.`,
+          entityType: job.entityType,
+          entityId: job.entityId,
+          businessId: job.businessId,
+          sendsClientEmail: false,
+          payload: { staffId: job.staffId, date: job.date, job: job.name, days: delta },
+        })
+      );
+    }
+  }
+
+  for (const req of crewRequests) {
+    if (!req || req.status !== "pending") continue;
+    const kind = req.type === "pickup" ? "crew_pickup" : "crew_swap";
+    push(
+      makeSuggestion({
+        dedupeKey: `${kind}:${req.id}`,
+        kind,
+        title: `${staffName(req.staffId)} requested a ${req.type || "crew change"}`,
+        prompt: `Approve or deny this ${req.type || "request"} for ${req.jobKey || "a job"}? Nothing is assigned until you approve.`,
+        entityType: req.kind === "rental" ? "rental" : "event",
+        entityId: req.jobId,
+        sendsClientEmail: false,
+        payload: { requestId: req.id, staffId: req.staffId, jobKey: req.jobKey, type: req.type },
+      })
+    );
   }
 
   return out;

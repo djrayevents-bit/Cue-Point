@@ -48,6 +48,12 @@ import { allocateInvoiceNumber } from './invoiceAllocate';
 import { buildInvoicePdfBlob } from './invoicePdf';
 import { exportInvoicePdf } from './invoiceShare';
 import EventPdfMenu, { PortalPdfButtons } from './components/EventPdfMenu';
+import CrewAvailabilityPage from './components/CrewAvailability';
+import CrewJobPanel from './components/CrewJobPanel';
+import CrewAssignHint, { confirmCrewOverride } from './components/CrewAssignHint';
+import { CrewAccessPage, CrewSheetPage } from './components/CrewPublicPages';
+import CrewVisibilitySettings, { CrewMemberVisibilityOverride } from './components/CrewVisibilitySettings';
+import { assignmentWarnings, dayConflicts, jobKey } from './crewCore';
 import { sendInvoiceEmail } from './invoiceSend';
 import { unreadClientPortalCount } from './portalMessages';
 import { ListSearchField, FilterChipRow } from './components/ListSearchField';
@@ -473,6 +479,8 @@ const ALL_SYNC_STORAGE_KEYS = [
   "notifications",
   "businesses", "activeBusinessId", "businessMigration", "businessMigrationBackup",
   "availabilityMigration", "invoiceCounters", "rentalFormTokens",
+  "crewAvailability", "crewAccessTokens", "crewConfirmations", "crewSheetSettings", "crewSheetTokens",
+  "crewVisibility", "crewOpenJobs", "crewRequests", "crewInbox",
 ];
 
 const storageSyncEventName = (key) => `cuepoint-sync:${key}`;
@@ -539,6 +547,8 @@ const MERGE_ARRAY_KEYS = new Set([
 const MERGE_OBJECT_KEYS = new Set([
   "djTimelines", "portalTokens", "rentalQuestionnaireTokens", "rentalFormTokens", "invoiceCounters", "questionnaireAnswers", "dashboardTaskCompletions",
   "quickTextEdits", "loadoutSessions", "energyLogs", "debriefs", "announcementScripts",
+  "crewAvailability", "crewAccessTokens", "crewConfirmations", "crewSheetSettings", "crewSheetTokens",
+  "crewVisibility", "crewOpenJobs", "crewRequests", "crewInbox",
 ]);
 
 const storageItemId = (item) => {
@@ -1348,6 +1358,15 @@ const AppProvider = ({ children }) => {
   const [businessMigration, setBusinessMigration] = useLocalStorage("businessMigration", null);
   const [businessMigrationBackup, setBusinessMigrationBackup] = useLocalStorage("businessMigrationBackup", null);
   const [availabilityMigration, setAvailabilityMigration] = useLocalStorage("availabilityMigration", null);
+  const [crewAvailability, setCrewAvailability] = useLocalStorage("crewAvailability", {});
+  const [crewAccessTokens, setCrewAccessTokens] = useLocalStorage("crewAccessTokens", {});
+  const [crewConfirmations, setCrewConfirmations] = useLocalStorage("crewConfirmations", {});
+  const [crewSheetSettings, setCrewSheetSettings] = useLocalStorage("crewSheetSettings", {});
+  const [crewSheetTokens, setCrewSheetTokens] = useLocalStorage("crewSheetTokens", {});
+  const [crewVisibility, setCrewVisibility] = useLocalStorage("crewVisibility", {});
+  const [crewOpenJobs, setCrewOpenJobs] = useLocalStorage("crewOpenJobs", {});
+  const [crewRequests, setCrewRequests] = useLocalStorage("crewRequests", []);
+  const [crewInbox, setCrewInbox] = useLocalStorage("crewInbox", { announcements: [], threads: {} });
 
   // Soft upgrade: CuePoint DJ Service Invoice defaults for stock + blank rental-era seeds.
   React.useEffect(() => {
@@ -1578,6 +1597,13 @@ const AppProvider = ({ children }) => {
       loadoutSessions, setLoadoutSessions,
       energyLogs, setEnergyLogs,
       staff, setStaff,
+      crewAvailability, setCrewAvailability,
+      crewAccessTokens, setCrewAccessTokens,
+      crewConfirmations, setCrewConfirmations,
+      crewSheetSettings, setCrewSheetSettings,
+      crewSheetTokens, setCrewSheetTokens,
+      crewVisibility, setCrewVisibility, crewOpenJobs, setCrewOpenJobs,
+      crewRequests, setCrewRequests, crewInbox, setCrewInbox,
       requests, setRequests,
       proposals, setProposals: setProposalsOwned,
       businesses: businessList, setBusinesses,
@@ -1634,6 +1660,11 @@ const AppProvider = ({ children }) => {
       rentals, setRentalsOwned, invoices, setInvoicesOwned, leads, setLeadsOwned,
       equipment, setEquipmentOwned, wardrobe, setWardrobe, wardrobeOutfits, setWardrobeOutfits, loadoutTemplates, setLoadoutTemplates,
       loadoutSessions, setLoadoutSessions, energyLogs, setEnergyLogs, staff, setStaff,
+      crewAvailability, setCrewAvailability, crewAccessTokens, setCrewAccessTokens,
+      crewConfirmations, setCrewConfirmations, crewSheetSettings, setCrewSheetSettings,
+      crewSheetTokens, setCrewSheetTokens,
+      crewVisibility, setCrewVisibility, crewOpenJobs, setCrewOpenJobs,
+      crewRequests, setCrewRequests, crewInbox, setCrewInbox,
       requests, setRequests, proposals, setProposalsOwned, businessList, setBusinesses,
       activeBusinessId, setActiveBusinessIdSafe, blockedDates, setBlockedDates, venues, setVenues,
       timelines, setTimelines, customQuestionnaires, setCustomQuestionnaires,
@@ -1655,6 +1686,11 @@ const AppProvider = ({ children }) => {
       automationRuns, setAutomationRuns, automationRunLog, setAutomationRunLog,
       automationSettings, setAutomationSettings, dashboardTodos, setDashboardTodos,
       taskCompletions, setTaskCompletions, showTasksOnCalendar, setShowTasksOnCalendar,
+      crewAvailability, setCrewAvailability, crewAccessTokens, setCrewAccessTokens,
+      crewConfirmations, setCrewConfirmations, crewSheetSettings, setCrewSheetSettings,
+      crewSheetTokens, setCrewSheetTokens,
+      crewVisibility, setCrewVisibility, crewOpenJobs, setCrewOpenJobs,
+      crewRequests, setCrewRequests, crewInbox, setCrewInbox,
     ]);
 
   return (
@@ -3038,6 +3074,7 @@ const NavIcon = ({ name, size = 15 }) => {
     rentals:        <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><rect x="2" y="1" width="12" height="14" rx="2" stroke="currentColor" strokeWidth="1.5"/><path d="M5 5h6M5 8h6M5 11h3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>,
     wardrobe:       <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><path d="M8 2L5.5 5H2l3.5 2.5V14h5V7.5L14 5h-3.5L8 2z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/></svg>,
     staff:          <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><circle cx="6" cy="5" r="2.5" stroke="currentColor" strokeWidth="1.5"/><path d="M1 14c0-2.76 2.24-5 5-5s5 2.24 5 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/><path d="M12 7v4M10 9h4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>,
+    crew:           <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><rect x="1" y="3" width="14" height="12" rx="2" stroke="currentColor" strokeWidth="1.5"/><path d="M1 7h14" stroke="currentColor" strokeWidth="1.5"/><path d="M5 1v4M11 1v4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/><circle cx="5.5" cy="11" r="1.2" fill="currentColor"/><circle cx="10.5" cy="11" r="1.2" fill="currentColor"/></svg>,
     ai:             <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><path d="M8 1l1.5 4.5L14 7l-4.5 1.5L8 13l-1.5-4.5L2 7l4.5-1.5L8 1z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/></svg>,
     preferences:    <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/><circle cx="5" cy="4" r="1.5" fill="currentColor"/><circle cx="11" cy="8" r="1.5" fill="currentColor"/><circle cx="7" cy="12" r="1.5" fill="currentColor"/></svg>,
     settings:       <svg width={s} height={s} viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="2.5" stroke="currentColor" strokeWidth="1.5"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3.05 3.05l1.06 1.06M11.89 11.89l1.06 1.06M3.05 12.95l1.06-1.06M11.89 4.11l1.06-1.06" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>,
@@ -3097,6 +3134,7 @@ const NAV_GROUPS = [
       { label: "Equipment", section: "equipment" },
       { label: "Wardrobe", section: "wardrobe" },
       { label: "Staff", section: "staff" },
+      { label: "Crew availability", section: "crew" },
   ]},
   { label: "Settings", key: "settings", color: BRAND_ACCENT, items: [
       { label: "Account & Brand", section: "settings" },
@@ -3345,7 +3383,7 @@ const AvailabilityBusinessSelect = ({ value, onChange, businesses = [] }) => {
   );
 };
 
-const DashboardCalendar = ({ events = [], meetings = [], leads = [], rentals = [], wardrobe = [], blockedDates = [], taskReminders = [], taskAlertColors, setSection, typeColor, onEventClick, onOpenEventDetail, onEditCustomTodo, dashboardTodos = [], businesses = [], activeBusinessId = ALL_BUSINESSES_ID }) => {
+const DashboardCalendar = ({ events = [], meetings = [], leads = [], rentals = [], wardrobe = [], blockedDates = [], taskReminders = [], taskAlertColors, setSection, typeColor, onEventClick, onOpenEventDetail, onEditCustomTodo, dashboardTodos = [], businesses = [], activeBusinessId = ALL_BUSINESSES_ID, staff = [], crewAvailability = {} }) => {
   const calendarColors = resolveTaskAlertColors(taskAlertColors);
   const today = new Date();
   const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
@@ -3540,6 +3578,10 @@ const DashboardCalendar = ({ events = [], meetings = [], leads = [], rentals = [
             const dayRentals = getRentalsForDate(cell.date);
             const dayWardrobe = getWardrobeForDate(cell.date, { skipTaskDuplicates: true });
             const dayTaskReminders = getTaskRemindersForDate(cell.date);
+            const dayCrewConflicts = dayConflicts({
+              date: `${cell.date.getFullYear()}-${String(cell.date.getMonth() + 1).padStart(2, "0")}-${String(cell.date.getDate()).padStart(2, "0")}`,
+              staff, events, rentals, availability: crewAvailability, businesses,
+            });
             const isSelected = selectedDay && cell.date.toDateString() === selectedDay.toDateString();
             const isTod = isToday(cell.date);
 
@@ -3565,6 +3607,11 @@ const DashboardCalendar = ({ events = [], meetings = [], leads = [], rentals = [
                   marginBottom: 3, flexShrink: 0,
                 }}>{cell.day}</div>
                 <div style={{ display: "flex", flexDirection: "column", gap: 2, overflow: "hidden", flex: 1, minHeight: 0 }}>
+                  {dayCrewConflicts.length > 0 && (
+                    <div style={{ fontSize: 9, fontWeight: 800, color: C.red, background: "#FEE2E2", borderRadius: 4, padding: "1px 4px" }}>
+                      Crew conflict
+                    </div>
+                  )}
                   {dayTaskReminders.slice(0, dayEvents.length > 0 ? 1 : 2).map((r, ri) => (
                     <div key={"task"+ri} onClick={(e) => {
                       e.stopPropagation();
@@ -4662,7 +4709,7 @@ const Dashboard = ({ setSection, onOpenCue, onOpenEventDetail, onOpenNewEvent, o
     events, allEvents, meetings, contracts, invoices, leads, clients, equipment, allEquipment, setEquipment, debriefs, wardrobe, setWardrobe,
     blockedDates, pricingPackages, timelines, questionnaireInstances, timeFormat, taskAlertColors, rentals,
     dashboardTodos, setDashboardTodos, taskCompletions, setTaskCompletions, showTasksOnCalendar, setShowTasksOnCalendar,
-    businesses, activeBusinessId,
+    businesses, activeBusinessId, staff, crewAvailability,
   } = useScopedApp();
   const [todoModalOpen, setTodoModalOpen] = useState(false);
   const [editingTodo, setEditingTodo] = useState(null);
@@ -4825,6 +4872,8 @@ const Dashboard = ({ setSection, onOpenCue, onOpenEventDetail, onOpenNewEvent, o
               onOpenEventDetail={onOpenEventDetail}
               onEditCustomTodo={openEditTask}
               dashboardTodos={dashboardTodos}
+              staff={staff}
+              crewAvailability={crewAvailability}
             />
             <div style={{ marginLeft: 8, minWidth: 0, display: "flex", flexDirection: "column", alignSelf: "stretch" }}>
               <DashboardTasksPanel
@@ -13787,7 +13836,7 @@ const Leads = ({ initialOpenNewLead, onNewLeadOpened, onOpenEventDetail }) => {
 // --- SETTINGS ---------------------------------------------
 const Settings = () => {
   const { profile, setProfile } = useProfile();
-  const { notifPrefs, setNotifPrefs, customEventTypes, setCustomEventTypes, businesses, setBusinesses } = useApp();
+  const { notifPrefs, setNotifPrefs, customEventTypes, setCustomEventTypes, businesses, setBusinesses, crewVisibility, setCrewVisibility, staff, setStaff, events, rentals, crewAvailability, crewConfirmations } = useApp();
   const eventTypes = customEventTypes || DEFAULT_EVENT_TYPES; // synced with Preferences
   const [newTypeName, setNewTypeName] = useState("");
   const [newTypeDesc, setNewTypeDesc] = useState("");
@@ -13987,6 +14036,17 @@ const Settings = () => {
 
       </div> </div>
     <CueSettingsCard />
+    <CrewVisibilitySettings
+      visibility={crewVisibility}
+      setVisibility={setCrewVisibility}
+      staff={staff}
+      setStaff={setStaff}
+      events={events}
+      rentals={rentals}
+      businesses={businesses}
+      crewAvailability={crewAvailability}
+      crewConfirmations={crewConfirmations}
+    />
     </>
   );
 };
@@ -14927,7 +14987,7 @@ const EntityLookup = ({ items, placeholder, getLabel, getSub, onPick, emptyHint,
 const NewEventModal = ({ onClose, onSave, initialData = null, onDraftWithCue }) => {
   const isEdit = !!initialData;
   const isPhone = useIsPhoneViewport(768);
-  const { clients, venues, events, rentals, meetings, blockedDates, pricingPackages: pkgsCtx, addOns: addOnsCtx, customEventTypes, customQuestionnaires, questionnaireAnswers, setQuestionnaireAnswers, timelines, setTimelines, staff: staffList, staffRoles, timeFormat, businesses, activeBusinessId } = useApp();
+  const { clients, venues, events, rentals, meetings, blockedDates, pricingPackages: pkgsCtx, addOns: addOnsCtx, customEventTypes, customQuestionnaires, questionnaireAnswers, setQuestionnaireAnswers, timelines, setTimelines, staff: staffList, staffRoles, timeFormat, businesses, activeBusinessId, crewAvailability } = useApp();
   const { profile: cueProfile } = useProfile();
   const packages = pkgsCtx || [];
   const addOns = addOnsCtx || [];
@@ -15693,7 +15753,24 @@ const NEW_EVENT_STAGE_HEADERS = EVENT_WIZARD_HEADERS;
                   const assigned = (form.assignedStaffIds||[]).includes(member.id);
                   return (
                     <div key={member.id}
-                      onClick={() => set("assignedStaffIds", assigned ? (form.assignedStaffIds||[]).filter(id=>id!==member.id) : [...(form.assignedStaffIds||[]), member.id])}
+                      onClick={() => {
+                        if (!assigned) {
+                          const snap = assignmentWarnings({
+                            staffId: member.id,
+                            date: form.date,
+                            callTime: form.setupTime || form.startTime,
+                            wrapTime: form.endTime,
+                            availability: crewAvailability,
+                            staff: staffList,
+                            events,
+                            rentals,
+                            businesses,
+                            excludeJobKey: initialData?.id != null ? jobKey("event", initialData.id) : "",
+                          });
+                          if (!confirmCrewOverride(member, snap)) return;
+                        }
+                        set("assignedStaffIds", assigned ? (form.assignedStaffIds||[]).filter(id=>id!==member.id) : [...(form.assignedStaffIds||[]), member.id]);
+                      }}
                       style={{ display:"flex", alignItems:"center", gap:12, padding:"10px 14px", borderRadius:10, border:`1.5px solid ${assigned?C.accent:C.border}`, background:assigned?C.accent+"10":C.surface, cursor:"pointer", transition:"all 0.15s" }}>
                       <div style={{ width:32, height:32, borderRadius:"50%", background:assigned?C.accent+"25":C.surfaceAlt, display:"flex", alignItems:"center", justifyContent:"center", fontWeight:800, fontSize:13, color:assigned?C.accent:C.muted, flexShrink:0 }}>
                         {(member.name?.[0]||"?").toUpperCase()}
@@ -15701,6 +15778,7 @@ const NEW_EVENT_STAGE_HEADERS = EVENT_WIZARD_HEADERS;
                       <div style={{ flex:1 }}>
                         <div style={{ fontWeight:700, fontSize:13 }}>{member.name}</div>
                         <div style={{ fontSize:11, color:C.muted }}>{member.role||"Staff"}</div>
+                        <CrewAssignHint member={member} date={form.date} callTime={form.setupTime || form.startTime} wrapTime={form.endTime} availability={crewAvailability} staff={staffList} events={events} rentals={rentals} businesses={businesses} excludeJobKey={initialData?.id != null ? jobKey("event", initialData.id) : ""} />
                       </div>
                       {assigned && <span style={{ fontSize:11, fontWeight:700, color:C.accent }}>Assigned</span>}
                     </div>
@@ -16342,7 +16420,7 @@ const EventPackageEditorModal = ({ ev, onClose, onSave }) => {
 };
 
 const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTask }) => {
-  const { contracts, setContracts, invoices, setInvoices, staff, equipment, setEquipment, wardrobe, setWardrobe, requests, timelines, setTimelines, questionnaireAnswers, setQuestionnaireAnswers, questionnaireInstances, setQuestionnaireInstances, events, setEvents, rentals, customQuestionnaires, pricingPackages, addOns, timeFormat, portalTokens, setPortalTokens, dashboardTodos, timelineTemplates, businesses, announcementScripts } = useApp();
+  const { contracts, setContracts, invoices, setInvoices, staff, equipment, setEquipment, wardrobe, setWardrobe, requests, timelines, setTimelines, questionnaireAnswers, setQuestionnaireAnswers, questionnaireInstances, setQuestionnaireInstances, events, setEvents, rentals, customQuestionnaires, pricingPackages, addOns, timeFormat, portalTokens, setPortalTokens, dashboardTodos, timelineTemplates, businesses, announcementScripts, crewAvailability, crewConfirmations, setCrewConfirmations, crewSheetSettings, setCrewSheetSettings, crewSheetTokens, setCrewSheetTokens, payroll, crewVisibility, crewOpenJobs, setCrewOpenJobs } = useApp();
   const { profile } = useProfile();
   const [portalInviteLog, setPortalInviteLog] = useLocalStorage("portalInviteLog", {});
   const isPhone = useIsPhoneViewport(768);
@@ -17229,6 +17307,9 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                 questionnaireAnswers={questionnaireAnswers}
                 announcementScripts={announcementScripts}
                 timeFormat={timeFormat}
+                payroll={payroll}
+                crewSheetSettings={crewSheetSettings}
+                crewVisibility={crewVisibility}
               />
               <Btn size="sm" onClick={() => onEdit(ev)}>Edit Event</Btn>
             </div>
@@ -18780,6 +18861,32 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                     <div style={{ fontSize: 13, color: C.muted, padding: "12px 0" }}>{panel.empty}</div>
                   )}
                 </div>
+                {peoplePanel === "staff" && (
+                  <CrewJobPanel
+                    kind="event"
+                    job={ev}
+                    staff={staff}
+                    events={events}
+                    rentals={rentals}
+                    availability={crewAvailability}
+                    confirmations={crewConfirmations}
+                    setConfirmations={setCrewConfirmations}
+                    sheetSettings={crewSheetSettings}
+                    setSheetSettings={setCrewSheetSettings}
+                    sheetTokens={crewSheetTokens}
+                    setSheetTokens={setCrewSheetTokens}
+                    businesses={businesses}
+                    profile={profile}
+                    equipment={equipment}
+                    timelines={timelines}
+                    payroll={payroll}
+                    crewVisibility={crewVisibility}
+                    crewOpenJobs={crewOpenJobs}
+                    setCrewOpenJobs={setCrewOpenJobs}
+                    crewNote={ev.crewNote || ""}
+                    setCrewNote={(value) => setEvents((prev) => (prev || []).map((row) => String(row.id) === String(ev.id) ? { ...row, crewNote: value } : row))}
+                  />
+                )}
               </div>
             );
           })()}
@@ -19937,6 +20044,9 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
               questionnaireAnswers={questionnaireAnswers}
               announcementScripts={announcementScripts}
               timeFormat={timeFormat}
+              payroll={payroll}
+              crewSheetSettings={crewSheetSettings}
+              crewVisibility={crewVisibility}
               compact
               buttonLabel="Choose a PDF"
             />
@@ -21840,7 +21950,7 @@ const cleanupEventGearAndWardrobe = (eventId, setEquipment, setWardrobe) => {
 
 // --- EQUIPMENT --------------------------------------------
 const AssignToEventModal = ({ item, itemType, onClose, onSave }) => {
-  const { events, rentals, timeFormat } = useApp();
+  const { events, rentals, timeFormat, staff, crewAvailability, businesses } = useApp();
   const isStaff = itemType === "Staff";
 
   // For staff: store per-event details { [eventId]: { startTime, endTime, notes } }
@@ -21885,13 +21995,33 @@ const AssignToEventModal = ({ item, itemType, onClose, onSave }) => {
             return (
               <div key={ev.id} style={{ borderRadius: 10, border: `1.5px solid ${isSelected ? C.accent : C.border}`, background: isSelected ? C.accent + "08" : C.surfaceAlt, overflow: "hidden", transition: "all 0.12s" }}>
                 {/* Row */}
-                <div onClick={() => toggle(ev.id)} style={{ display: "flex", alignItems: "center", gap: 14, padding: "11px 14px", cursor: "pointer" }}>
+                <div onClick={() => {
+                  if (isStaff && !isSelected) {
+                    const snap = assignmentWarnings({
+                      staffId: item.id,
+                      date: ev.date,
+                      callTime: det.startTime || ev.setupTime || ev.startTime,
+                      wrapTime: det.endTime || ev.endTime,
+                      availability: crewAvailability,
+                      staff,
+                      events,
+                      rentals,
+                      businesses,
+                      excludeJobKey: jobKey("event", ev.id),
+                    });
+                    if (!confirmCrewOverride(item, snap)) return;
+                  }
+                  toggle(ev.id);
+                }} style={{ display: "flex", alignItems: "center", gap: 14, padding: "11px 14px", cursor: "pointer" }}>
                   <div style={{ width: 20, height: 20, borderRadius: 5, border: `2px solid ${isSelected ? C.accent : C.border}`, background: isSelected ? C.accent : "transparent", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                     {isSelected && <span style={{ color: "#fff", fontSize: 12 }}></span>}
                   </div>
                   <div style={{ flex: 1 }}>
                     <div style={{ fontWeight: 700, fontSize: 13 }}>{ev.name}</div>
                     <div style={{ fontSize: 11, color: C.muted }}>{ev.date || "No date"}{ev.venue ? " · " + ev.venue : ""}</div>
+                    {isStaff && ev.date ? (
+                      <CrewAssignHint member={item} date={ev.date} callTime={det.startTime || ev.setupTime || ev.startTime} wrapTime={det.endTime || ev.endTime} availability={crewAvailability} staff={staff} events={events} rentals={rentals} businesses={businesses} excludeJobKey={jobKey("event", ev.id)} />
+                    ) : null}
                     {!isStaff && ev.date ? (() => {
                       const snap = availabilityOnDate(item, ev.date, { events, rentals, excludeEventId: ev.id });
                       const qty = Number(det.qty) || 1;
@@ -22820,6 +22950,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
     defaultRentalReturnPickupOption,
     businesses,
     activeBusinessId,
+    crewAvailability,
   } = useApp();
   const returnPickupOptions = rentalReturnPickupOptions || DEFAULT_RENTAL_RETURN_PICKUP_OPTIONS;
   const defaultReturnPickup = returnPickupOptions.includes(defaultRentalReturnPickupOption)
@@ -23009,6 +23140,19 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
       crew.splice(idx, 1);
       return { ...f, crew };
     }
+    const snap = assignmentWarnings({
+      staffId: member.id,
+      date: f.startDate,
+      callTime: f.pickupTime,
+      wrapTime: f.returnTime,
+      availability: crewAvailability,
+      staff: staffList,
+      events,
+      rentals,
+      businesses,
+      excludeJobKey: initialData?.id != null ? jobKey("rental", initialData.id) : "",
+    });
+    if (!confirmCrewOverride(member, snap)) return f;
     crew.push({
       id: `staff-${member.id}`,
       staffId: member.id,
@@ -23487,6 +23631,7 @@ const RentalModal = ({ equipment, clients, venues, invoiceTemplates, contractTem
                               <div style={{ flex: 1, minWidth: 0 }}>
                                 <div style={{ fontWeight: 700, fontSize: 14 }}>{member.name}</div>
                                 <div style={{ fontSize: 12, color: C.muted }}>{[member.role || "Staff", member.phone].filter(Boolean).join(" · ")}</div>
+                                <CrewAssignHint member={member} date={form.startDate} callTime={form.pickupTime} wrapTime={form.returnTime} availability={crewAvailability} staff={staffList} events={events} rentals={rentals} businesses={businesses} excludeJobKey={initialData?.id != null ? jobKey("rental", initialData.id) : ""} />
                               </div>
                             </div>
                             {onCrew && (
@@ -24031,6 +24176,7 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
     invoices, contracts, invoiceTemplates, equipment, setRentals, events, rentals,
     customQuestionnaires, questionnaireInstances, setQuestionnaireInstances,
     rentalQuestionnaireTokens, setRentalQuestionnaireTokens, rentalFormTokens, setRentalFormTokens, setInvoices, setEmailSendLog, invoiceCounters, setInvoiceCounters, businesses, paymentMethods,
+    staff, crewAvailability, crewConfirmations, setCrewConfirmations, crewSheetSettings, setCrewSheetSettings, crewSheetTokens, setCrewSheetTokens, payroll, timelines, crewVisibility, crewOpenJobs, setCrewOpenJobs,
   } = useApp();
   const { profile } = useProfile();
   const isPhone = useIsPhoneViewport(768);
@@ -24525,6 +24671,30 @@ const RentalDetailModal = ({ rental, onClose, onEdit, onSendInvoice, onSendContr
                 </>
               )}
             </EDCard>
+            <CrewJobPanel
+              kind="rental"
+              job={rental}
+              staff={staff}
+              events={events}
+              rentals={rentals}
+              availability={crewAvailability}
+              confirmations={crewConfirmations}
+              setConfirmations={setCrewConfirmations}
+              sheetSettings={crewSheetSettings}
+              setSheetSettings={setCrewSheetSettings}
+              sheetTokens={crewSheetTokens}
+              setSheetTokens={setCrewSheetTokens}
+              businesses={businesses}
+              profile={profile}
+              equipment={equipment}
+              timelines={timelines}
+              payroll={payroll}
+              crewVisibility={crewVisibility}
+              crewOpenJobs={crewOpenJobs}
+              setCrewOpenJobs={setCrewOpenJobs}
+              crewNote={rental.crewNote || ""}
+              setCrewNote={(value) => setRentals((prev) => (prev || []).map((row) => String(row.id) === String(rental.id) ? { ...row, crewNote: value } : row))}
+            />
             {(venueName || venueAddress) && (
               <EDCard title="Venue contact point">
                 <EDDetailRow label="Venue" value={venueName} />
@@ -25978,7 +26148,30 @@ const Equipment = () => {
 };
 
 // --- STAFF ------------------------------------------------
-const Staff = () => {
+const CrewAvailabilitySection = () => {
+  const {
+    staff, setStaff, events, rentals, businesses,
+    crewAvailability, setCrewAvailability, crewAccessTokens, setCrewAccessTokens,
+    crewInbox, setCrewInbox,
+  } = useApp();
+  return (
+    <CrewAvailabilityPage
+      staff={staff}
+      setStaff={setStaff}
+      events={events}
+      rentals={rentals}
+      businesses={businesses}
+      crewAvailability={crewAvailability}
+      setCrewAvailability={setCrewAvailability}
+      crewAccessTokens={crewAccessTokens}
+      setCrewAccessTokens={setCrewAccessTokens}
+      crewInbox={crewInbox}
+      setCrewInbox={setCrewInbox}
+    />
+  );
+};
+
+const Staff = ({ setSection }) => {
   const [toast, setToast] = useState(null);
   const [showNew, setShowNew] = useState(false);
   const [editMember, setEditMember] = useState(null);
@@ -26180,7 +26373,10 @@ const Staff = () => {
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
         <div><h2 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", marginBottom: 4 }}>Staff & Team</h2><p style={{ color: C.muted, fontSize: 13 }}>Manage your crew, assign them to events, and track pay history</p></div>
-        <Btn size="sm" onClick={() => setShowNew(true)}>+ Add Team Member</Btn>
+        <div style={{ display: "flex", gap: 8 }}>
+          <Btn size="sm" variant="ghost" onClick={() => setSection && setSection("crew")}>Crew availability</Btn>
+          <Btn size="sm" onClick={() => setShowNew(true)}>+ Add Team Member</Btn>
+        </div>
       </div>
 
       <div style={{ display: "flex", gap: 14, marginBottom: 24, flexWrap: "wrap" }}>
@@ -35785,6 +35981,7 @@ const SECTION_COMPONENTS = {
   wardrobe: Wardrobe,
   changelog: Changelog,
   staff: Staff,
+  crew: CrewAvailabilitySection,
   settings: Settings,
   preferences: Preferences,
 };
@@ -36459,6 +36656,10 @@ const AppInner = () => {
     ? String(rentalPortalParsed.page).trim().toLowerCase()
     : (rentalQParsed ? "questionnaire" : "");
   const rentalPortalPage = RENTAL_PORTAL_PAGE_SLUGS.has(rentalPortalPageRaw) ? rentalPortalPageRaw : null;
+  const crewAccessMatch = String(window.location.pathname || "").match(/\/(?:app\/)?crew\/([^/]+)\/?$/i);
+  const crewSheetMatch = String(window.location.pathname || "").match(/\/(?:app\/)?crew-sheet\/([^/]+)\/?$/i);
+  const crewAccessToken = crewAccessMatch ? decodeURIComponent(crewAccessMatch[1]) : null;
+  const crewSheetToken = crewSheetMatch ? decodeURIComponent(crewSheetMatch[1]) : null;
   const equipmentTagMatch = hashRoute.match(/^#\/equipment-tag\/([a-z0-9]{10})(?:\/(work))?(?:\?[^#]*)?$/);
   const equipmentTagId = equipmentTagMatch ? equipmentTagMatch[1] : null;
   const equipmentTagWork = !!(equipmentTagMatch && equipmentTagMatch[2] === "work");
@@ -36841,6 +37042,14 @@ const AppInner = () => {
             <ErrorBoundary>
               <StandaloneRentalPortal rentalId={rentalPortalId} token={rentalPortalToken} djHandle={rentalPortalHandle} initialPage={rentalPortalPage} formOnly={!!rentalQParsed} />
             </ErrorBoundary>
+          ) : crewSheetToken ? (
+            <ErrorBoundary>
+              <CrewSheetPage token={crewSheetToken} />
+            </ErrorBoundary>
+          ) : crewAccessToken ? (
+            <ErrorBoundary>
+              <CrewAccessPage token={crewAccessToken} />
+            </ErrorBoundary>
           ) : portalEventId && portalToken ? (
             <ErrorBoundary>
               <StandaloneClientPortal eventId={portalEventId} token={portalToken} djHandle={portalDjHandle} initialPage={portalPage} />
@@ -36988,6 +37197,8 @@ const AppInner = () => {
                       questionnaireInstances={questionnaireInstances}
                       requests={requests}
                       rentals={rentals}
+                      staff={staff}
+                      crewAvailability={crewAvailability}
                       timelineEvents={allEvents || events}
                       timelineRentals={allRentals || rentals}
                       timelineMeetings={allMeetings || meetings}

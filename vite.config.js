@@ -73,7 +73,7 @@ export default defineConfig(({ mode }) => {
               && !pathname.startsWith("/@")
               && !pathname.startsWith("/node_modules/")
               && !pathname.includes(".")
-              && (pathname.startsWith("/app") || pathname.startsWith("/portal"))
+              && (pathname.startsWith("/app") || pathname.startsWith("/portal") || pathname.startsWith("/crew"))
             ) {
               req.url = "/index.html";
             }
@@ -87,7 +87,7 @@ export default defineConfig(({ mode }) => {
               req.method === "GET"
               && !pathname.startsWith("/api/")
               && !pathname.includes(".")
-              && (pathname.startsWith("/app") || pathname.startsWith("/portal"))
+              && (pathname.startsWith("/app") || pathname.startsWith("/portal") || pathname.startsWith("/crew"))
             ) {
               req.url = "/index.html";
             }

@@ -260,4 +260,46 @@ const base = {
   assert.ok(footer.includes("1 Main St"));
 }
 
+{
+  const rows = generateCueSuggestions({
+    ...base,
+    staff: [{ id: 7, name: "Alex Rivera" }],
+    crewAvailability: {
+      7: {
+        unavailable: [{ id: "off-1", start: "2026-12-31", end: "2026-12-31", status: "pending", source: "crew", note: "Family" }],
+        recurringOff: [],
+      },
+    },
+    events: [{
+      id: 44,
+      name: "NYE Wedding",
+      date: "2026-12-31",
+      status: "Confirmed",
+      assignedStaffIds: [7],
+    }],
+    crewConfirmations: {
+      "event:44": { 7: { status: "declined", note: "Sick" } },
+    },
+  });
+  assert.ok(rows.some((r) => r.kind === "crew_timeoff" && /Alex Rivera/.test(r.title)), "pending crew time off appears in Cue");
+  assert.ok(rows.some((r) => r.kind === "crew_declined"), "crew declines appear in Cue");
+  assert.ok(rows.every((r) => r.kind !== "crew_timeoff" || r.sendsClientEmail === false), "crew time off never auto-sends");
+}
+
+{
+  const rows = generateCueSuggestions({
+    ...base,
+    staff: [{ id: 7, name: "Alex Rivera" }],
+    events: [{
+      id: 45,
+      name: "Soon Gig",
+      date: "2026-12-31",
+      status: "Confirmed",
+      assignedStaffIds: [7],
+    }],
+    crewConfirmations: {},
+  });
+  assert.ok(rows.some((r) => r.kind === "crew_unconfirmed"), "unconfirmed crew 3 days before a job appear in Cue");
+}
+
 console.log("cueSuggestions.test.js OK");
