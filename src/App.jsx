@@ -17877,6 +17877,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                   <EventAutomationMap rows={eventAutomationMap({ automations, runs: automationRuns, runLog: automationRunLog, event: ev })} />
                 </EDCard>
                 </div>
+                {ev.portalHeroPhoto ? <img src={ev.portalHeroPhoto} alt="Client photo" style={{ width: "100%", maxHeight: 220, objectFit: "cover", borderRadius: 16, marginBottom: 12 }} /> : null}
                 {detailsTemplate.blocks?.length ? (
                   <div style={{ background: "#fff", border: `1px solid ${C.border}`, borderRadius: 16, padding: 18, marginBottom: 12 }}>
                     {detailsTemplate.blocks.map((block) => {
@@ -30305,6 +30306,7 @@ const StandaloneContractSigning = () => (
 const PortalSpotifySearch = ({ placeholder, onAdd, brandColor, iStyle, eventId, token }) => {
   const [query, setQuery] = React.useState("");
   const [results, setResults] = React.useState([]);
+  const [collapsed, setCollapsed] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
   const debounceRef = React.useRef(null);
 
@@ -30334,8 +30336,15 @@ const PortalSpotifySearch = ({ placeholder, onAdd, brandColor, iStyle, eventId, 
 
   const handleChange = (val) => {
     setQuery(val);
+    setCollapsed(false);
     clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => search(val), 400);
+  };
+  const addTrack = (track) => {
+    onAdd(track);
+    setQuery("");
+    setResults([]);
+    setCollapsed(true);
   };
 
   return (
@@ -30346,10 +30355,10 @@ const PortalSpotifySearch = ({ placeholder, onAdd, brandColor, iStyle, eventId, 
           style={{ flex: 1, background: "none", border: "none", outline: "none", fontSize: 13, color: "#1A1A2E", fontFamily: BRAND_FONT }} />
         {loading && <span style={{ fontSize: 11, color: "#71717A" }}>...</span>}
       </div>
-      {results.length > 0 && (
+      {!collapsed && results.length > 0 && (
         <div style={{ border: "1px solid #E4E4E8", borderRadius: 10, marginTop: 4, overflow: "hidden", maxHeight: 220, overflowY: "auto" }}>
           {results.slice(0, 6).map(t => (
-            <div key={t.id} onClick={() => { onAdd({ title: t.title, artist: t.artist, albumArt: t.albumArt, link: t.spotifyUrl || "" }); setQuery(""); setResults([]); }}
+            <div key={t.id} onClick={() => addTrack({ title: t.title, artist: t.artist, albumArt: t.albumArt, link: t.spotifyUrl || "" })}
               style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderBottom: "1px solid #F0F0F5", cursor: "pointer", background: "#fff" }}
               onMouseEnter={e => e.currentTarget.style.background = "#F9F9FB"}
               onMouseLeave={e => e.currentTarget.style.background = "#fff"}>
@@ -30885,7 +30894,7 @@ const StandaloneClientPortal = ({ eventId, token, djHandle, embedded = false, in
       });
     } catch (e) { console.error("Portal ack resolutions error:", e); }
   };
-  const patchRunSheetSong = async ({ momentId, op, song, songId }) => {
+  const patchRunSheetSong = async ({ momentId, op, song, songId, songIds }) => {
     const currentTl = { ...(portalData?.djTimelines || portalData?.timelines || {}) };
     const tlKey = String(eventId);
     const items = [...(currentTl[eventId] || currentTl[tlKey] || currentTl[Number(eventId)] || [])];
@@ -30906,6 +30915,19 @@ const StandaloneClientPortal = ({ eventId, token, djHandle, embedded = false, in
       nextItem = op === "remove"
         ? { ...current, musicMode: "none", songData: null }
         : { ...current, musicMode: "special", songData: songObj, playlistSongs: [] };
+    } else if (op === "reorder") {
+      const order = Array.isArray(songIds) ? songIds.map(String) : [];
+      const currentSongs = current.playlistSongs || [];
+      const byId = new Map(currentSongs.map((sg) => [String(sg.id), sg]));
+      const nextSongs = [];
+      for (const key of order) {
+        if (byId.has(key)) {
+          nextSongs.push(byId.get(key));
+          byId.delete(key);
+        }
+      }
+      for (const leftover of byId.values()) nextSongs.push(leftover);
+      nextItem = { ...current, playlistSongs: nextSongs };
     } else if (op === "remove") {
       const nextSongs = (current.playlistSongs || []).filter((sg) => String(sg.id) !== String(songId));
       nextItem = {
@@ -30944,7 +30966,7 @@ const StandaloneClientPortal = ({ eventId, token, djHandle, embedded = false, in
       await fetch("/api/portal-data", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ eventId, token, action: "patchRunSheetSong", momentId, op, song: songObj, songId }),
+        body: JSON.stringify({ eventId, token, action: "patchRunSheetSong", momentId, op, song: songObj, songId, songIds }),
       });
     } catch (e) { console.error("Portal run sheet song save error:", e); }
   };
@@ -31042,6 +31064,7 @@ const StandaloneClientPortal = ({ eventId, token, djHandle, embedded = false, in
         try { localStorage.setItem(`cuepoint_portal_${token}`, JSON.stringify(updated)); } catch {}
       }}
       onAddRunSheetSong={(momentId, song) => patchRunSheetSong({ momentId, op: "add", song })}
+      onReorderRunSheetSongs={(momentId, songIds) => patchRunSheetSong({ momentId, op: "reorder", songIds })}
       onRemoveRunSheetSong={(momentId, songId) => patchRunSheetSong({ momentId, op: "remove", songId })}
       onPickRunSheetSpecial={(momentId, song) => patchRunSheetSong({ momentId, op: "add", song })}
       onClearRunSheetSpecial={(momentId) => patchRunSheetSong({ momentId, op: "remove" })}

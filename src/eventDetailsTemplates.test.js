@@ -1,4 +1,4 @@
-import { defaultEventDetailsTemplate, detailsFieldValues, fillDetailsText, moveSection, normalizeEventDetailsTemplate, packetDrawOrder, templateForEvent, visibleTemplateSections } from "./eventDetailsTemplates.js";
+import { DETAILS_FIELD_GROUPS, defaultEventDetailsTemplate, detailsFieldValues, fillDetailsText, moveSection, normalizeEventDetailsTemplate, packetDrawOrder, templateForEvent, visibleTemplateSections } from "./eventDetailsTemplates.js";
 
 const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
 
@@ -42,5 +42,6 @@ const withBlocks = normalizeEventDetailsTemplate({
 });
 assert(withBlocks.blocks[0].text === "{{couple_names}}", "document blocks are saved on the template");
 assert(fillDetailsText("Hello {{couple_names}}", detailsFieldValues({ client: "Jess & Marcus" })) === "Hello Jess & Marcus", "fill-in fields resolve from the event");
+assert(DETAILS_FIELD_GROUPS.map((group) => group.name).join(",") === "Couple / Client,Event,Venue,Times,Timeline,Music,Contacts,Package,Crew", "fields stay grouped for the editor");
 
 console.log("eventDetailsTemplates.test.js: all passed");

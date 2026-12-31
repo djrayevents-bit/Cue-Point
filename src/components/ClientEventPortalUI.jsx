@@ -537,11 +537,25 @@ function OverviewPage(props) {
             background: couplePhoto ? `center / cover no-repeat url(${couplePhoto})` : "rgba(255,255,255,0.08)",
             display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 16, textAlign: "center",
           }}>
-            <input type="file" accept="image/*" hidden onChange={(e) => {
+            <input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => {
               const file = e.target.files?.[0];
+              e.target.value = "";
               if (!file) return;
+              if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return;
+              if (file.size > 8 * 1024 * 1024) return;
               const reader = new FileReader();
-              reader.onload = (evnt) => onCouplePhoto(evnt.target.result);
+              reader.onload = () => {
+                const img = new Image();
+                img.onload = () => {
+                  const scale = Math.min(1, 1200 / Math.max(img.width, img.height));
+                  const canvas = document.createElement("canvas");
+                  canvas.width = Math.max(1, Math.round(img.width * scale));
+                  canvas.height = Math.max(1, Math.round(img.height * scale));
+                  canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+                  onCouplePhoto(canvas.toDataURL("image/jpeg", 0.82));
+                };
+                img.src = String(reader.result || "");
+              };
               reader.readAsDataURL(file);
             }} />
             {!couplePhoto && (
@@ -1448,15 +1462,45 @@ function MusicClientTools({ brand, event, musicMustPlay, musicDoNotPlay, onPatch
       {locked ? <div style={{ background: "#FFF4E5", borderRadius: 12, padding: 10, fontSize: 13, fontWeight: 700 }}>Music is locked {lockDays} days before the event. Changes go to your DJ for approval.</div> : null}
       <div style={{ background: "#fff", border: "1px solid #EEEEF2", borderRadius: 16, padding: 12 }}>
         <div style={{ fontWeight: 800, marginBottom: 6 }}>Must play · {must.length}/{mustLimit}</div>
-        {must.map((song) => (
-          <div key={song} style={{ marginBottom: 8 }}>
-            <div style={{ fontWeight: 700, fontSize: 13 }}>{song}</div>
+        {must.map((song, index) => (
+          <div key={song} draggable onDragStart={(e) => e.dataTransfer.setData("text/plain", String(index))} onDragOver={(e) => e.preventDefault()} onDrop={(e) => {
+            e.preventDefault();
+            const from = Number(e.dataTransfer.getData("text/plain"));
+            if (!Number.isFinite(from) || from === index) return;
+            const next = [...must];
+            const [moved] = next.splice(from, 1);
+            next.splice(index, 0, moved);
+            save({ mustPlay: next.join("\n") });
+          }} style={{ marginBottom: 8 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+              <div style={{ fontWeight: 700, fontSize: 13 }}>{song}</div>
+              <span>
+                <button type="button" disabled={index === 0} onClick={() => { const next = [...must]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; save({ mustPlay: next.join("\n") }); }}>Up</button>
+                <button type="button" disabled={index === must.length - 1} onClick={() => { const next = [...must]; [next[index + 1], next[index]] = [next[index], next[index + 1]]; save({ mustPlay: next.join("\n") }); }}>Down</button>
+              </span>
+            </div>
             <input value={notes[song] || ""} placeholder="Note, like start at chorus" onChange={(e) => save({ songNotes: { ...notes, [song]: e.target.value } })} style={{ width: "100%", marginTop: 4, borderRadius: 10, border: "1px solid #E6E6EE", padding: 8 }} />
             <label style={{ fontSize: 12 }}><input type="checkbox" checked={flags[song] === "dirty"} onChange={(e) => save({ songFlags: { ...flags, [song]: e.target.checked ? "dirty" : "clean" } })} /> Dirty OK</label>
           </div>
         ))}
         <div style={{ fontWeight: 800, margin: "8px 0 6px" }}>Do not play</div>
-        {skip.map((song) => <div key={song} style={{ fontSize: 13 }}>{song}</div>)}
+        {skip.map((song, index) => (
+          <div key={song} draggable onDragStart={(e) => e.dataTransfer.setData("text/plain", String(index))} onDragOver={(e) => e.preventDefault()} onDrop={(e) => {
+            e.preventDefault();
+            const from = Number(e.dataTransfer.getData("text/plain"));
+            if (!Number.isFinite(from) || from === index) return;
+            const next = [...skip];
+            const [moved] = next.splice(from, 1);
+            next.splice(index, 0, moved);
+            save({ doNotPlay: next.join("\n") });
+          }} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
+            <span>{song}</span>
+            <span>
+              <button type="button" disabled={index === 0} onClick={() => { const next = [...skip]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; save({ doNotPlay: next.join("\n") }); }}>Up</button>
+              <button type="button" disabled={index === skip.length - 1} onClick={() => { const next = [...skip]; [next[index + 1], next[index]] = [next[index], next[index + 1]]; save({ doNotPlay: next.join("\n") }); }}>Down</button>
+            </span>
+          </div>
+        ))}
       </div>
       <div style={{ background: "#fff", border: "1px solid #EEEEF2", borderRadius: 16, padding: 12 }}>
         <div style={{ fontWeight: 800, marginBottom: 8 }}>Genres</div>
@@ -1478,7 +1522,7 @@ function MusicClientTools({ brand, event, musicMustPlay, musicDoNotPlay, onPatch
 function MusicPage({
   brand, iStyle, djName, specialSections, playlistSections, timelineItems,
   onPatchMusicMeta,
-  onAddRunSheetSong, onRemoveRunSheetSong, onPickRunSheetSpecial, onClearRunSheetSpecial,
+  onAddRunSheetSong, onRemoveRunSheetSong, onReorderRunSheetSongs, onPickRunSheetSpecial, onClearRunSheetSpecial,
   requests, onAddMust, onAddSkip, onRemoveRequest,
   mustPlay, setMustPlay, doNotPlay, setDoNotPlay, isMustPlayType, isDoNotPlayType,
   PortalSpotifySearch, eventId, token, genres = [], playlistUrl = "",
@@ -1704,11 +1748,24 @@ function MusicPage({
               {songs.map((song, si) => (
                 <div
                   key={song.id || si}
+                  draggable
+                  onDragStart={(e) => e.dataTransfer.setData("text/plain", String(si))}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const from = Number(e.dataTransfer.getData("text/plain"));
+                    if (!Number.isFinite(from) || from === si) return;
+                    const next = [...songs];
+                    const [moved] = next.splice(from, 1);
+                    next.splice(si, 0, moved);
+                    onReorderRunSheetSongs?.(openPlaylist.id, next.map((row) => row.id));
+                  }}
                   style={{
                     display: "flex", alignItems: "center", gap: 10, padding: "10px 0",
                     borderTop: si ? "1px solid #F0F0F5" : "none",
                   }}
                 >
+                  <span aria-hidden="true" style={{ color: "#A1A1AA", cursor: "grab", fontWeight: 800 }}>⋮⋮</span>
                   {song.albumArt
                     ? <img src={song.albumArt} alt="Album art" style={{ width: 40, height: 40, borderRadius: 8, objectFit: "cover", flexShrink: 0 }} />
                     : (
@@ -1725,6 +1782,16 @@ function MusicPage({
                     <div style={{ fontWeight: 800, fontSize: 14 }}>{song.title}</div>
                     {song.artist && <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 2 }}>{song.artist}</div>}
                   </div>
+                  <button type="button" disabled={si === 0} onClick={() => {
+                    const next = [...songs];
+                    [next[si - 1], next[si]] = [next[si], next[si - 1]];
+                    onReorderRunSheetSongs?.(openPlaylist.id, next.map((row) => row.id));
+                  }} style={{ border: "none", background: "none", cursor: "pointer" }}>Up</button>
+                  <button type="button" disabled={si === songs.length - 1} onClick={() => {
+                    const next = [...songs];
+                    [next[si + 1], next[si]] = [next[si], next[si + 1]];
+                    onReorderRunSheetSongs?.(openPlaylist.id, next.map((row) => row.id));
+                  }} style={{ border: "none", background: "none", cursor: "pointer" }}>Down</button>
                   {song.addedBy === "client" && (
                     <button
                       type="button"
@@ -2186,7 +2253,7 @@ export default function ClientEventPortalUI(props) {
     musicMustPlay = "", musicDoNotPlay = "",
     openSections, setOpenSections,
     onPickSpecial, onClearSpecial, onAddPlaylist, onPatchMusicMeta,
-    onAddRunSheetSong, onRemoveRunSheetSong, onPickRunSheetSpecial, onClearRunSheetSpecial,
+    onAddRunSheetSong, onRemoveRunSheetSong, onReorderRunSheetSongs, onPickRunSheetSpecial, onClearRunSheetSpecial,
     mustPlay, setMustPlay, doNotPlay, setDoNotPlay,
     onAddMust, onAddSkip, onRemoveRequest, isMustPlayType, isDoNotPlayType,
     timelineItems, onAddTimelineComment, onAckTimelineResolutions,
@@ -2215,7 +2282,10 @@ export default function ClientEventPortalUI(props) {
   const [navOpen, setNavOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [planPane, setPlanPane] = useState("timeline");
-  const [couplePhoto, setCouplePhoto] = useState(() => loadLocal(`cuepoint_portal_photo_${token}`, ""));
+  const [couplePhoto, setCouplePhoto] = useState(() => ev?.portalHeroPhoto || loadLocal(`cuepoint_portal_photo_${token}`, ""));
+  React.useEffect(() => {
+    if (ev?.portalHeroPhoto) setCouplePhoto(ev.portalHeroPhoto);
+  }, [ev?.portalHeroPhoto]);
   const [sectionVisit, setSectionVisit] = useState(0);
 
   const clientName = ev?.client || ev?.name || "Your event";
@@ -2578,7 +2648,17 @@ export default function ClientEventPortalUI(props) {
               key={`home-${sectionVisit}`}
               ev={ev} brand={brand} djName={djName} headingFont={headingFont}
               coverPhoto={coverPhoto} couplePhoto={couplePhoto}
-              onCouplePhoto={(src) => { setCouplePhoto(src); saveLocal(`cuepoint_portal_photo_${token}`, src); }}
+              onCouplePhoto={async (src) => {
+                setCouplePhoto(src);
+                saveLocal(`cuepoint_portal_photo_${token}`, src);
+                try {
+                  await fetch("/api/portal-data", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ eventId, token, action: "savePortalHeroPhoto", photo: src }),
+                  });
+                } catch (err) { console.error("Portal photo save error:", err); }
+              }}
               clientName={clientName} clientInitials={clientInitials} days={days}
               readyPct={readyPct} nextUp={nextUp} tasks={tasks} snapshot={snapshot}
               money={money} setSection={go}
@@ -2660,7 +2740,7 @@ export default function ClientEventPortalUI(props) {
               musicMustPlay={musicMustPlay} musicDoNotPlay={musicDoNotPlay}
               allowMustDoNotPlay={allowMustDoNotPlay}
               onPatchMusicMeta={onPatchMusicMeta}
-              onAddRunSheetSong={onAddRunSheetSong} onRemoveRunSheetSong={onRemoveRunSheetSong}
+              onAddRunSheetSong={onAddRunSheetSong} onRemoveRunSheetSong={onRemoveRunSheetSong} onReorderRunSheetSongs={props.onReorderRunSheetSongs}
               onPickRunSheetSpecial={onPickRunSheetSpecial} onClearRunSheetSpecial={onClearRunSheetSpecial}
               requests={requests} onAddMust={onAddMust} onAddSkip={onAddSkip} onRemoveRequest={onRemoveRequest}
               mustPlay={mustPlay} setMustPlay={setMustPlay} doNotPlay={doNotPlay} setDoNotPlay={setDoNotPlay}
