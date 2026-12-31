@@ -3124,11 +3124,13 @@ const NAV_GROUPS = [
       { label: "Calendar", section: "availability" },
   ]},
   { label: "Clients", key: "clients", color: BRAND_ACCENT, items: [
-      { label: "Leads", section: "leads" },
       { label: "Clients", section: "clients" },
       { label: "Scheduling", section: "meetings" },
       { label: "Quick Texts", section: "quicktexts" },
       { label: "Automations", section: "automations" },
+  ]},
+  { label: "Leads", key: "leads", color: BRAND_ACCENT, items: [
+      { label: "Leads", section: "leads" },
   ]},
   { label: "Music & Planning", key: "documents", color: BRAND_ACCENT, items: [
       { label: "Templates", section: "templates" },
@@ -3210,8 +3212,7 @@ const Sidebar = ({ active, setActive, setView, currentUser, onOpenCue }) => {
   const { leads, businesses, activeBusinessId, setActiveBusinessId } = useScopedApp();
   const { profile } = useProfile();
   const displayName = profile?.djName || profile?.businessName || currentUser?.name || "DJ";
-  const openLeadsCount = (leads || []).filter(l => l.status !== "Booked" && l.status !== "Lost").length;
-  const newBookingRequests = (leads || []).filter(l => l.source === "Booking Form" && l.stage === "New Inquiry").length;
+  const openLeadsCount = (leads || []).filter(l => l.stage !== "Booked" && l.stage !== "Lost").length;
   const partnerWaiting = useOwnerPartnerWaiting();
 
   const getDefaultOpen = () => { const obj = {}; NAV_GROUPS.forEach(g => { obj[g.key] = false; }); return obj; };
@@ -3251,9 +3252,6 @@ const Sidebar = ({ active, setActive, setView, currentUser, onOpenCue }) => {
         )}
         {item.section === "leads" && openLeadsCount > 0 && (
           <span style={{ background: C.orange+"25", color: C.orange, borderRadius: 10, padding: "1px 6px", fontSize: 10, fontWeight: 700 }}>{openLeadsCount}</span>
-        )}
-        {item.section === "leads" && newBookingRequests > 0 && (
-          <span style={{ background: C.accent+"25", color: C.accent, borderRadius: 10, padding: "1px 6px", fontSize: 10, fontWeight: 700 }}> {newBookingRequests}</span>
         )}
         {item.section === "partner" && partnerWaiting > 0 && (
           <span style={{ background: C.orange+"25", color: C.orange, borderRadius: 10, padding: "1px 6px", fontSize: 10, fontWeight: 700 }}>{partnerWaiting}</span>
