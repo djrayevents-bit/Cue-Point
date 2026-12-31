@@ -37,7 +37,53 @@ export function normalizeEventDetailsTemplate(raw = {}) {
     eventTypes: Array.isArray(raw.eventTypes) && raw.eventTypes.length ? raw.eventTypes : ["all"],
     coupleNamesLarge: !!raw.coupleNamesLarge,
     sections,
+    blocks: Array.isArray(raw.blocks) ? raw.blocks.map(normalizeDetailsBlock) : [],
   };
+}
+
+export function normalizeDetailsBlock(raw = {}) {
+  return {
+    id: raw.id || `blk_${Math.random().toString(36).slice(2, 8)}`,
+    kind: raw.kind || "text",
+    text: raw.text || "",
+    right: raw.right || "",
+    size: ["S", "M", "L", "XL"].includes(raw.size) ? raw.size : "M",
+    bold: !!raw.bold,
+    align: ["left", "center", "right"].includes(raw.align) ? raw.align : "left",
+  };
+}
+
+export const DETAILS_FIELDS = [
+  ["couple_names", "Couple / client names"],
+  ["event_name", "Event name"],
+  ["event_date", "Event date"],
+  ["venue_name", "Venue"],
+  ["start_time", "Start time"],
+  ["timeline", "Timeline"],
+  ["music", "Music"],
+  ["contacts", "Contacts"],
+  ["package", "Package"],
+  ["crew", "Crew"],
+];
+
+export function detailsFieldValues(event = {}, extras = {}) {
+  const contacts = (event.contacts || []).map((c) => [c.first, c.last].filter(Boolean).join(" ") || c.name).filter(Boolean).join(", ");
+  return {
+    couple_names: event.client || event.name || "",
+    event_name: event.name || "",
+    event_date: event.date || "",
+    venue_name: event.venueFull?.name || event.venue || "",
+    start_time: event.startTime || "",
+    timeline: (extras.timeline || []).map((row) => `${row.time || ""} ${row.event || row.label || ""}`.trim()).join("\n"),
+    music: extras.music || event.music?.mustPlay || "",
+    contacts,
+    package: event.package || event.packageName || "",
+    crew: extras.crew || "",
+  };
+}
+
+export function fillDetailsText(text, values = {}) {
+  return String(text || "").replace(/\{\{(\w+)\}\}/g, (_, key) => values[key] || "");
 }
 
 export function templateForEvent(templates, event) {

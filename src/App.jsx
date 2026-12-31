@@ -127,7 +127,7 @@ import { clearPackListen, gearPackLists, groupEquipmentByCategory, packReceiveFr
 import { applyScanToEvent } from './equipmentScanSession';
 import {
   DEFAULT_GEAR_BUSINESSES, INVENTORY_STATUSES, availabilityOnDate, businessTag,
-  eventReservedQty, inventoryStatus, inventoryStatusLabel, minAvailabilityInRange,
+  eventReservedQty, inventoryStatus, inventoryStatusLabel, markRepairReturned, minAvailabilityInRange,
   overbookMessage, reservationsOnDate, todayYmd, usableQty,
 } from './gearInventory';
 import { MUSIC_PRESET_GENRES, splitMusicList, joinMusicList, songRequestLabel, songListKey, mergeMusicGenres, customMusicGenres, isPresetGenre } from './musicPresets';
@@ -194,8 +194,9 @@ import { ProgressPage } from './components/ProgressPage';
 import { EventAutomationMap } from './components/AutomationFlowChart';
 import { EventDetailsTemplateEditor } from './components/EventDetailsTemplateEditor';
 import { jumpTargetForChange, markChangesSeen } from './planningChanges';
+import { mergedEventQuestionnaireAnswers, recoverQuestionnaireAnswers, bestEventQuestionnaireInstance } from './questionnaireEventSync';
 import { eventAutomationMap } from './automationFlow';
-import { templateForEvent, visibleTemplateSections } from './eventDetailsTemplates';
+import { detailsFieldValues, fillDetailsText, templateForEvent, visibleTemplateSections } from './eventDetailsTemplates';
 import { EventDetailsOrdered } from './components/EventDetailsOrdered';
 import { emailOptedOut } from './contactPrivacy';
 import { TypedSignatureForm, SignatureAuditBlock } from './components/TypedSignatureForm';
@@ -9791,6 +9792,19 @@ const TimelineTab = ({ ev }) => {
 
       {/* Timeline */}
       <div style={{ flex: 1 }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+          <label style={{ fontSize: 12, fontWeight: 700 }}>Must-play limit
+            <input type="number" min={1} value={liveEv?.music?.mustPlayLimit ?? 15} onChange={(e) => setEvents((prev) => prev.map((row) => String(row.id) === String(ev.id) ? { ...row, music: { ...(row.music || {}), mustPlayLimit: Number(e.target.value) || 15 } } : row))} style={{ width: 64, marginLeft: 6 }} />
+          </label>
+          <label style={{ fontSize: 12, fontWeight: 700 }}>Lock days before event
+            <input type="number" min={0} value={liveEv?.music?.lockDays ?? 14} onChange={(e) => setEvents((prev) => prev.map((row) => String(row.id) === String(ev.id) ? { ...row, music: { ...(row.music || {}), lockDays: Number(e.target.value) || 0 } } : row))} style={{ width: 64, marginLeft: 6 }} />
+          </label>
+        </div>
+        {(liveEv?.music?.changeRequests || []).filter((row) => row.status === "pending").map((row, idx) => (
+          <div key={idx} style={{ fontSize: 12, marginBottom: 6 }}>Client music change waiting for approval</div>
+        ))}
+        {liveEv?.music?.genreLevels ? <div style={{ fontSize: 12, color: C.muted, marginBottom: 8 }}>Genre levels: {Object.entries(liveEv.music.genreLevels).map(([k, v]) => `${k}: ${v}`).join(" · ")}</div> : null}
+        {liveEv?.music?.songNotes ? <div style={{ fontSize: 12, color: C.muted, marginBottom: 8 }}>Song notes: {Object.entries(liveEv.music.songNotes).filter(([, v]) => v).map(([k, v]) => `${k} — ${v}`).join(" · ")}</div> : null}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <div style={{ fontWeight: 700, fontSize: 14 }}>Run of Show</div>
@@ -16735,13 +16749,12 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
 
   // -- Per-event questionnaire state --
   const allQTemplates = customQuestionnaires && customQuestionnaires.length > 0 ? customQuestionnaires : DEFAULT_Q_TEMPLATES;
-  const eventQData = (ev?.id && questionnaireAnswers[ev.id]) || {};
-  const qInstanceForTpl = (() => {
-    const byId = eventQData.__instanceId
-      ? (questionnaireInstances || []).find(q => String(q.id) === String(eventQData.__instanceId))
-      : null;
-    return byId || (questionnaireInstances || []).find(q => String(q.eventId) === String(ev.id)) || null;
-  })();
+  const eventQData = mergedEventQuestionnaireAnswers({
+    eventId: ev?.id,
+    questionnaireAnswers,
+    questionnaireInstances,
+  });
+  const qInstanceForTpl = bestEventQuestionnaireInstance(questionnaireInstances, ev?.id, eventQData.__instanceId);
   const assignedTemplateId = eventQData.__templateId || qInstanceForTpl?.templateId || ev.questionnaireTemplateId || allQTemplates[0]?.id;
   const activeTemplate = allQTemplates.find(t => t.id === assignedTemplateId) || allQTemplates[0];
   const qBlueprint = collectQuestionnaireBlueprint(activeTemplate, qInstanceForTpl);
@@ -16750,32 +16763,32 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
   const [qLinkCopied, setQLinkCopied] = useState(false);
   const [portalLinkCopied, setPortalLinkCopied] = useState(false);
 
+  React.useEffect(() => {
+    const recovered = recoverQuestionnaireAnswers(questionnaireAnswers, questionnaireInstances);
+    if (recovered.changed) setQuestionnaireAnswers(recovered.answers);
+  }, [questionnaireInstances]);
+
   // Prefer instance answers (portal writes via /api/portal-data) over local cache
   React.useEffect(() => {
-    const byId = eventQData.__instanceId
-      ? (questionnaireInstances || []).find(q => String(q.id) === String(eventQData.__instanceId))
-      : null;
-    const inst = byId || (questionnaireInstances || []).find(q => String(q.eventId) === String(ev.id));
-    if (!inst) return;
-    const answerKeys = Object.keys(inst.answers || {}).filter(k => !String(k).startsWith("__"));
-    if (!answerKeys.length) return;
-    setQAnswers(prev => {
-      const meta = {};
-      Object.keys(prev || {}).forEach(k => { if (String(k).startsWith("__")) meta[k] = prev[k]; });
-      return {
-        ...inst.answers,
-        ...meta,
-        __templateId: meta.__templateId || inst.templateId || assignedTemplateId,
-        __instanceId: meta.__instanceId || inst.id,
-      };
+    const merged = mergedEventQuestionnaireAnswers({
+      eventId: ev.id,
+      questionnaireAnswers,
+      questionnaireInstances,
+      instanceId: eventQData.__instanceId,
     });
+    const answerKeys = Object.keys(merged).filter(k => !String(k).startsWith("__") && merged[k]?.answer);
+    if (!answerKeys.length) return;
+    setQAnswers(merged);
+    setQuestionnaireAnswers(prev => ({ ...prev, [ev.id]: { ...(prev?.[ev.id] || {}), ...merged } }));
   }, [ev.id, questionnaireInstances]);
 
   const ensureEventQuestionnaireInstance = () => {
     const byId = eventQData.__instanceId
       ? (questionnaireInstances || []).find(q => String(q.id) === String(eventQData.__instanceId))
       : null;
-    const byEvent = byId || (questionnaireInstances || []).find(q => String(q.eventId) === String(ev.id));
+    const byEvent = bestEventQuestionnaireInstance(questionnaireInstances, ev.id, eventQData.__instanceId)
+      || byId
+      || (questionnaireInstances || []).find(q => String(q.eventId) === String(ev.id));
     const snap = snapshotQTemplate(activeTemplate);
     if (byEvent) {
       const withToken = ensureQuestionnaireShareToken(byEvent);
@@ -17638,7 +17651,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
               </div>
 
               <EventDetailsOrdered
-                sections={detailsSections}
+                sections={detailsSections.filter((section) => !["music", "timeline", "equipment", "staff"].includes(section.id))}
                 largeNames={detailsTemplate.coupleNamesLarge}
                 names={ev.client || ev.name}
                 blocks={{
@@ -17864,6 +17877,15 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                   <EventAutomationMap rows={eventAutomationMap({ automations, runs: automationRuns, runLog: automationRunLog, event: ev })} />
                 </EDCard>
                 </div>
+                {detailsTemplate.blocks?.length ? (
+                  <div style={{ background: "#fff", border: `1px solid ${C.border}`, borderRadius: 16, padding: 18, marginBottom: 12 }}>
+                    {detailsTemplate.blocks.map((block) => {
+                      const values = detailsFieldValues(ev, { timeline: sortedTimelineItems, crew: staffSummary.join(", "), music: musicSummary.join(", ") });
+                      const size = { S: 12, M: 14, L: 20, XL: 32 }[block.size] || 14;
+                      return <div key={block.id} style={{ whiteSpace: "pre-wrap", fontSize: size, fontWeight: block.bold || block.kind === "heading" ? 800 : 400, textAlign: block.align || "left", marginBottom: 8 }}>{fillDetailsText(block.kind === "columns" ? `${block.text}\n${block.right}` : block.text, values)}</div>;
+                    })}
+                  </div>
+                ) : null}
                 {detailsTemplate.coupleNamesLarge ? (
                   <div style={{ fontSize: 28, fontWeight: 900, marginBottom: 10, order: -1 }}>{ev.client || ev.name}</div>
                 ) : null}
@@ -18068,42 +18090,9 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                 </EDCard>
                 </div>
 
-                <div style={detailsSectionWrap("music")}>
-                  <EDCard title="Music" action={<Btn size="sm" variant="ghost" onClick={() => { setTab("Planning"); setPlanningPanel("music"); }}>Open</Btn>}>
-                    {musicSummary.length ? musicSummary.map((line) => <div key={line} style={{ fontSize: 13, marginBottom: 6 }}>{line}</div>) : <div style={{ fontSize: 13, color: C.muted }}>No music details yet.</div>}
-                  </EDCard>
-                </div>
-                <div style={detailsSectionWrap("timeline")}>
-                  <EDCard title="Timeline" action={<Btn size="sm" variant="ghost" onClick={() => { setTab("Planning"); setPlanningPanel("runsheet"); }}>Open</Btn>}>
-                    {sortedTimelineItems.length ? sortedTimelineItems.slice(0, 8).map((item) => (
-                      <EDDetailRow key={item.id} label={item.time || "Time"} value={item.event || item.label || "Moment"} />
-                    )) : <div style={{ fontSize: 13, color: C.muted }}>No timeline items yet.</div>}
-                  </EDCard>
-                </div>
-                <div style={detailsSectionWrap("equipment")}>
-                  <EDCard title="Equipment">
-                    {assignedGear.length ? assignedGear.slice(0, 10).map((item) => (
-                      <EDDetailRow key={item.id} label={item.name} value={item.packQty > 1 ? `x${item.packQty}` : "Assigned"} />
-                    )) : <div style={{ fontSize: 13, color: C.muted }}>No gear assigned yet.</div>}
-                  </EDCard>
-                </div>
-                <div style={detailsSectionWrap("staff")}>
-                  <EDCard title="Staff and crew">
-                    {staffSummary.length ? staffSummary.map((name) => <div key={name} style={{ fontSize: 13, marginBottom: 6 }}>{name}</div>) : <div style={{ fontSize: 13, color: C.muted }}>No crew assigned yet.</div>}
-                  </EDCard>
-                </div>
               </div>
 
               <div>
-                <EDCard title="Quick Actions">
-                  <EDQuickAction icon="" label="Send contract" color={C.purple} onClick={() => { setTab("Business"); setBusinessPanel("contract"); }} />
-                  <EDQuickAction icon="" label="Create invoice" color={C.green} onClick={() => setSection && setSection("financials")} />
-                  <EDQuickAction icon="" label="Add task" color={C.yellow} onClick={() => { onAddTask?.(ev.id); onClose?.(); }} />
-                  <EDQuickAction icon="" label="Open DJ planning" color={C.orange} onClick={() => setSection && setSection("djplanning")} />
-                  <EDQuickAction icon="" label="View questionnaire" color={C.info} onClick={() => { setTab("Planning"); setPlanningPanel("questionnaire"); }} />
-                  <EDQuickAction icon="" label={unreadClientPortalCount(ev) ? `Portal messages (${unreadClientPortalCount(ev)})` : "Portal messages"} color={C.accent} onClick={() => switchTab("Messages")} />
-                  <EDQuickAction icon="" label="Plan with CUE" color={C.accent} onClick={openCue} />
-                </EDCard>
 
                 {(() => {
                   const eventTasks = (dashboardTodos || []).filter(t => String(t.eventId) === String(ev.id));
@@ -18681,12 +18670,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
 
           {/* ─ PLANNING › QUESTIONNAIRE ─ */}
           {tab === "Planning" && planningPanel === "questionnaire" && (() => {
-            const qInstance = (() => {
-              const byId = eventQData.__instanceId
-                ? (questionnaireInstances || []).find(q => String(q.id) === String(eventQData.__instanceId))
-                : null;
-              return byId || (questionnaireInstances || []).find(q => String(q.eventId) === String(ev.id)) || null;
-            })();
+            const qInstance = bestEventQuestionnaireInstance(questionnaireInstances, ev.id, eventQData.__instanceId);
             const qSections = qBlueprint.sections;
             const pct = qTotalCount ? Math.round(qAnsweredCount / qTotalCount * 100) : 0;
             const portalShareUrl = peekEventPortalShareUrl(profile, ev.id, portalTokens);
@@ -18811,7 +18795,7 @@ const EventDetailModal = ({ ev, onClose, onEdit, setSection, onOpenCue, onAddTas
                             </label>
                             <QuestionAnswerInput
                               q={q}
-                              value={qAnswers[q.id]?.answer || ""}
+                              value={qAnswers[q.id]?.answer || (typeof qAnswers[q.id] === "string" ? qAnswers[q.id] : "") || ""}
                               onChange={(val) => setAnswer(q.id, val)}
                               inputStyle={iStyle}
                             />
@@ -25722,6 +25706,7 @@ const Equipment = () => {
   const [viewItemId, setViewItemId] = useState(null);
   const [equipmentSearch, setEquipmentSearch] = useState("");
   const [activeTab, setActiveTab] = useState("All Gear");
+  const [gearConfirm, setGearConfirm] = useState(null);
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [selectedBusiness, setSelectedBusiness] = useState(null);
   const [availabilityDate, setAvailabilityDate] = useState(todayYmd());
@@ -25792,6 +25777,23 @@ const Equipment = () => {
   return (
     <div>
       {toast && <Toast message={toast} onClose={() => setToast(null)} />}
+      {gearConfirm && (
+        <div role="dialog" aria-modal="true" aria-label="Remove or retire gear" style={{ position: "fixed", inset: 0, background: "rgba(22,22,26,0.45)", zIndex: 80, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+          <div style={{ background: "#fff", borderRadius: 16, padding: 18, maxWidth: 360, width: "100%" }}>
+            <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 8 }}>{gearConfirm.item.name}</div>
+            <div style={{ fontSize: 13, color: C.muted, marginBottom: 14 }}>Retire keeps the record. Delete removes it for good.</div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <Btn onClick={() => { setEquipment(prev => prev.map(e => e.id === gearConfirm.item.id ? { ...e, inventoryStatus: "retired" } : e)); setToast(gearConfirm.item.name + " retired."); setGearConfirm(null); }}>Retire</Btn>
+              {gearConfirm.mode === "delete" ? (
+                <Btn variant="danger" onClick={() => { setEquipment(prev => prev.filter(e => e.id !== gearConfirm.item.id)); setToast("Removed."); setGearConfirm(null); }}>Delete permanently</Btn>
+              ) : (
+                <Btn variant="danger" onClick={() => setGearConfirm({ ...gearConfirm, mode: "delete" })}>Delete…</Btn>
+              )}
+              <Btn variant="ghost" onClick={() => setGearConfirm(null)}>Cancel</Btn>
+            </div>
+          </div>
+        </div>
+      )}
       {showNew && (
         <AddEquipmentModal
           categories={CATEGORIES}
@@ -25821,10 +25823,15 @@ const Equipment = () => {
           }}
         />
       )}
-      {repairItem && <RepairDetailModal item={repairItem} onClose={() => setRepairItem(null)} onSave={fields => { setEquipment(prev => prev.map(e => e.id === repairItem.id ? { ...e, ...fields } : e)); setToast("Repair info saved!"); }} />}
+      {repairItem && <RepairDetailModal item={repairItem} onClose={() => setRepairItem(null)} onSave={fields => {
+        setEquipment(prev => prev.map(e => {
+          if (e.id !== repairItem.id) return e;
+          if (fields.repairStatus === "Returned") return markRepairReturned({ ...e, ...fields });
+          return { ...e, ...fields };
+        }));
+        setToast(fields.repairStatus === "Returned" ? (repairItem.name + " is available again.") : "Repair info saved!");
+      }} />}
       {editItem && <EditEquipmentModal item={editItem} categories={CATEGORIES} locations={LOCATIONS} onClose={() => setEditItem(null)} onSave={ef => { setEquipment(prev => prev.map(e => e.id === editItem.id ? { ...e, ...ef } : e)); setEditItem(null); setToast("Equipment updated!"); }} />}
-
-      <EquipmentPublicContactEditor />
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: isPhone ? "stretch" : "center", marginBottom: 20, gap: 12, flexWrap: "wrap" }}>
         <div><h2 style={{ fontSize: isPhone ? 26 : 32, fontWeight: 800, letterSpacing: "-0.03em", marginBottom: 4 }}>Equipment</h2><p style={{ color: C.muted, fontSize: 13 }}>Track rental gear, reserve it for events, and see what is free on a date</p></div>
@@ -25868,6 +25875,7 @@ const Equipment = () => {
           { label: "Availability", badge: null },
           { label: "Charging", badge: needsChargeCount > 0 ? needsChargeCount : null, badgeColor: C.orange },
           { label: "Repairs", badge: repairCount > 0 ? repairCount : null, badgeColor: C.red },
+          { label: "Tag contact", badge: null },
         ].map(t => (
           <button key={t.label} onClick={() => { setActiveTab(t.label); if (t.label !== "All Gear") setSelectedCategory(null); }}
             style={{ padding: "7px 18px", borderRadius: 20, fontSize: 13, fontWeight: 700, cursor: "pointer", border: `1.5px solid ${activeTab === t.label ? C.accent : C.border}`, background: activeTab === t.label ? C.accent+"18" : C.surfaceAlt, color: activeTab === t.label ? C.accent : C.muted, fontFamily: BRAND_FONT, display: "flex", alignItems: "center", gap: 6 }}>
@@ -25879,6 +25887,8 @@ const Equipment = () => {
 
       {equipment.length === 0 ? (
         <Card style={{ textAlign: "center", padding: 48 }}><div style={{ fontWeight: 700, fontSize: 16, marginBottom: 8 }}>No equipment yet</div><div style={{ color: C.muted, fontSize: 13, marginBottom: 20 }}>Start building your gear inventory to track what you own and avoid double-bookings</div><Btn onClick={() => setShowNew(true)}>+ Add Your First Piece of Gear</Btn></Card>
+      ) : activeTab === "Tag contact" ? (
+        <EquipmentPublicContactEditor />
       ) : activeTab === "All Gear" && isPhone ? (
         <div>
           <div style={{ marginBottom: 14 }}>
@@ -25904,7 +25914,7 @@ const Equipment = () => {
                         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
                           <Btn size="sm" variant="ghost" onClick={() => setEditItem(item)}>Edit</Btn>
                           <Btn size="sm" variant="ghost" onClick={() => setAssignItem(item)}>Reserve</Btn>
-                          <Btn size="sm" variant="danger" onClick={() => { setEquipment(prev => prev.filter(e => e.id !== item.id)); setToast("Removed."); }}>Remove</Btn>
+                          <Btn size="sm" variant="danger" onClick={() => setGearConfirm({ item, mode: "choose" })}>Remove</Btn>
                         </div>
                       </div>
                     </div>
@@ -26306,7 +26316,7 @@ const Equipment = () => {
                         <td style={{ padding: "12px 16px" }}>
                           <div style={{ display: "flex", gap: 6 }}>
                             <Btn size="sm" variant="ghost" onClick={() => setRepairItem(item)}>Update</Btn>
-                            <Btn size="sm" variant="ghost" onClick={() => { setEquipment(prev => prev.map(e => e.id === item.id ? { ...e, condition: "Good", repairStatus: "Returned", repairQty: 0 } : e)); setToast(item.name + " marked as returned!"); }}>Returned</Btn>
+                            <Btn size="sm" variant="ghost" onClick={() => { setEquipment(prev => prev.map(e => e.id === item.id ? markRepairReturned(e) : e)); setToast(item.name + " is available again."); }}>Returned</Btn>
                           </div>
                         </td>
                       </>
@@ -26364,16 +26374,18 @@ const Equipment = () => {
 // --- STAFF ------------------------------------------------
 const CrewAvailabilitySection = () => {
   const {
-    staff, setStaff, events, rentals, businesses,
+    staff, setStaff, events, setEvents, rentals, setRentals, businesses,
     crewAvailability, setCrewAvailability, crewAccessTokens, setCrewAccessTokens,
-    crewInbox, setCrewInbox,
+    crewInbox, setCrewInbox, crewConfirmations, crewRequests, setCrewRequests,
   } = useApp();
   return (
     <CrewAvailabilityPage
       staff={staff}
       setStaff={setStaff}
       events={events}
+      setEvents={setEvents}
       rentals={rentals}
+      setRentals={setRentals}
       businesses={businesses}
       crewAvailability={crewAvailability}
       setCrewAvailability={setCrewAvailability}
@@ -26381,6 +26393,9 @@ const CrewAvailabilitySection = () => {
       setCrewAccessTokens={setCrewAccessTokens}
       crewInbox={crewInbox}
       setCrewInbox={setCrewInbox}
+      crewConfirmations={crewConfirmations}
+      crewRequests={crewRequests}
+      setCrewRequests={setCrewRequests}
     />
   );
 };
@@ -30606,7 +30621,7 @@ const StandaloneClientPortal = ({ eventId, token, djHandle, embedded = false, in
     savePortalData("requests", next);
   };
   const setQuestionnaireInstances = (updater) => {
-    const current = (portalData?.questionnaireInstances || []).filter(q => !isRentalQuestionnaireInstance(q) && String(q.eventId) === String(eventId));
+    const current = (portalData?.questionnaireInstances || []).filter(q => !isRentalQuestionnaireInstance(q) && (String(q.eventId) === String(eventId) || String(q.linkedEventId) === String(eventId)));
     const next = typeof updater === "function" ? updater(current) : updater;
     savePortalData("questionnaireInstances", next);
   };
@@ -30626,11 +30641,11 @@ const StandaloneClientPortal = ({ eventId, token, djHandle, embedded = false, in
   // Linked data — strict event isolation
   const evContracts = contracts || [];
   const evInvoices = invoices || [];
-  const evQs = (questionnaireInstances || []).filter(q => !isRentalQuestionnaireInstance(q) && String(q.eventId) === String(eventId));
+  const evQs = (questionnaireInstances || []).filter(q => !isRentalQuestionnaireInstance(q) && (String(q.eventId) === String(eventId) || String(q.linkedEventId) === String(eventId)));
   const evTimeline = (timelines || {})[eventId] || (timelines || {})[String(eventId)] || (timelines || {})[Number(eventId)] || [];
   const evRequests = (requests || []).filter(r => String(r.eventId) === String(eventId));
 
-  const qInstance = evQs[0];
+  const qInstance = bestEventQuestionnaireInstance(evQs, eventId) || evQs[0];
   const allQTemplates = (customQuestionnaires && customQuestionnaires.length > 0) ? customQuestionnaires : DEFAULT_Q_TEMPLATES;
   const qTpl = (() => {
     const tid = qInstance?.templateId || ev?.questionnaireTemplateId;
@@ -33808,6 +33823,19 @@ const Templates = ({ setSection, onOpenEventDetail, forceKind = null }) => {
         sentAt: null,
         submittedAt: null,
       };
+      const existing = (questionnaireInstances || []).find((q) => String(q.eventId) === String(ev.id) && !(q.kind === "rental" || q.rentalId));
+      if (existing) {
+        const patched = { ...existing, templateId: tpl.id, ...snapshotQTemplate(tpl), answers: existing.answers || {} };
+        setQuestionnaireInstances((prev) => (prev || []).map((q) => String(q.id) === String(existing.id) ? patched : q));
+        setQuestionnaireAnswers((prev) => ({
+          ...(prev || {}),
+          [ev.id]: { ...(prev?.[ev.id] || {}), ...(existing.answers || {}), __templateId: tpl.id, __instanceId: existing.id },
+        }));
+        setEvents((prev) => (prev || []).map((e) => String(e.id) === String(ev.id)
+          ? { ...e, questionnaireTemplateId: tpl.id }
+          : e));
+        return patched;
+      }
       setQuestionnaireInstances((prev) => [instance, ...(prev || [])]);
       setQuestionnaireAnswers((prev) => ({
         ...(prev || {}),

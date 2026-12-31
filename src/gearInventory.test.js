@@ -1,6 +1,7 @@
 import {
   availabilityOnDate,
   inventoryStatus,
+  markRepairReturned,
   minAvailabilityInRange,
   overbookMessage,
   reservedOnDate,
@@ -47,6 +48,20 @@ const rentals = [
 assert(usableQty(speaker) === 4, "available items keep owned qty");
 assert(inventoryStatus({ condition: "Needs Repair" }) === "repair", "legacy repair condition maps to repair");
 assert(usableQty({ quantity: 4, inventoryStatus: "repair", repairQty: 1 }) === 3, "repair qty is held back");
+{
+  const returned = markRepairReturned({
+    quantity: 2,
+    inventoryStatus: "repair",
+    condition: "Needs Repair",
+    conditionBeforeRepair: "Excellent",
+    repairStatus: "Out for repair",
+    repairQty: 2,
+  });
+  assert(returned.inventoryStatus === "available", "returned repair is available again");
+  assert(returned.condition === "Excellent", "returned repair restores the previous condition");
+  assert(inventoryStatus(returned) === "available", "returned NFC or out-for-repair item is no longer in repair");
+  assert(usableQty(returned) === 2, "returned item is usable again");
+}
 assert(usableQty({ quantity: 4, inventoryStatus: "retired" }) === 0, "retired items have no usable qty");
 
 assert(reservedOnDate(speaker, "2026-06-12", { events, rentals }) === 3, "event qty plus rental qty on the same day");

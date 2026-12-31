@@ -196,6 +196,10 @@ module.exports = async function handler(req, res) {
       if (music.doNotPlay != null) patch.doNotPlay = music.doNotPlay;
       if (music.mustPlay != null) patch.mustPlay = music.mustPlay;
       if (music.templateId != null) patch.templateId = music.templateId;
+      if (music.genreLevels != null) patch.genreLevels = music.genreLevels;
+      if (music.songNotes != null) patch.songNotes = music.songNotes;
+      if (music.songFlags != null) patch.songFlags = music.songFlags;
+      if (music.changeRequests != null) patch.changeRequests = music.changeRequests;
 
       const mergedMusic = { ...(current.music || {}), ...patch };
       const updatedEvents = events.map((e, i) =>
@@ -525,12 +529,32 @@ module.exports = async function handler(req, res) {
     } else {
       const existing = Array.isArray(cur?.value) ? cur.value : [];
       const isRentalQ = (r) => !!(r && (r.kind === "rental" || (r.rentalId != null && r.rentalId !== "")));
+      const answerCount = (answers) => Object.entries(answers && typeof answers === "object" ? answers : {})
+        .filter(([key, value]) => !String(key).startsWith("__") && String(value?.answer ?? value ?? "").trim()).length;
       // Keep rental questionnaire instances untouched when event portal writes.
       const others = existing.filter(r => isRentalQ(r) || !sameEvent(r, id));
+      const previous = existing.filter(r => !isRentalQ(r) && sameEvent(r, id));
       const incoming = (Array.isArray(value) ? value : [])
         .filter(r => !isRentalQ(r) && (sameEvent(r, id) || r?.eventId == null))
         .map(r => ({ ...r, eventId: r?.eventId ?? eventId }));
-      merged = [...others, ...incoming];
+      const byId = new Map(previous.map((row) => [String(row.id), row]));
+      for (const row of incoming) {
+        const prev = byId.get(String(row.id));
+        if (!prev) {
+          byId.set(String(row.id), row);
+          continue;
+        }
+        const prevAnswers = prev.answers && typeof prev.answers === "object" ? prev.answers : {};
+        const nextAnswers = row.answers && typeof row.answers === "object" ? row.answers : {};
+        const answers = answerCount(nextAnswers) >= answerCount(prevAnswers)
+          ? { ...prevAnswers, ...nextAnswers }
+          : { ...nextAnswers, ...prevAnswers };
+        byId.set(String(row.id), { ...prev, ...row, answers, eventId: row.eventId ?? prev.eventId ?? eventId });
+      }
+      for (const row of previous) {
+        if (!byId.has(String(row.id)) && answerCount(row.answers) > 0) byId.set(String(row.id), row);
+      }
+      merged = [...others, ...byId.values()];
     }
 
     const { error: writeErr } = await supabase.from("user_data").upsert(

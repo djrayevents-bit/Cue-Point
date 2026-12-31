@@ -82,7 +82,10 @@ function visibilityFor(blob, member, jobKeyValue) {
 
 function inboxFor(blob, staffId) {
   const inbox = blob.crewInbox && typeof blob.crewInbox === "object" ? blob.crewInbox : {};
-  const announcements = Array.isArray(inbox.announcements) ? inbox.announcements : [];
+  const announcements = (Array.isArray(inbox.announcements) ? inbox.announcements : []).filter((row) => {
+    if (!Array.isArray(row?.recipientIds) || !row.recipientIds.length) return true;
+    return row.recipientIds.map(String).includes(String(staffId));
+  });
   const thread = (inbox.threads && (inbox.threads[staffId] || inbox.threads[String(staffId)])) || [];
   return {
     announcements: announcements.map((row) => ({

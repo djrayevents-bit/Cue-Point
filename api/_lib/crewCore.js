@@ -276,7 +276,14 @@ function buildCrewSheetModel({
   const gear = isRental
     ? (job.items || []).map((item) => ({ name: item.name || item.description || "Item", qty: item.qty || 1 }))
     : (equipment || []).filter((item) => (job.gearIds || []).map(String).includes(String(item.id)) || (item.assignedEventIds || []).some((id) => String(id) === String(job.id)))
-      .map((item) => ({ name: item.name || "Gear", qty: item.qty || 1 }));
+      .map((item) => {
+        const details = item.eventDetails || {};
+        const key = Object.keys(details).find((row) => String(row) === String(job.id));
+        const qty = key != null && details[key]?.qty != null && details[key]?.qty !== ""
+          ? Math.max(1, Number(details[key].qty) || 1)
+          : 1;
+        return { name: item.name || "Gear", qty };
+      });
   const timelineMap = timelines && typeof timelines === "object" ? timelines : {};
   const timelineRows = timelineMap[job.id] || timelineMap[String(job.id)] || [];
 

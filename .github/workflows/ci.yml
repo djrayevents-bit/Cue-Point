@@ -119,6 +119,7 @@ jobs:
           node src/crewTokens.test.js
           node src/crewVisibility.test.js
           node src/questionnaireTimeline.test.js
+          node src/questionnaireEventSync.test.js
           node src/planningChanges.test.js
           node src/eventProgress.test.js
           node src/pdfDedupe.test.js

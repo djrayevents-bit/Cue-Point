@@ -8,11 +8,75 @@ function stable(value) {
   try { return JSON.stringify(value); } catch { return String(value); }
 }
 
+function itemKey(item, index) {
+  if (item && typeof item === "object") {
+    if (item.id != null && item.id !== "") return `id:${item.id}`;
+    const label = item.event || item.label || item.title || item.name || item.song || "";
+    if (label) return `label:${String(label).toLowerCase()}`;
+  }
+  return `idx:${index}`;
+}
+
+function itemLabel(item) {
+  if (item == null) return "";
+  if (typeof item !== "object") return String(item);
+  return String(item.event || item.label || item.title || item.name || item.song || item.q || "Item");
+}
+
+function itemTime(item) {
+  if (!item || typeof item !== "object") return "";
+  return String(item.time || item.startTime || "").trim();
+}
+
+function summarizeItem(item) {
+  if (item == null || item === "") return "—";
+  if (typeof item !== "object") return String(item);
+  const bits = [itemTime(item), itemLabel(item)].filter(Boolean);
+  return bits.join(" · ") || "Item";
+}
+
+function walkArray(before, after, path, out) {
+  const prev = Array.isArray(before) ? before : [];
+  const next = Array.isArray(after) ? after : [];
+  const prevMap = new Map(prev.map((item, index) => [itemKey(item, index), item]));
+  const nextMap = new Map(next.map((item, index) => [itemKey(item, index), item]));
+  for (const key of new Set([...prevMap.keys(), ...nextMap.keys()])) {
+    const a = prevMap.get(key);
+    const b = nextMap.get(key);
+    if (stable(a) === stable(b)) continue;
+    const label = itemLabel(b || a);
+    const field = path ? `${path}.${label}` : label;
+    if (a && b && typeof a === "object" && typeof b === "object") {
+      const aTime = itemTime(a);
+      const bTime = itemTime(b);
+      if (aTime !== bTime && (aTime || bTime)) {
+        out.push({ field, before: aTime || "—", after: bTime || "—", summary: `${label} moved ${aTime || "—"} -> ${bTime || "—"}` });
+        continue;
+      }
+      walk(a, b, field, out);
+      continue;
+    }
+    if (!a && b) {
+      out.push({ field, before: "—", after: summarizeItem(b), summary: `${label} added${itemTime(b) ? ` at ${itemTime(b)}` : ""}` });
+      continue;
+    }
+    if (a && !b) {
+      out.push({ field, before: summarizeItem(a), after: "—", summary: `${label} removed` });
+      continue;
+    }
+    out.push({ field, before: summarizeItem(a), after: summarizeItem(b) });
+  }
+}
+
 function walk(before, after, path, out) {
   if (stable(before) === stable(after)) return;
+  if (Array.isArray(before) || Array.isArray(after)) {
+    walkArray(before, after, path, out);
+    return;
+  }
   const aObj = before && typeof before === "object";
   const bObj = after && typeof after === "object";
-  if (aObj && bObj && !Array.isArray(before) && !Array.isArray(after)) {
+  if (aObj && bObj) {
     const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
     for (const key of keys) {
       if (SKIP_KEYS.has(key)) continue;
@@ -22,8 +86,8 @@ function walk(before, after, path, out) {
   }
   out.push({
     field: path || "value",
-    before: before == null || before === "" ? "—" : (typeof before === "object" ? stable(before) : String(before)),
-    after: after == null || after === "" ? "—" : (typeof after === "object" ? stable(after) : String(after)),
+    before: before == null || before === "" ? "—" : String(before),
+    after: after == null || after === "" ? "—" : String(after),
   });
 }
 
@@ -45,7 +109,7 @@ function diffPlanningFields(before, after, { section = "planning", who = "client
     who,
     at: when,
     seen: false,
-    summary: `${humanField(row.field)} ${row.before} -> ${row.after}`,
+    summary: row.summary || `${humanField(row.field)} ${String(row.before).slice(0, 80)} -> ${String(row.after).slice(0, 80)}`,
   }));
 }
 
