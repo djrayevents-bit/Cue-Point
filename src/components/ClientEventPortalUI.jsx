@@ -7,7 +7,6 @@ import { FormConsent, PrivacyTermsNotice, PublicLegalFooter, useDocumentTitle, u
 import { formatInvoiceNumber, invoicePaidAmount } from "../invoiceCore";
 import { buildInvoicePdfBlob } from "../invoicePdf";
 import { exportInvoicePdf } from "../invoiceShare";
-import { PortalPdfButtons } from "./EventPdfMenu";
 
 const FONT = BRAND_FONT;
 const CARD_R = BRAND_RADIUS.card;
@@ -538,11 +537,25 @@ function OverviewPage(props) {
             background: couplePhoto ? `center / cover no-repeat url(${couplePhoto})` : "rgba(255,255,255,0.08)",
             display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 16, textAlign: "center",
           }}>
-            <input type="file" accept="image/*" hidden onChange={(e) => {
+            <input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => {
               const file = e.target.files?.[0];
+              e.target.value = "";
               if (!file) return;
+              if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return;
+              if (file.size > 8 * 1024 * 1024) return;
               const reader = new FileReader();
-              reader.onload = (evnt) => onCouplePhoto(evnt.target.result);
+              reader.onload = () => {
+                const img = new Image();
+                img.onload = () => {
+                  const scale = Math.min(1, 1200 / Math.max(img.width, img.height));
+                  const canvas = document.createElement("canvas");
+                  canvas.width = Math.max(1, Math.round(img.width * scale));
+                  canvas.height = Math.max(1, Math.round(img.height * scale));
+                  canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+                  onCouplePhoto(canvas.toDataURL("image/jpeg", 0.82));
+                };
+                img.src = String(reader.result || "");
+              };
               reader.readAsDataURL(file);
             }} />
             {!couplePhoto && (
@@ -917,7 +930,8 @@ function PaymentsPage({ brand, money, invoices, allowPayments, profile, djName, 
 /* ------------------------------------------------------------------ */
 /* Questionnaire                                                        */
 /* ------------------------------------------------------------------ */
-function QuestionnairePage({ brand, iStyle, questionnaire, QuestionAnswerInput }) {
+function QuestionnairePage({ brand, iStyle, questionnaire, QuestionAnswerInput, bySection = false }) {
+  const [openSection, setOpenSection] = useState(null);
   const { questions, sections, answers, answeredCount, total, onSave } = questionnaire;
   const [consent, setConsent] = useSessionConsent("cuepoint_event_q_consent");
   const saveAnswer = (id, val) => {
@@ -1069,7 +1083,13 @@ function QuestionnairePage({ brand, iStyle, questionnaire, QuestionAnswerInput }
             ) : null}
           </PortalCard>
           <div style={{ opacity: consent ? 1 : 0.55, pointerEvents: consent ? "auto" : "none" }} aria-disabled={!consent}>
-            {blocks.map((b, i) => renderBlock(b.sec, b.qs, i))}
+            {bySection && !openSection ? blocks.map((b, i) => (
+              <button key={b.sec.id || b.sec.label} type="button" onClick={() => setOpenSection(b.sec.id || b.sec.label)} style={{ display: "block", width: "100%", textAlign: "left", border: "1px solid #EEEEF2", borderRadius: 16, padding: 14, marginBottom: 8, background: "#fff", fontWeight: 800 }}>
+                {b.sec.label || b.sec.id}
+                <div style={{ fontSize: 12, color: "#4B4B55", fontWeight: 600 }}>{b.qs.filter(isAnswered).length} of {b.qs.length} answered</div>
+              </button>
+            )) : blocks.filter((b) => !bySection || !openSection || (b.sec.id || b.sec.label) === openSection).map((b, i) => renderBlock(b.sec, b.qs, i))}
+            {bySection && openSection ? <button type="button" onClick={() => setOpenSection(null)} style={{ marginTop: 8, border: "none", background: "none", color: brand, fontWeight: 800 }}>All sections</button> : null}
           </div>
         </div>
       )}
@@ -1135,22 +1155,6 @@ function DocumentsPage({
         subtitle={isMobile ? "Everything for your booking, in one place." : "What’s included for your event."}
       />
 
-      <div style={{ marginBottom: 18 }}>
-        <Kicker>Download PDFs</Kicker>
-        <PortalCard style={{ padding: "16px 18px" }}>
-          <div style={{ fontSize: 12, color: "#4B4B55", marginBottom: 10 }}>Client copies of your event details. Draft contracts stay hidden until they are sent.</div>
-          <PortalPdfButtons
-            event={event}
-            profile={profile}
-            timelines={timelines}
-            contracts={contracts}
-            requests={requests}
-            questionnaire={questionnaire}
-            timeFormat={timeFormat}
-            brand={brand}
-          />
-        </PortalCard>
-      </div>
 
       {/* Contract */}
       {(allowContract || activeContract) && (
@@ -1194,28 +1198,6 @@ function DocumentsPage({
             : invoiceRows}
         </PortalCard>
       </div>
-
-      {/* Planning forms */}
-      {allowQuestionnaire && (
-        <div style={{ marginBottom: 18 }}>
-          <Kicker>Planning forms</Kicker>
-          <PortalCard
-            onClick={() => setSection("questionnaire")}
-            style={{ padding: "16px 18px", cursor: "pointer" }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 10 }}>
-              <div>
-                <div style={{ fontWeight: 800, fontSize: 14 }}>Event details</div>
-                <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 2 }}>
-                  {qTotal ? `${qAnswered} of ${qTotal}` : "Questionnaire"}
-                </div>
-              </div>
-              <span style={{ color: "#C4C4CC", fontSize: 18, fontWeight: 700 }}>›</span>
-            </div>
-            {qTotal > 0 && <ProgressBar pct={qPct} brand={brand} height={8} />}
-          </PortalCard>
-        </div>
-      )}
 
       {/* Package & add-ons */}
       <div style={{
@@ -1305,7 +1287,6 @@ function TimelinePage({ brand, items, onAddComment, event, profile, timelines, t
         subtitle="How the night flows — view only. Flag anything that looks off."
       />
       <div style={{ marginBottom: 14 }}>
-        <PortalPdfButtons event={event} profile={profile} timelines={timelines} timeFormat={timeFormat} brand={brand} kinds={["timeline"]} />
       </div>
       <PortalCard>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
@@ -1449,10 +1430,99 @@ function momentTimeKey(t) {
   return h * 60 + min;
 }
 
+function daysUntilDate(date) {
+  if (!date) return null;
+  const target = new Date(`${String(date).slice(0, 10)}T12:00:00`);
+  if (Number.isNaN(target.getTime())) return null;
+  const now = new Date();
+  return Math.ceil((target - now) / 86400000);
+}
+
+function MusicClientTools({ brand, event, musicMustPlay, musicDoNotPlay, onPatchMusicMeta }) {
+  const music = event?.music || {};
+  const lockDays = Number(music.lockDays ?? event?.musicLockDays ?? 14);
+  const mustLimit = Number(music.mustPlayLimit ?? 15);
+  const days = daysUntilDate(event?.date);
+  const locked = days != null && days <= lockDays;
+  const levels = music.genreLevels || {};
+  const notes = music.songNotes || {};
+  const flags = music.songFlags || {};
+  const must = splitMusicList(musicMustPlay);
+  const skip = splitMusicList(musicDoNotPlay);
+  const genres = ["Motown & soul", "80s classics", "Hip-Hop / R&B", "Top 40", "Pop", "Latin", "Rock", "Country"];
+  const save = (patch) => {
+    if (locked) {
+      onPatchMusicMeta?.({ changeRequests: [...(music.changeRequests || []), { at: new Date().toISOString(), patch, status: "pending" }] });
+      return;
+    }
+    onPatchMusicMeta?.(patch);
+  };
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {locked ? <div style={{ background: "#FFF4E5", borderRadius: 12, padding: 10, fontSize: 13, fontWeight: 700 }}>Music is locked {lockDays} days before the event. Changes go to your DJ for approval.</div> : null}
+      <div style={{ background: "#fff", border: "1px solid #EEEEF2", borderRadius: 16, padding: 12 }}>
+        <div style={{ fontWeight: 800, marginBottom: 6 }}>Must play · {must.length}/{mustLimit}</div>
+        {must.map((song, index) => (
+          <div key={song} draggable onDragStart={(e) => e.dataTransfer.setData("text/plain", String(index))} onDragOver={(e) => e.preventDefault()} onDrop={(e) => {
+            e.preventDefault();
+            const from = Number(e.dataTransfer.getData("text/plain"));
+            if (!Number.isFinite(from) || from === index) return;
+            const next = [...must];
+            const [moved] = next.splice(from, 1);
+            next.splice(index, 0, moved);
+            save({ mustPlay: next.join("\n") });
+          }} style={{ marginBottom: 8 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+              <div style={{ fontWeight: 700, fontSize: 13 }}>{song}</div>
+              <span>
+                <button type="button" disabled={index === 0} onClick={() => { const next = [...must]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; save({ mustPlay: next.join("\n") }); }}>Up</button>
+                <button type="button" disabled={index === must.length - 1} onClick={() => { const next = [...must]; [next[index + 1], next[index]] = [next[index], next[index + 1]]; save({ mustPlay: next.join("\n") }); }}>Down</button>
+              </span>
+            </div>
+            <input value={notes[song] || ""} placeholder="Note, like start at chorus" onChange={(e) => save({ songNotes: { ...notes, [song]: e.target.value } })} style={{ width: "100%", marginTop: 4, borderRadius: 10, border: "1px solid #E6E6EE", padding: 8 }} />
+            <label style={{ fontSize: 12 }}><input type="checkbox" checked={flags[song] === "dirty"} onChange={(e) => save({ songFlags: { ...flags, [song]: e.target.checked ? "dirty" : "clean" } })} /> Dirty OK</label>
+          </div>
+        ))}
+        <div style={{ fontWeight: 800, margin: "8px 0 6px" }}>Do not play</div>
+        {skip.map((song, index) => (
+          <div key={song} draggable onDragStart={(e) => e.dataTransfer.setData("text/plain", String(index))} onDragOver={(e) => e.preventDefault()} onDrop={(e) => {
+            e.preventDefault();
+            const from = Number(e.dataTransfer.getData("text/plain"));
+            if (!Number.isFinite(from) || from === index) return;
+            const next = [...skip];
+            const [moved] = next.splice(from, 1);
+            next.splice(index, 0, moved);
+            save({ doNotPlay: next.join("\n") });
+          }} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
+            <span>{song}</span>
+            <span>
+              <button type="button" disabled={index === 0} onClick={() => { const next = [...skip]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; save({ doNotPlay: next.join("\n") }); }}>Up</button>
+              <button type="button" disabled={index === skip.length - 1} onClick={() => { const next = [...skip]; [next[index + 1], next[index]] = [next[index], next[index + 1]]; save({ doNotPlay: next.join("\n") }); }}>Down</button>
+            </span>
+          </div>
+        ))}
+      </div>
+      <div style={{ background: "#fff", border: "1px solid #EEEEF2", borderRadius: 16, padding: 12 }}>
+        <div style={{ fontWeight: 800, marginBottom: 8 }}>Genres</div>
+        {genres.map((genre) => (
+          <label key={genre} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13, marginBottom: 6 }}>
+            {genre}
+            <select value={levels[genre] || "some"} onChange={(e) => save({ genreLevels: { ...levels, [genre]: e.target.value } })}>
+              <option value="lots">Play lots</option>
+              <option value="some">Some</option>
+              <option value="never">Never</option>
+            </select>
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function MusicPage({
   brand, iStyle, djName, specialSections, playlistSections, timelineItems,
   onPatchMusicMeta,
-  onAddRunSheetSong, onRemoveRunSheetSong, onPickRunSheetSpecial, onClearRunSheetSpecial,
+  onAddRunSheetSong, onRemoveRunSheetSong, onReorderRunSheetSongs, onPickRunSheetSpecial, onClearRunSheetSpecial,
   requests, onAddMust, onAddSkip, onRemoveRequest,
   mustPlay, setMustPlay, doNotPlay, setDoNotPlay, isMustPlayType, isDoNotPlayType,
   PortalSpotifySearch, eventId, token, genres = [], playlistUrl = "",
@@ -1678,11 +1748,24 @@ function MusicPage({
               {songs.map((song, si) => (
                 <div
                   key={song.id || si}
+                  draggable
+                  onDragStart={(e) => e.dataTransfer.setData("text/plain", String(si))}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const from = Number(e.dataTransfer.getData("text/plain"));
+                    if (!Number.isFinite(from) || from === si) return;
+                    const next = [...songs];
+                    const [moved] = next.splice(from, 1);
+                    next.splice(si, 0, moved);
+                    onReorderRunSheetSongs?.(openPlaylist.id, next.map((row) => row.id));
+                  }}
                   style={{
                     display: "flex", alignItems: "center", gap: 10, padding: "10px 0",
                     borderTop: si ? "1px solid #F0F0F5" : "none",
                   }}
                 >
+                  <span aria-hidden="true" style={{ color: "#A1A1AA", cursor: "grab", fontWeight: 800 }}>⋮⋮</span>
                   {song.albumArt
                     ? <img src={song.albumArt} alt="Album art" style={{ width: 40, height: 40, borderRadius: 8, objectFit: "cover", flexShrink: 0 }} />
                     : (
@@ -1699,6 +1782,16 @@ function MusicPage({
                     <div style={{ fontWeight: 800, fontSize: 14 }}>{song.title}</div>
                     {song.artist && <div style={{ fontSize: 12, color: "#4B4B55", marginTop: 2 }}>{song.artist}</div>}
                   </div>
+                  <button type="button" disabled={si === 0} onClick={() => {
+                    const next = [...songs];
+                    [next[si - 1], next[si]] = [next[si], next[si - 1]];
+                    onReorderRunSheetSongs?.(openPlaylist.id, next.map((row) => row.id));
+                  }} style={{ border: "none", background: "none", cursor: "pointer" }}>Up</button>
+                  <button type="button" disabled={si === songs.length - 1} onClick={() => {
+                    const next = [...songs];
+                    [next[si + 1], next[si]] = [next[si], next[si + 1]];
+                    onReorderRunSheetSongs?.(openPlaylist.id, next.map((row) => row.id));
+                  }} style={{ border: "none", background: "none", cursor: "pointer" }}>Down</button>
                   {song.addedBy === "client" && (
                     <button
                       type="button"
@@ -1755,13 +1848,12 @@ function MusicPage({
       />
 
       <div style={{ marginBottom: 14 }}>
-        <PortalPdfButtons
-          event={event}
-          profile={profile}
-          timelines={timelines}
-          requests={requests}
+        <MusicClientTools
           brand={brand}
-          kinds={["music"]}
+          event={event}
+          musicMustPlay={musicMustPlay}
+          musicDoNotPlay={musicDoNotPlay}
+          onPatchMusicMeta={onPatchMusicMeta}
         />
       </div>
       {moments.length === 0 && (
@@ -2161,7 +2253,7 @@ export default function ClientEventPortalUI(props) {
     musicMustPlay = "", musicDoNotPlay = "",
     openSections, setOpenSections,
     onPickSpecial, onClearSpecial, onAddPlaylist, onPatchMusicMeta,
-    onAddRunSheetSong, onRemoveRunSheetSong, onPickRunSheetSpecial, onClearRunSheetSpecial,
+    onAddRunSheetSong, onRemoveRunSheetSong, onReorderRunSheetSongs, onPickRunSheetSpecial, onClearRunSheetSpecial,
     mustPlay, setMustPlay, doNotPlay, setDoNotPlay,
     onAddMust, onAddSkip, onRemoveRequest, isMustPlayType, isDoNotPlayType,
     timelineItems, onAddTimelineComment, onAckTimelineResolutions,
@@ -2176,14 +2268,24 @@ export default function ClientEventPortalUI(props) {
   const isMobile = useIsMobile(720);
   useDocumentTitle(`Client portal — ${djName || "DJ Ray Events"}`);
 
-  const brand = brandColor || "#6C4DF6";
+  const brand = "#6C4DF6";
+  const businessLabel = (() => {
+    const raw = String(profile?.businessName || djName || "").trim();
+    if (!raw || /^ray events$/i.test(raw)) return "DJ Ray Events";
+    return raw;
+  })();
   const allowTimeline = portalSettings.allowTimeline !== false;
   const allowQuestionnaire = portalSettings.allowQuestionnaire !== false;
   const allowContract = portalSettings.allowContract !== false;
   const allowMusicRequests = portalSettings.allowMusicRequests !== false;
   const allowMustDoNotPlay = portalSettings.allowMustDoNotPlay !== false;
   const [navOpen, setNavOpen] = useState(false);
-  const [couplePhoto, setCouplePhoto] = useState(() => loadLocal(`cuepoint_portal_photo_${token}`, ""));
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [planPane, setPlanPane] = useState("timeline");
+  const [couplePhoto, setCouplePhoto] = useState(() => ev?.portalHeroPhoto || loadLocal(`cuepoint_portal_photo_${token}`, ""));
+  React.useEffect(() => {
+    if (ev?.portalHeroPhoto) setCouplePhoto(ev.portalHeroPhoto);
+  }, [ev?.portalHeroPhoto]);
   const [sectionVisit, setSectionVisit] = useState(0);
 
   const clientName = ev?.client || ev?.name || "Your event";
@@ -2386,31 +2488,20 @@ export default function ClientEventPortalUI(props) {
   };
 
   // Desktop sidebar keeps full labels; mobile bottom bar matches Home · Timeline · Music · Pay · Docs
-  const nav = (isMobile
-    ? [
-        { id: "home", label: "Home", icon: ICONS.overview },
-        allowTimeline && { id: "timeline", label: "Timeline", icon: ICONS.timeline },
-        allowMusicRequests && { id: "music", label: "Music", icon: ICONS.music, badge: specialLeft || null },
-        { id: "payment", label: "Pay", icon: ICONS.payments, badge: moneySafe.due > 0 ? 1 : null },
-        { id: "messages", label: "Chat", icon: ICONS.messages },
-        { id: "documents", label: "Docs", icon: ICONS.documents, badge: (allowQuestionnaire && qLeft) || null },
-      ]
-    : [
-        { id: "home", label: "Overview", icon: ICONS.overview },
-        allowTimeline && { id: "timeline", label: "Run of show", icon: ICONS.timeline },
-        allowMusicRequests && { id: "music", label: "Music", icon: ICONS.music, badge: specialLeft || null },
-        allowQuestionnaire && { id: "questionnaire", label: "Questionnaire", icon: ICONS.questionnaire, badge: qLeft || null },
-        { id: "payment", label: "Payments", icon: ICONS.payments, badge: moneySafe.due > 0 ? 1 : null },
-        { id: "messages", label: "Messages", icon: ICONS.messages },
-        (allowContract || (invoices || []).length > 0 || allowQuestionnaire) && { id: "documents", label: "Documents", icon: ICONS.documents },
-      ]
-  ).filter(Boolean).filter((item) => !isFocused || item.id === focusedPage);
+  const nav = [
+    { id: "home", label: "Home", icon: ICONS.overview },
+    { id: "plan", label: "Plan", icon: ICONS.timeline },
+    allowMusicRequests && { id: "music", label: "Music", icon: ICONS.music },
+    { id: "payment", label: "Payments", icon: ICONS.payments },
+    { id: "documents", label: "Documents", icon: ICONS.documents },
+  ].filter(Boolean).filter((item) => !isFocused || item.id === focusedPage || (focusedPage === "questionnaire" && item.id === "plan") || (focusedPage === "timeline" && item.id === "plan"));
 
   const activeSection = (() => {
     if (section === "contract" && !allowContract) return "home";
     if (section === "timeline" && !allowTimeline) return "home";
     if (section === "music" && !allowMusicRequests) return "home";
     if (section === "questionnaire" && !allowQuestionnaire) return "home";
+    if (section === "timeline" || section === "questionnaire") return "plan";
     return section;
   })();
 
@@ -2431,7 +2522,7 @@ export default function ClientEventPortalUI(props) {
           : <WaveMark color={brand} />
         }
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontWeight: 800, fontSize: 15, color: "#16161A", fontFamily: headingFont, lineHeight: 1.2 }}>{djName}</div>
+          <div style={{ fontWeight: 800, fontSize: 15, color: "#16161A", fontFamily: headingFont, lineHeight: 1.2 }}>{businessLabel}</div>
           <div style={{ fontSize: 11, color: "#4B4B55", marginTop: 2 }}>{profile.tagline || "Client portal"}</div>
         </div>
       </div>
@@ -2529,12 +2620,15 @@ export default function ClientEventPortalUI(props) {
                 {logoPhoto
                   ? <img src={logoPhoto} alt={`${djName} logo`} style={{ width: 34, height: 34, borderRadius: 10, objectFit: "contain" }} />
                   : <WaveMark color={brand} size={34} />}
-                <div style={{ fontWeight: 800, fontSize: 15, fontFamily: headingFont, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{djName}</div>
+                <div style={{ fontWeight: 800, fontSize: 15, fontFamily: headingFont, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{businessLabel}</div>
               </div>
-              <div style={{
-                width: 36, height: 36, borderRadius: "50%", background: "#16161A", color: "#fff",
-                display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 12, flexShrink: 0,
-              }}>{clientInitials}</div>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <button type="button" aria-label="Messages" onClick={() => setSection("messages")} style={{ width: 36, height: 36, borderRadius: "50%", border: "none", background: "#EFEBFF", color: brand, cursor: "pointer" }}>✉</button>
+              <button type="button" aria-label="Profile" onClick={() => setProfileOpen(true)} style={{
+                width: 36, height: 36, borderRadius: "50%", background: "#16161A", color: "#fff", border: "none",
+                display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 12, flexShrink: 0, cursor: "pointer",
+              }}>{clientInitials}</button>
+              </div>
             </div>
           )}
           {isFocused && (
@@ -2554,7 +2648,17 @@ export default function ClientEventPortalUI(props) {
               key={`home-${sectionVisit}`}
               ev={ev} brand={brand} djName={djName} headingFont={headingFont}
               coverPhoto={coverPhoto} couplePhoto={couplePhoto}
-              onCouplePhoto={(src) => { setCouplePhoto(src); saveLocal(`cuepoint_portal_photo_${token}`, src); }}
+              onCouplePhoto={async (src) => {
+                setCouplePhoto(src);
+                saveLocal(`cuepoint_portal_photo_${token}`, src);
+                try {
+                  await fetch("/api/portal-data", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ eventId, token, action: "savePortalHeroPhoto", photo: src }),
+                  });
+                } catch (err) { console.error("Portal photo save error:", err); }
+              }}
               clientName={clientName} clientInitials={clientInitials} days={days}
               readyPct={readyPct} nextUp={nextUp} tasks={tasks} snapshot={snapshot}
               money={money} setSection={go}
@@ -2588,6 +2692,26 @@ export default function ClientEventPortalUI(props) {
               timeFormat={props.timeFormat}
             />
           )}
+          {activeSection === "plan" && (
+            <div>
+              <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+                <button type="button" onClick={() => setPlanPane("timeline")} style={{ border: "none", borderRadius: 999, padding: "8px 12px", fontWeight: 800, background: planPane === "timeline" ? "#EFEBFF" : "#fff", color: brand }}>Timeline</button>
+                {allowQuestionnaire ? <button type="button" onClick={() => setPlanPane("questionnaire")} style={{ border: "none", borderRadius: 999, padding: "8px 12px", fontWeight: 800, background: planPane === "questionnaire" ? "#EFEBFF" : "#fff", color: brand }}>Questionnaire</button> : null}
+              </div>
+              {planPane === "timeline" && allowTimeline ? (
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+                  {(timelineItems || []).map((item) => (
+                    <button key={item.id} type="button" onClick={() => setSection("music")} style={{ border: "none", borderRadius: 999, padding: "8px 12px", background: "#EFEBFF", color: brand, fontWeight: 800 }}>{item.time || "Time"} · {item.event || item.label || "Moment"}</button>
+                  ))}
+                </div>
+              ) : null}
+              {planPane === "questionnaire" && allowQuestionnaire ? (
+                <QuestionnairePage brand={brand} iStyle={iStyle} questionnaire={questionnaire} QuestionAnswerInput={QuestionAnswerInput} bySection />
+              ) : allowTimeline ? (
+                <TimelinePage brand={brand} items={timelineItems} onAddComment={onAddTimelineComment} event={ev} profile={profile} timelines={{ [eventId]: timelineItems || [] }} timeFormat={props.timeFormat} />
+              ) : null}
+            </div>
+          )}
           {activeSection === "timeline" && allowTimeline && (
             <TimelinePage
               key={`timeline-${sectionVisit}`}
@@ -2616,7 +2740,7 @@ export default function ClientEventPortalUI(props) {
               musicMustPlay={musicMustPlay} musicDoNotPlay={musicDoNotPlay}
               allowMustDoNotPlay={allowMustDoNotPlay}
               onPatchMusicMeta={onPatchMusicMeta}
-              onAddRunSheetSong={onAddRunSheetSong} onRemoveRunSheetSong={onRemoveRunSheetSong}
+              onAddRunSheetSong={onAddRunSheetSong} onRemoveRunSheetSong={onRemoveRunSheetSong} onReorderRunSheetSongs={props.onReorderRunSheetSongs}
               onPickRunSheetSpecial={onPickRunSheetSpecial} onClearRunSheetSpecial={onClearRunSheetSpecial}
               requests={requests} onAddMust={onAddMust} onAddSkip={onAddSkip} onRemoveRequest={onRemoveRequest}
               mustPlay={mustPlay} setMustPlay={setMustPlay} doNotPlay={doNotPlay} setDoNotPlay={setDoNotPlay}
@@ -2639,8 +2763,15 @@ export default function ClientEventPortalUI(props) {
           {activeSection === "contract" && allowContract && PortalContractSection && (
             <PortalContractSection key={`contract-${sectionVisit}`} evContracts={props.contracts} iStyle={iStyle} brandColor={brand} onSignContract={signPortalContract} setSection={go} event={ev} profile={profile} />
           )}
-          <PrivacyTermsNotice action="using this portal" />
-          <PublicLegalFooter businessName={djName} email={profile?.email} phone={profile?.phone} extra="Client portal" />
+          {profileOpen ? (
+            <div style={{ background: "#fff", borderRadius: 16, padding: 14, marginTop: 12 }}>
+              <button type="button" onClick={() => { setSection("messages"); setProfileOpen(false); }} style={{ display: "block", width: "100%", textAlign: "left", border: "none", background: "none", padding: "10px 0", fontWeight: 700 }}>Message your DJ</button>
+              <a href="https://cuepointplanning.com/privacy" style={{ display: "block", padding: "10px 0", color: brand, fontWeight: 700 }}>Privacy Policy</a>
+              <a href="https://cuepointplanning.com/terms" style={{ display: "block", padding: "10px 0", color: brand, fontWeight: 700 }}>Terms of Service</a>
+              <button type="button" onClick={() => setProfileOpen(false)} style={{ marginTop: 8 }}>Close</button>
+            </div>
+          ) : null}
+          <div style={{ textAlign: "center", color: "#C3BFBE", fontSize: 10, padding: "18px 0 0" }}>Powered by Cue-Point</div>
         </main>
       </div>
 
@@ -2675,7 +2806,7 @@ export default function ClientEventPortalUI(props) {
                       position: "absolute", top: -6, right: -10, minWidth: 16, height: 16, borderRadius: 99,
                       background: "#EF4444", color: "#fff", fontSize: 10, fontWeight: 800,
                       display: "inline-flex", alignItems: "center", justifyContent: "center", padding: "0 4px",
-                    }}>{item.badge > 9 ? "9+" : item.badge}</span>
+                    }}>{item.badge}</span>
                   ) : null}
                 </span>
                 <span style={{ fontSize: 10, fontWeight: active ? 800 : 600 }}>{item.label}</span>

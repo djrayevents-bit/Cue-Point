@@ -37,7 +37,63 @@ export function normalizeEventDetailsTemplate(raw = {}) {
     eventTypes: Array.isArray(raw.eventTypes) && raw.eventTypes.length ? raw.eventTypes : ["all"],
     coupleNamesLarge: !!raw.coupleNamesLarge,
     sections,
+    blocks: Array.isArray(raw.blocks) ? raw.blocks.map(normalizeDetailsBlock) : [],
   };
+}
+
+export function normalizeDetailsBlock(raw = {}) {
+  return {
+    id: raw.id || `blk_${Math.random().toString(36).slice(2, 8)}`,
+    kind: raw.kind || "text",
+    text: raw.text || "",
+    right: raw.right || "",
+    size: ["S", "M", "L", "XL"].includes(raw.size) ? raw.size : "M",
+    bold: !!raw.bold,
+    align: ["left", "center", "right"].includes(raw.align) ? raw.align : "left",
+  };
+}
+
+export const DETAILS_FIELD_GROUPS = [
+  { name: "Couple / Client", fields: [["couple_names", "Couple / client names"], ["client_name", "Client name"], ["client_email", "Client email"], ["client_phone", "Client phone"]] },
+  { name: "Event", fields: [["event_name", "Event name"], ["event_date", "Event date"], ["event_type", "Event type"], ["guest_count", "Guest count"]] },
+  { name: "Venue", fields: [["venue_name", "Venue name"], ["venue_address", "Venue address"]] },
+  { name: "Times", fields: [["start_time", "Start time"], ["end_time", "End time"], ["arrival_time", "Arrival time"]] },
+  { name: "Timeline", fields: [["timeline", "Whole run of show"]] },
+  { name: "Music", fields: [["music", "Must play"], ["do_not_play", "Do not play"]] },
+  { name: "Contacts", fields: [["contacts", "Contacts"]] },
+  { name: "Package", fields: [["package", "Package name"]] },
+  { name: "Crew", fields: [["crew", "Staff and crew"]] },
+];
+
+export const DETAILS_FIELDS = DETAILS_FIELD_GROUPS.flatMap((group) => group.fields);
+
+export function detailsFieldValues(event = {}, extras = {}) {
+  const contacts = (event.contacts || []).map((c) => [c.first, c.last].filter(Boolean).join(" ") || c.name).filter(Boolean).join(", ");
+  return {
+    couple_names: event.client || event.name || "",
+    event_name: event.name || "",
+    event_date: event.date || "",
+    venue_name: event.venueFull?.name || event.venue || "",
+    start_time: event.startTime || "",
+    end_time: event.endTime || "",
+    arrival_time: event.setupTime || "",
+    client_name: event.client || "",
+    client_email: event.clientEmail || event.email || "",
+    client_phone: event.clientPhone || event.phone || "",
+    event_type: event.type || event.eventType || "",
+    guest_count: event.guests ? String(event.guests) : "",
+    venue_address: event.venueFull?.address || event.venueAddress || "",
+    timeline: (extras.timeline || []).map((row) => `${row.time || ""} ${row.event || row.label || ""}`.trim()).join("\n"),
+    music: extras.music || event.music?.mustPlay || "",
+    do_not_play: event.music?.doNotPlay || event.doNotPlay || "",
+    contacts,
+    package: event.package || event.packageName || "",
+    crew: extras.crew || "",
+  };
+}
+
+export function fillDetailsText(text, values = {}) {
+  return String(text || "").replace(/\{\{(\w+)\}\}/g, (_, key) => values[key] || "");
 }
 
 export function templateForEvent(templates, event) {

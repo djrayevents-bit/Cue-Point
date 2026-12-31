@@ -63,6 +63,7 @@ const PORTAL_EVENT_FIELDS = [
   "questionnaireTemplateId",
   "cashCheckAddress",
   "businessId",
+  "portalHeroPhoto",
 ];
 
 function publicVenueFull(venueFull) {
@@ -169,6 +170,9 @@ function publicPortalEvent(event) {
   const out = {};
   for (const key of PORTAL_EVENT_FIELDS) {
     if (event[key] != null) out[key] = event[key];
+  }
+  if (out.portalHeroPhoto && !/^data:image\/(jpeg|png|webp);base64,/.test(String(out.portalHeroPhoto))) {
+    delete out.portalHeroPhoto;
   }
   const venueFull = publicVenueFull(event.venueFull);
   if (venueFull) out.venueFull = venueFull;

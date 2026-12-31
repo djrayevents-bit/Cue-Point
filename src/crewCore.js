@@ -616,6 +616,16 @@ function timelineForJob(event, timelines) {
   })).filter((item) => item.label || item.time);
 }
 
+function reservedQtyForEvent(item, eventId) {
+  const details = item?.eventDetails || {};
+  const key = Object.keys(details).find((row) => String(row) === String(eventId));
+  if (key != null && details[key]?.qty != null && details[key]?.qty !== "") {
+    return Math.max(1, Number(details[key].qty) || 1);
+  }
+  if (item?.packQty != null && item.packQty !== "") return Math.max(1, Number(item.packQty) || 1);
+  return 1;
+}
+
 function gearForEvent(event, equipment) {
   const ids = new Set((event?.gearIds || []).map(String));
   return (equipment || []).filter((item) => {
@@ -623,7 +633,7 @@ function gearForEvent(event, equipment) {
     return (item.assignedEventIds || []).some((id) => String(id) === String(event?.id));
   }).map((item) => ({
     name: item.name || "Gear",
-    qty: item.qty || 1,
+    qty: reservedQtyForEvent(item, event?.id),
   }));
 }
 

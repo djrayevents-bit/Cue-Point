@@ -187,4 +187,16 @@ const otherEvent = {
   assert(!JSON.stringify(shown).includes("INTERNAL_EVENT_NOTE_DO_NOT_SHARE"), "internal notes never appear");
 }
 
+{
+  const sheet = buildCrewSheetModel({
+    kind: "event",
+    job: { ...event, gearIds: [7] },
+    staffMember: staff[0],
+    staff,
+    equipment: [{ id: 7, name: "Uplights", quantity: 8, assignedEventIds: [12], eventDetails: { 12: { qty: 4 } } }],
+    settings: {},
+  });
+  assert(sheet.gear?.[0]?.qty === 4, "crew gear list shows the quantity reserved for the event");
+}
+
 console.log("crewCore.test.js OK");

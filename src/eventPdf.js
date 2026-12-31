@@ -10,7 +10,7 @@ import {
   eventPdfFilename,
 } from "./eventPdfData.js";
 import { dedupePacketModels } from "./pdfDedupe.js";
-import { packetDrawOrder, resolveDetailsTemplate, visibleTemplateSections } from "./eventDetailsTemplates.js";
+import { detailsFieldValues, fillDetailsText, packetDrawOrder, resolveDetailsTemplate, visibleTemplateSections } from "./eventDetailsTemplates.js";
 import { brandingProfileForRecord } from "./businesses.js";
 import {
   auditLine,
@@ -160,8 +160,28 @@ function drawInfoSection(ctx, model, section) {
 
 async function drawInfoBody(ctx, model, { includePlanning = false } = {}) {
   const template = model.detailsTemplate || resolveDetailsTemplate({ event: { type: model.type } });
-  const sections = visibleTemplateSections(template).filter((section) => includePlanning || (section.id !== "music" && section.id !== "timeline"));
   model.coupleNamesLarge = !!template.coupleNamesLarge;
+  if (Array.isArray(template.blocks) && template.blocks.length) {
+    const values = detailsFieldValues({
+      name: model.eventName,
+      client: model.client,
+      date: model.date,
+      startTime: model.timeRange,
+      venue: model.venue,
+      package: model.packageName,
+      contacts: model.contacts,
+      music: { mustPlay: model.mustPlay },
+    }, { timeline: model.timelineSummary?.items || model.items || [], crew: (model.staff || []).map((row) => row.name || row).join(", ") });
+    const sizes = { S: 10, M: 12, L: 16, XL: 22 };
+    for (const block of template.blocks) {
+      const text = fillDetailsText(block.kind === "columns" ? `${block.text}\n${block.right}` : block.text, values);
+      if (!text.trim()) continue;
+      ctx.paragraph(text, { font: block.bold || block.kind === "heading" ? ctx.fonts.sansBold : ctx.fonts.sans, size: sizes[block.size] || 12 });
+      ctx.spacer(6);
+    }
+    return;
+  }
+  const sections = visibleTemplateSections(template).filter((section) => includePlanning || (section.id !== "music" && section.id !== "timeline"));
   for (const section of sections) drawInfoSection(ctx, model, section);
 }
 

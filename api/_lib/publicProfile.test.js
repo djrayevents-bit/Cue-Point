@@ -11,6 +11,10 @@ const {
   publicBookingAddOn,
 } = require("./publicProfile");
 
+const photoEvent = publicPortalEvent({ id: 1, portalHeroPhoto: "data:image/jpeg;base64,abc", notes: "secret" });
+assert(photoEvent.portalHeroPhoto === "data:image/jpeg;base64,abc", "portal hero photo is returned to this event portal");
+assert(!publicPortalEvent({ id: 1, portalHeroPhoto: "https://example.com/x.jpg" }).portalHeroPhoto, "non data-url photos stay off the portal");
+
 const event = publicPortalEvent({
   id: 12,
   name: "Smith Wedding",

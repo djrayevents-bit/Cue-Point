@@ -1,4 +1,4 @@
-import { defaultEventDetailsTemplate, moveSection, packetDrawOrder, templateForEvent, visibleTemplateSections } from "./eventDetailsTemplates.js";
+import { DETAILS_FIELD_GROUPS, defaultEventDetailsTemplate, detailsFieldValues, fillDetailsText, moveSection, normalizeEventDetailsTemplate, packetDrawOrder, templateForEvent, visibleTemplateSections } from "./eventDetailsTemplates.js";
 
 const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
 
@@ -34,5 +34,14 @@ assert(!hiddenOrder.includes("music"), "hidden music stays off the packet");
 assert(visibleTemplateSections(hiddenMusic).every((row) => row.id !== "music"), "hidden sections stay off the event details view");
 const reordered = moveSection(def.sections, 0, 3);
 assert(reordered[3].id === "event" && reordered[0].id === "contacts", "drag reorder moves a section to the drop index");
+
+const withBlocks = normalizeEventDetailsTemplate({
+  id: "doc",
+  name: "Doc",
+  blocks: [{ id: "b1", kind: "heading", text: "{{couple_names}}", size: "XL", bold: true }],
+});
+assert(withBlocks.blocks[0].text === "{{couple_names}}", "document blocks are saved on the template");
+assert(fillDetailsText("Hello {{couple_names}}", detailsFieldValues({ client: "Jess & Marcus" })) === "Hello Jess & Marcus", "fill-in fields resolve from the event");
+assert(DETAILS_FIELD_GROUPS.map((group) => group.name).join(",") === "Couple / Client,Event,Venue,Times,Timeline,Music,Contacts,Package,Crew", "fields stay grouped for the editor");
 
 console.log("eventDetailsTemplates.test.js: all passed");

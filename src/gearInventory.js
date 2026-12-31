@@ -40,6 +40,20 @@ export function inventoryStatus(item) {
   return "available";
 }
 
+/** Clear a repair and put the item back in service. */
+export function markRepairReturned(item) {
+  const restored = item?.conditionBeforeRepair
+    || (item?.condition === "Needs Repair" ? "Good" : (item?.condition || "Good"));
+  return {
+    ...item,
+    inventoryStatus: "available",
+    condition: restored === "Needs Repair" ? "Good" : restored,
+    conditionBeforeRepair: "",
+    repairStatus: "Returned",
+    repairQty: 0,
+  };
+}
+
 export function inventoryStatusLabel(item) {
   const status = inventoryStatus(item);
   return INVENTORY_STATUSES.find((row) => row.id === status)?.label || "Available";

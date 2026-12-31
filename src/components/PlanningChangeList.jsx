@@ -1,4 +1,5 @@
 import { LIGHT_THEME as C, BRAND_FONT } from "../brand";
+import { collapseChangeText } from "../planningChanges";
 
 export function PlanningChangeList({ changes = [], highlightId, onOpenChange, onMarkSeen }) {
   if (!changes.length) return null;
@@ -25,14 +26,14 @@ export function PlanningChangeList({ changes = [], highlightId, onOpenChange, on
               fontFamily: BRAND_FONT,
             }}
           >
-            <div style={{ fontWeight: 700, fontSize: 13 }}>{change.summary}</div>
+            <div style={{ fontWeight: 700, fontSize: 13 }}>{collapseChangeText(change.summary)}</div>
             <div style={{ fontSize: 11, color: C.muted, marginTop: 3 }}>
               {change.who || "client"} · {change.at ? new Date(change.at).toLocaleString() : ""}
               {change.seen ? "" : " · New"}
             </div>
             {active ? (
               <div style={{ fontSize: 12, marginTop: 6 }}>
-                Before: <strong>{change.before}</strong> · After: <strong>{change.after}</strong>
+                Before: <strong>{collapseChangeText(change.before)}</strong> · After: <strong>{collapseChangeText(change.after)}</strong>
               </div>
             ) : null}
           </button>

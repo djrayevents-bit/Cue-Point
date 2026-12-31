@@ -196,6 +196,12 @@ module.exports = async function handler(req, res) {
       if (music.doNotPlay != null) patch.doNotPlay = music.doNotPlay;
       if (music.mustPlay != null) patch.mustPlay = music.mustPlay;
       if (music.templateId != null) patch.templateId = music.templateId;
+      if (music.genreLevels != null) patch.genreLevels = music.genreLevels;
+      if (music.songNotes != null) patch.songNotes = music.songNotes;
+      if (music.songFlags != null) patch.songFlags = music.songFlags;
+      if (music.changeRequests != null) patch.changeRequests = music.changeRequests;
+      if (music.mustPlayOrder != null) patch.mustPlay = music.mustPlayOrder;
+      if (music.doNotPlayOrder != null) patch.doNotPlay = music.doNotPlayOrder;
 
       const mergedMusic = { ...(current.music || {}), ...patch };
       const updatedEvents = events.map((e, i) =>
@@ -222,6 +228,27 @@ module.exports = async function handler(req, res) {
       });
 
       return res.status(200).json({ ok: true, music: mergedMusic });
+    }
+
+    if (action === "savePortalHeroPhoto") {
+      const photo = typeof req.body?.photo === "string" ? req.body.photo : "";
+      const clear = req.body?.clear === true;
+      if (!clear) {
+        const match = photo.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+        if (!match) return res.status(400).json({ error: "Use a JPG, PNG, or WEBP photo." });
+        const bytes = Math.floor((match[2].length * 3) / 4);
+        if (bytes > 900000) return res.status(400).json({ error: "Photo must be under 900 KB." });
+      }
+      const events = Array.isArray(blob.events) ? blob.events : [];
+      const idx = events.findIndex((e) => String(e.id) === id);
+      if (idx < 0) return res.status(404).json({ error: "Event not found" });
+      const updatedEvents = events.map((e, i) => (i === idx ? { ...e, portalHeroPhoto: clear ? "" : photo } : e));
+      const { error: writeErr } = await supabase.from("user_data").upsert(
+        { user_id: djUserId, key: "events", value: updatedEvents, updated_at: new Date().toISOString() },
+        { onConflict: "user_id,key" }
+      );
+      if (writeErr) return res.status(500).json({ error: "Could not save" });
+      return res.status(200).json({ ok: true, portalHeroPhoto: clear ? "" : photo });
     }
 
     if (action === "patchRunSheetSong") {
@@ -289,6 +316,19 @@ module.exports = async function handler(req, res) {
           if (!song) return res.status(400).json({ error: "Missing song" });
           nextItem = { ...current, musicMode: "special", songData: song, playlistSongs: [] };
         }
+      } else if (op === "reorder") {
+        const order = Array.isArray(req.body?.songIds) ? req.body.songIds.map(String) : [];
+        const currentSongs = current.playlistSongs || [];
+        const byId = new Map(currentSongs.map((sg) => [String(sg.id), sg]));
+        const nextSongs = [];
+        for (const songKey of order) {
+          if (byId.has(songKey)) {
+            nextSongs.push(byId.get(songKey));
+            byId.delete(songKey);
+          }
+        }
+        for (const leftover of byId.values()) nextSongs.push(leftover);
+        nextItem = { ...current, playlistSongs: nextSongs, musicMode: nextSongs.length ? "playlist" : current.musicMode };
       } else if (op === "remove") {
         const nextSongs = (current.playlistSongs || []).filter((sg) => String(sg.id) !== String(songId));
         nextItem = {
@@ -525,12 +565,32 @@ module.exports = async function handler(req, res) {
     } else {
       const existing = Array.isArray(cur?.value) ? cur.value : [];
       const isRentalQ = (r) => !!(r && (r.kind === "rental" || (r.rentalId != null && r.rentalId !== "")));
+      const answerCount = (answers) => Object.entries(answers && typeof answers === "object" ? answers : {})
+        .filter(([key, value]) => !String(key).startsWith("__") && String(value?.answer ?? value ?? "").trim()).length;
       // Keep rental questionnaire instances untouched when event portal writes.
       const others = existing.filter(r => isRentalQ(r) || !sameEvent(r, id));
+      const previous = existing.filter(r => !isRentalQ(r) && sameEvent(r, id));
       const incoming = (Array.isArray(value) ? value : [])
         .filter(r => !isRentalQ(r) && (sameEvent(r, id) || r?.eventId == null))
         .map(r => ({ ...r, eventId: r?.eventId ?? eventId }));
-      merged = [...others, ...incoming];
+      const byId = new Map(previous.map((row) => [String(row.id), row]));
+      for (const row of incoming) {
+        const prev = byId.get(String(row.id));
+        if (!prev) {
+          byId.set(String(row.id), row);
+          continue;
+        }
+        const prevAnswers = prev.answers && typeof prev.answers === "object" ? prev.answers : {};
+        const nextAnswers = row.answers && typeof row.answers === "object" ? row.answers : {};
+        const answers = answerCount(nextAnswers) >= answerCount(prevAnswers)
+          ? { ...prevAnswers, ...nextAnswers }
+          : { ...nextAnswers, ...prevAnswers };
+        byId.set(String(row.id), { ...prev, ...row, answers, eventId: row.eventId ?? prev.eventId ?? eventId });
+      }
+      for (const row of previous) {
+        if (!byId.has(String(row.id)) && answerCount(row.answers) > 0) byId.set(String(row.id), row);
+      }
+      merged = [...others, ...byId.values()];
     }
 
     const { error: writeErr } = await supabase.from("user_data").upsert(
